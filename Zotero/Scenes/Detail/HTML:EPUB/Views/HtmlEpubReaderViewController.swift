@@ -151,9 +151,11 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         return createToolbarButton()
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        return ReaderSettingsMenu.createBarButtonItem { [weak self] in
+        let settings = ReaderSettingsMenu.createBarButtonItem { [weak self] in
             self?.createSettingsMenu() ?? UIMenu()
         }
+        settings.tintColor = Asset.Colors.zoteroBlue.color
+        return settings
     }()
     private lazy var searchButton: UIBarButtonItem = {
         let search = UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), style: .plain, target: nil, action: nil)
@@ -323,12 +325,14 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         }
 
         func setupNavigationBar() {
-            let closeButton = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: nil, action: nil)
+            let closeButton = UIBarButtonItem(image: UIImage(systemName: "chevron.left"))
+            closeButton.tintColor = Asset.Colors.zoteroBlue.color
             closeButton.title = L10n.close
             closeButton.accessibilityLabel = L10n.close
             closeButton.rx.tap.subscribe(onNext: { [weak self] _ in self?.close() }).disposed(by: disposeBag)
 
-            let sidebarButton = UIBarButtonItem(image: UIImage(systemName: "sidebar.left"), style: .plain, target: nil, action: nil)
+            let sidebarButton = UIBarButtonItem(image: UIImage(systemName: "sidebar.left"))
+            sidebarButton.tintColor = Asset.Colors.zoteroBlue.color
             setupAccessibility(forSidebarButton: sidebarButton)
             sidebarButton.tag = NavigationBarButton.sidebar.rawValue
             sidebarButton.rx.tap.subscribe(onNext: { [weak self] _ in self?.toggleSidebar(animated: true) }).disposed(by: disposeBag)
