@@ -25,7 +25,7 @@ protocol PdfReaderCoordinatorDelegate: ReaderCoordinatorDelegate, ReaderSidebarC
     func showReader(document: PSPDFKit.Document, userInterfaceStyle: UIUserInterfaceStyle)
     /// Shows the structured text of the document in its own reader, continuing the state this reader is in.
     func showReadingMode(document: PSPDFKit.Document, userInterfaceStyle: UIUserInterfaceStyle, sourceContext: ReadingModeSourceContext)
-    func showCitation(for itemId: String, libraryId: LibraryIdentifier)
+    func showCitation(for itemId: String, libraryId: LibraryIdentifier, sourceItem: UIPopoverPresentationControllerSourceItem?)
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
     func showFontSizePicker(sender: UIView, picked: @escaping (CGFloat) -> Void)
     func showDeleteAlertForAnnotation(sender: UIView, delete: @escaping () -> Void)
@@ -247,8 +247,8 @@ extension PDFCoordinator: PdfReaderCoordinatorDelegate {
         navigationController?.present(controller, animated: false, completion: nil)
     }
 
-    func showCitation(for itemId: String, libraryId: LibraryIdentifier) {
-        (parentCoordinator as? DetailCoordinator)?.showCitation(using: navigationController, for: Set([itemId]), libraryId: libraryId, delegate: self)
+    func showCitation(for itemId: String, libraryId: LibraryIdentifier, sourceItem: UIPopoverPresentationControllerSourceItem?) {
+        (parentCoordinator as? DetailCoordinator)?.showCitation(using: navigationController, for: Set([itemId]), libraryId: libraryId, delegate: self, sourceItem: sourceItem)
     }
 
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
