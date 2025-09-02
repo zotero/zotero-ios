@@ -97,7 +97,6 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
     private lazy var shareButton: UIBarButtonItem = {
         let share = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"))
-        share.tintColor = Asset.Colors.zoteroBlue.color
         share.accessibilityLabel = L10n.Accessibility.Pdf.share
         share.isEnabled = !viewModel.state.document.isLocked
         share.title = L10n.Accessibility.Pdf.share
@@ -151,16 +150,12 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         return settings
     }()
     private lazy var searchButton: UIBarButtonItem = {
-        let search = UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"))
-        search.tintColor = Asset.Colors.zoteroBlue.color
+        let primaryAction = UIAction(title: L10n.Accessibility.Pdf.searchPdf, image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
+            self?.showSearch(text: nil)
+        }
+        let search = UIBarButtonItem(primaryAction: primaryAction)
         search.isEnabled = !viewModel.state.document.isLocked
         search.accessibilityLabel = L10n.Accessibility.Pdf.searchPdf
-        search.title = L10n.Accessibility.Pdf.searchPdf
-        search.rx.tap
-            .subscribe(onNext: { [weak self] _ in
-                self?.showSearch(text: nil)
-            })
-            .disposed(by: disposeBag)
         return search
     }()
     lazy var toolbarButton: UIBarButtonItem = {
@@ -346,18 +341,19 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         }
 
         func setupNavigationBar() {
-            let sidebarButton = UIBarButtonItem(image: UIImage(systemName: "sidebar.left"))
-            sidebarButton.tintColor = Asset.Colors.zoteroBlue.color
+            let sidebarPrimaryAction = UIAction(image: UIImage(systemName: "sidebar.left")) { [weak self] _ in
+                self?.toggleSidebar(animated: true)
+            }
+            let sidebarButton = UIBarButtonItem(primaryAction: sidebarPrimaryAction)
             sidebarButton.isEnabled = !viewModel.state.document.isLocked
             setupAccessibility(forSidebarButton: sidebarButton)
             sidebarButton.tag = NavigationBarButton.sidebar.rawValue
-            sidebarButton.rx.tap.subscribe(onNext: { [weak self] _ in self?.toggleSidebar(animated: true) }).disposed(by: disposeBag)
 
-            let closeButton = UIBarButtonItem(image: UIImage(systemName: "chevron.left"))
-            closeButton.tintColor = Asset.Colors.zoteroBlue.color
-            closeButton.title = L10n.close
+            let closePrimaryAction = UIAction(title: L10n.close, image: UIImage(systemName: "chevron.left")) { [weak self] _ in
+                self?.close()
+            }
+            let closeButton = UIBarButtonItem(primaryAction: closePrimaryAction)
             closeButton.accessibilityLabel = L10n.close
-            closeButton.rx.tap.subscribe(onNext: { [weak self] _ in self?.close() }).disposed(by: disposeBag)
 
             let readingModeButton = createReadingModeButton(isEnabled: !viewModel.state.document.isLocked)
 
