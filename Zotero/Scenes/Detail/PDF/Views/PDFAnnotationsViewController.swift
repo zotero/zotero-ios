@@ -622,30 +622,24 @@ final class PDFAnnotationsViewController: UIViewController {
 
         if editingEnabled {
             if viewModel.state.configuration.mergingEnabled {
-                let merge = UIBarButtonItem(title: L10n.Pdf.AnnotationsSidebar.merge)
-                merge.tintColor = Asset.Colors.zoteroBlue.color
+                let mergePrimaryAction = UIAction(title: L10n.Pdf.AnnotationsSidebar.merge) { [weak viewModel] _ in
+                    guard let viewModel, viewModel.state.sidebarEditingEnabled else { return }
+                    viewModel.process(action: .mergeSelectedAnnotations)
+                }
+                let merge = UIBarButtonItem(primaryAction: mergePrimaryAction)
                 merge.isEnabled = mergingEnabled
-                merge.rx.tap
-                    .subscribe(onNext: { [weak self] _ in
-                         guard let self, viewModel.state.sidebarEditingEnabled else { return }
-                         viewModel.process(action: .mergeSelectedAnnotations)
-                     })
-                     .disposed(by: disposeBag)
                 items.append(merge)
                 mergeBarButton = merge
             } else {
                 mergeBarButton = nil
             }
 
-            let delete = UIBarButtonItem(title: L10n.delete)
-            delete.tintColor = Asset.Colors.zoteroBlue.color
+            let deletePrimaryAction = UIAction(title: L10n.delete) { [weak viewModel] _ in
+                guard let viewModel, viewModel.state.sidebarEditingEnabled else { return }
+                viewModel.process(action: .removeSelectedAnnotations)
+            }
+            let delete = UIBarButtonItem(primaryAction: deletePrimaryAction)
             delete.isEnabled = deletionEnabled
-            delete.rx.tap
-                .subscribe(onNext: { [weak self] _ in
-                    guard let self, viewModel.state.sidebarEditingEnabled else { return }
-                    viewModel.process(action: .removeSelectedAnnotations)
-                })
-                .disposed(by: disposeBag)
             items.append(delete)
             deleteBarButton = delete
         } else if filterEnabled {
@@ -653,27 +647,26 @@ final class PDFAnnotationsViewController: UIViewController {
             mergeBarButton = nil
 
             let filterImageName = filterOn ? "line.horizontal.3.decrease.circle.fill" : "line.horizontal.3.decrease.circle"
-            let filter = UIBarButtonItem(image: UIImage(systemName: filterImageName))
-            filter.tintColor = Asset.Colors.zoteroBlue.color
-            filter.rx.tap
-                .subscribe(onNext: { [weak self, weak filter]  _ in
-                    guard let self, let filter else { return }
-                    showFilterPopup(from: filter)
-                })
-                .disposed(by: disposeBag)
+            let primaryAction = UIAction(image: UIImage(systemName: filterImageName)) { [weak self] action in
+                guard let self, let filter = action.sender as? UIBarButtonItem else { return }
+                showFilterPopup(from: filter)
+            }
+            let filter = UIBarButtonItem(primaryAction: primaryAction)
             items.insert(filter, at: 0)
         }
 
-        let select = UIBarButtonItem(title: (editingEnabled ? L10n.done : L10n.select))
-        select.tintColor = Asset.Colors.zoteroBlue.color
-        select.rx.tap
-            .subscribe(onNext: { [weak self] _ in
-                self?.viewModel.process(action: .setSidebarEditingEnabled(!editingEnabled))
-            })
-            .disposed(by: disposeBag)
+        let primaryAction = UIAction(title: (editingEnabled ? L10n.done : L10n.select)) { [weak viewModel] _ in
+            viewModel?.process(action: .setSidebarEditingEnabled(!editingEnabled))
+        }
+        let select: UIBarButtonItem
+        if #available(iOS 26.0.0, *) {
+            select = editingEnabled ? UIBarButtonItem(systemItem: .done, primaryAction: primaryAction) : UIBarButtonItem(primaryAction: primaryAction)
+        } else {
+            select = UIBarButtonItem(primaryAction: primaryAction)
+        }
         items.append(select)
-        
-        self.toolbar.items = items
+
+        toolbar.items = items
 
         /// Closes the filter popup when the filter button is removed, e.g. after a cleared filter left nothing to filter by, as the popup is anchored to it.
         func dismissFilterPopupIfNeeded() {
