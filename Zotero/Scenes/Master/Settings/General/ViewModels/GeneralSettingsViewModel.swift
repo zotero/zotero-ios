@@ -33,13 +33,6 @@ struct GeneralSettingsActionHandler: ViewModelActionHandler {
             update(viewModel: viewModel) { state in
                 state.autoEmptyTrashThreshold = value
             }
-
-        case .setLanguage(let language):
-            AppLanguage.override = language
-            update(viewModel: viewModel) { state in
-                state.language = language
-                state.isLanguageRestartPending = AppLanguage.isRestartPending
-            }
         }
     }
 }
