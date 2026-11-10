@@ -242,6 +242,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         setupReadAloudIfNeeded()
         updateInterface(to: viewModel.state.settings)
         updateNavigationBarTrailingItems()
+        observeTraitChanges()
 
         /// Reading mode renders the structured text of the document. It's an overlay on top of snapshots - EPUBs are
         /// reflowable already, so they don't need it and the reader refuses to enable it for them - and the whole
@@ -425,6 +426,12 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
                 })
                 .disposed(by: disposeBag)
         }
+
+        func observeTraitChanges() {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance) { (controller: Self, _: UITraitCollection) in
+                controller.viewModel.process(action: .userInterfaceStyleChanged(controller.currentSystemUserInterfaceStyle))
+            }
+        }
     }
 
     override func viewIsAppearing(_ animated: Bool) {
@@ -471,12 +478,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         if documentController.view.frame.width < AnnotationToolbarHandler.minToolbarWidth && toolbarState.visible && toolbarState.position == .top {
             closeAnnotationToolbar()
         }
-    }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
-        viewModel.process(action: .userInterfaceStyleChanged(currentSystemUserInterfaceStyle))
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
