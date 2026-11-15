@@ -149,11 +149,17 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     var isDocumentLocked: Bool { return false }
     private(set) var activeAnnotationTool: AnnotationTool?
     lazy var toolbarButton: UIBarButtonItem = {
-        return createToolbarButton()
+        let toolbar = createToolbarButton()
+        if #available(iOS 27.0, *) {
+            toolbar.visibilityPriority = .high
+        }
+        return toolbar
     }()
     private lazy var settingsButton: UIBarButtonItem = {
         let settings = ReaderSettingsMenu.createBarButtonItem(menu: createSettingsMenu())
-        settings.tintColor = Asset.Colors.zoteroBlue.color
+        if #available(iOS 27.0, *) {
+            settings.visibilityPriority = .low
+        }
         return settings
     }()
     private lazy var searchButton: UIBarButtonItem = {
@@ -169,6 +175,9 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
         default:
             search.title = L10n.Accessibility.Htmlepub.searchHtml
+        }
+        if #available(iOS 27.0, *) {
+            search.visibilityPriority = .standard
         }
         search.rx.tap
             .subscribe(onNext: { [weak self] _ in
@@ -773,9 +782,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         documentController?.containerInsets = insets
     }
 
-    /// Populates the trailing navigation bar items. `search` and `settings` go into the overflow group (so they
-    /// collapse into a "•••" menu when space is tight, in visual order search · settings), while the annotation
-    /// toolbar toggle stays fixed inboard of them.
+    /// Places Annotate before Search and Settings in the trailing section.
     private func updateNavigationBarTrailingItems() {
         navigationBarOverflowItems = [searchButton, settingsButton]
         navigationBarTrailingFixedItems = viewModel.state.library.metadataEditable ? [toolbarButton] : []
