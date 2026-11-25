@@ -956,13 +956,17 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
 
     private func load(in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
         do {
+            let startTime = CFAbsoluteTimeGetCurrent()
+
             guard let (item, annotationItems, rawPage, lastReadAloudPosition) = loadItemAnnotationsAndPage(in: viewModel) else { return }
 
             if checkWhetherMd5Changed(forItem: item, andUpdateViewModel: viewModel) {
                 return
             }
 
+            let processAnnotationsStartTime = CFAbsoluteTimeGetCurrent()
             let (sortedKeys, annotations, json) = processAnnotations(items: annotationItems)
+            let documentDataStartTime = CFAbsoluteTimeGetCurrent()
             let documentData: HtmlEpubReaderState.DocumentData
             switch viewModel.state.kind {
             case .document:
@@ -1000,6 +1004,8 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             let itemToken = observe(item: item, viewModel: viewModel)
             let annotationsToken = observe(items: annotationItems, viewModel: viewModel)
 
+            let endTime = CFAbsoluteTimeGetCurrent()
+
             update(viewModel: viewModel) { state in
                 state.sortedKeys = sortedKeys
                 state.annotations = annotations
@@ -1012,6 +1018,13 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 state.libraryToken = libraryToken
                 state.changes = [.annotations, .lastReadAloudPosition]
             }
+
+            DDLogInfo("HtmlEpubReaderActionHandler: loaded \(documentData.type) document with \(sortedKeys.count) annotations")
+            var timeLog = "HtmlEpubReaderActionHandler: total time \(endTime - startTime)"
+            timeLog += ", initial loading: \(processAnnotationsStartTime - startTime)"
+            timeLog += ", process annotations: \(documentDataStartTime - processAnnotationsStartTime)"
+            timeLog += ", document data and observing: \(endTime - documentDataStartTime)"
+            DDLogInfo(DDLogMessageFormat(stringLiteral: timeLog))
         } catch let error {
             DDLogError("HtmlEpubReaderActionHandler: could not load document - \(error)")
         }
