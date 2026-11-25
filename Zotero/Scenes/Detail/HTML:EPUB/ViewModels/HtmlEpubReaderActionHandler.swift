@@ -1157,8 +1157,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     }
 
     private func update(objects: Results<RItem>, deletions: [Int], insertions: [Int], modifications: [Int], viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        DDLogInfo("HtmlEpubReaderActionHandler: annotations changed in database")
-
         // Get sorted database keys
         var keys = viewModel.state.snapshotKeys ?? viewModel.state.sortedKeys
         var annotations: [String: HtmlEpubAnnotation] = viewModel.state.annotations
@@ -1185,17 +1183,14 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             let key = keys[index]
             guard let item = objects.filter(.key(key)).first, let (annotation, json) = item.htmlEpubAnnotation(currentUserId: viewModel.state.userId) else { continue }
 
-            DDLogInfo("HtmlEpubReaderActionHandler: update Html/Epub annotation \(key)")
             annotations[key] = annotation
             updatedPdfAnnotations.append(json)
 
             if canUpdate(key: key, item: item, viewModel: viewModel) {
-                DDLogInfo("HtmlEpubReaderActionHandler: update sidebar key \(key)")
                 updatedKeys.append(key)
 
                 if item.changeType == .sync {
                     // Update comment if it's remote sync change
-                    DDLogInfo("HtmlEpubReaderActionHandler: update comment")
                     let textCacheTuple: (String, [UIFont: NSAttributedString])?
                     let comment: NSAttributedString?
                     // Annotation text
@@ -1237,7 +1232,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             let key = keys.remove(at: index)
             annotations[key] = nil
             deletedPdfAnnotations.append(key)
-            DDLogInfo("HtmlEpubReaderActionHandler: delete key \(key)")
 
             if viewModel.state.selectedAnnotationKey == key {
                 DDLogInfo("HtmlEpubReaderActionHandler: deleted selected annotation")
@@ -1270,7 +1264,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             if viewModel.state.annotationPopoverKey == item.key {
                 popoverWasInserted = true
             }
-            DDLogInfo("HtmlEpubReaderActionHandler: insert key \(item.key)")
 
             switch item.changeType {
             case .user:
@@ -1278,13 +1271,17 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
 
             case .sync, .syncResponse:
                 insertedPdfAnnotations.append(json)
-                DDLogInfo("HtmlEpubReaderActionHandler: insert Html/Epub annotation")
             }
         }
 
         if shouldCancelUpdate {
             return
         }
+
+        DDLogInfo(
+            "HtmlEpubReaderActionHandler: annotations changed in database - modified \(updatedPdfAnnotations.count) (sidebar \(updatedKeys.count)), " +
+            "deleted \(deletedPdfAnnotations.count), inserted \(insertions.count) (document \(insertedPdfAnnotations.count))"
+        )
 
         // Update state
         update(viewModel: viewModel) { state in
