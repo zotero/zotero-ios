@@ -190,7 +190,7 @@ struct HtmlEpubReaderState: ViewModelState {
     var toolColors: [AnnotationTool: UIColor]
     var sortedKeys: [String]
     var snapshotKeys: [String]?
-    var annotations: [String: HtmlEpubAnnotation]
+    var annotations: [String: HtmlEpubDatabaseAnnotation]
     var annotationSearchTerm: String?
     var annotationFilter: AnnotationsFilter?
     var selectedAnnotationKey: String?

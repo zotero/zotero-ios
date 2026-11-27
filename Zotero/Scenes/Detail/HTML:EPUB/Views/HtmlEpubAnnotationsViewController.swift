@@ -147,7 +147,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         }
     }
 
-    private func setup(cell: AnnotationCell, with annotation: HtmlEpubAnnotation, state: HtmlEpubReaderState) {
+    private func setup(cell: AnnotationCell, with annotation: HtmlEpubDatabaseAnnotation, state: HtmlEpubReaderState) {
         let selected = annotation.key == state.selectedAnnotationKey
         let comment = AnnotationView.Comment(attributedString: loadAttributedComment(for: annotation), isActive: state.selectedAnnotationCommentActive)
 
@@ -173,7 +173,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         }
         // Otherwise, reconfigured cells do not have their prepareForReuse method called, so observing is already set up.
 
-        func loadAttributedComment(for annotation: HtmlEpubAnnotation) -> NSAttributedString? {
+        func loadAttributedComment(for annotation: HtmlEpubDatabaseAnnotation) -> NSAttributedString? {
             let comment = annotation.comment
 
             guard !comment.isEmpty else { return nil }
@@ -277,7 +277,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
 
         switch action {
         case .tags:
-            guard annotation.isAuthor else { return }
+            guard annotation.isAuthor(currentUserId: state.userId) else { return }
             let selected = Set(annotation.tags.map({ $0.name }))
             coordinatorDelegate?.showTagPicker(
                 libraryId: state.library.identifier,
