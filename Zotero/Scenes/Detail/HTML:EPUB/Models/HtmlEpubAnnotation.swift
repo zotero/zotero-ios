@@ -54,6 +54,10 @@ extension HtmlEpubAnnotation: ReaderAnnotation {
         return 12
     }
 
+    var isSyncable: Bool {
+        return true
+    }
+
     func author(displayName: String, username: String) -> String {
         return author
     }
