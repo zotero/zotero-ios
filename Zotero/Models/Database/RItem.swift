@@ -8,6 +8,7 @@
 
 import Foundation
 
+import CocoaLumberjackSwift
 import RealmSwift
 
 struct RItemChanges: OptionSet {
@@ -295,6 +296,15 @@ final class RItem: Object {
         self.creatorSummary = CreatorSummaryFormatter.summary(for: self.creators)
         self.sortCreatorSummary = self.creatorSummary?.lowercased()
         self.hasCreatorSummary = self.creatorSummary != nil
+    }
+
+    /// Value of a field which the item is expected to have. A missing field is logged.
+    func fieldValue(for key: String) -> String? {
+        let value = fields.filter(.key(key)).first?.value
+        if value == nil {
+            DDLogError("RItem: \(rawType) \(self.key) missing value for `\(key)`")
+        }
+        return value
     }
 }
 

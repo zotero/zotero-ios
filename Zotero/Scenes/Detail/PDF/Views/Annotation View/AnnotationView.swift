@@ -183,7 +183,7 @@ final class AnnotationView: UIView {
     // MARK: - Setups
 
     func setup(
-        with annotation: HtmlEpubAnnotation,
+        with annotation: HtmlEpubDatabaseAnnotation,
         text: NSAttributedString?,
         comment: Comment?,
         selected: Bool,
