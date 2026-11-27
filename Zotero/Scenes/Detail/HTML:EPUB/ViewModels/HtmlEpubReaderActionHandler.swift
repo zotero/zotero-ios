@@ -1267,10 +1267,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             annotations[item.key] = HtmlEpubDatabaseAnnotation(item: item)
         }
 
-        DDLogInfo(
-            "HtmlEpubReaderActionHandler: annotations changed in database - modified \(updatedPdfAnnotations.count) (sidebar \(updatedKeys.count)), " +
-            "deleted \(deletedPdfAnnotations.count), inserted \(insertions.count) (document \(insertedPdfAnnotations.count))"
-        )
+        DDLogInfo("""
+            HtmlEpubReaderActionHandler: annotations changed in database - modified \(updatedPdfAnnotations.count) (sidebar \(updatedKeys.count)), \
+            deleted \(deletedPdfAnnotations.count), inserted \(insertions.count) (document \(insertedPdfAnnotations.count))
+            """)
 
         // Update state
         update(viewModel: viewModel) { state in
