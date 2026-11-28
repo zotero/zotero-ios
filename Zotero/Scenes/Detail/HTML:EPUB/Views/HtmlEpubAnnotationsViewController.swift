@@ -45,13 +45,13 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         setupDataSource()
         setupObserving()
         setupToolbar(
-            filterEnabled: !viewModel.state.annotations.isEmpty,
+            filterEnabled: !(viewModel.state.snapshotKeys ?? viewModel.state.sortedKeys).isEmpty,
             filterOn: (viewModel.state.annotationFilter != nil),
             editingEnabled: viewModel.state.sidebarEditingEnabled,
             deletionEnabled: viewModel.state.deletionEnabled
         )
 
-        if !viewModel.state.annotations.isEmpty {
+        if !(viewModel.state.snapshotKeys ?? viewModel.state.sortedKeys).isEmpty {
             updateUI(state: viewModel.state, animatedDifferences: false)
         }
 
@@ -129,7 +129,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             dataSource = TableViewDiffableDataSource(tableView: tableView, cellProvider: { [weak self] tableView, indexPath, key in
                 let cell = tableView.dequeueReusableCell(withIdentifier: Self.cellId, for: indexPath)
 
-                if let self, let cell = cell as? AnnotationCell, let annotation = viewModel.state.annotations[key] {
+                if let self, let cell = cell as? AnnotationCell, let annotation = viewModel.state.annotation(for: key) {
                     cell.contentView.backgroundColor = self.view.backgroundColor
                     setup(cell: cell, with: annotation, state: viewModel.state)
                 }
@@ -194,7 +194,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
 
             if state.changes.contains(.filter) || state.changes.contains(.annotations) || state.changes.contains(.sidebarEditing) {
                 setupToolbar(
-                    filterEnabled: !state.annotations.isEmpty,
+                    filterEnabled: !(state.snapshotKeys ?? state.sortedKeys).isEmpty,
                     filterOn: (state.annotationFilter != nil),
                     editingEnabled: state.sidebarEditingEnabled,
                     deletionEnabled: state.deletionEnabled
@@ -257,12 +257,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             guard let self else { return }
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
-            // Annotations which the reader can't anchor are not listed. Filtered here rather than in the state, because
-            // the state's keys are kept aligned with the observed database results to apply their changes by index.
-            snapshot.appendItems(state.sortedKeys.filter({ key in
-                guard let type = state.annotations[key]?.type else { return false }
-                return state.kind.supports(annotationType: type)
-            }))
+            snapshot.appendItems(state.sortedKeys)
             if let keys = state.updatedAnnotationKeys?.filter({ snapshot.itemIdentifiers.contains($0) }), !keys.isEmpty {
                 snapshot.reconfigureItems(keys)
             }
@@ -273,7 +268,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
     private func perform(action: AnnotationView.Action, annotationKey: String) {
         let state = viewModel.state
 
-        guard state.library.metadataEditable, let annotation = state.annotations[annotationKey] else { return }
+        guard state.library.metadataEditable, let annotation = state.annotation(for: annotationKey) else { return }
 
         switch action {
         case .tags:
@@ -405,10 +400,12 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         var colors: Set<String> = []
         var tags: Set<Tag> = []
 
-        for (_, annotation) in viewModel.state.annotations {
-            colors.insert(annotation.color)
-            for tag in annotation.tags {
-                tags.insert(tag)
+        if let databaseAnnotations = viewModel.state.databaseAnnotations {
+            let listedKeys = Set(viewModel.state.snapshotKeys ?? viewModel.state.sortedKeys)
+            for item in databaseAnnotations where listedKeys.contains(item.key) {
+                guard let annotation = HtmlEpubDatabaseAnnotation(item: item) else { continue }
+                colors.insert(annotation.color)
+                tags.formUnion(annotation.tags)
             }
         }
 
