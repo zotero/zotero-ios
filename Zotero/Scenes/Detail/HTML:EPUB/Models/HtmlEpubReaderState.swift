@@ -188,9 +188,12 @@ struct HtmlEpubReaderState: ViewModelState {
     var settings: HtmlEpubSettings
     var activeTool: AnnotationTool?
     var toolColors: [AnnotationTool: UIColor]
+    /// Frozen annotations of the document, sorted by sort index. `nil` until the document is loaded.
+    var databaseAnnotations: Results<RItem>?
+    /// Keys of annotations listed in the sidebar, filtered by `annotationSearchTerm` and `annotationFilter`.
     var sortedKeys: [String]
+    /// Keys of all annotations listed in the sidebar while a search or filter is active, `nil` otherwise.
     var snapshotKeys: [String]?
-    var annotations: [String: HtmlEpubDatabaseAnnotation]
     var annotationSearchTerm: String?
     var annotationFilter: AnnotationsFilter?
     var selectedAnnotationKey: String?
@@ -276,7 +279,6 @@ struct HtmlEpubReaderState: ViewModelState {
         self.interfaceStyle = interfaceStyle
         selectedAnnotationKey = preselectedAnnotationKey
         sortedKeys = []
-        annotations = [:]
         comments = [:]
         texts = [:]
         sidebarEditingEnabled = false
@@ -324,6 +326,12 @@ extension HtmlEpubReaderState: ReaderState {
     }
 
     var selectedReaderAnnotation: ReaderAnnotation? {
-        return annotationPopoverKey.flatMap({ annotations[$0] })
+        return annotationPopoverKey.flatMap({ annotation(for: $0) })
+    }
+}
+
+extension HtmlEpubReaderState {
+    func annotation(for key: String) -> HtmlEpubDatabaseAnnotation? {
+        return databaseAnnotations?.filter(.key(key)).first.flatMap({ HtmlEpubDatabaseAnnotation(item: $0) })
     }
 }
