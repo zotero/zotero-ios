@@ -39,6 +39,8 @@ struct PDFAnnotationsState: ViewModelState {
     var sortedKeys: OrderedSet<PDFReaderAnnotationKey>
     var annotationPages: IndexSet
     var snapshotKeys: OrderedSet<PDFReaderAnnotationKey>?
+    /// `true` if the listed annotations are at least two and have tags or differ in color, so that filtering them makes sense.
+    var isFilterAvailable: Bool
     var updatedAnnotationKeys: [PDFReaderAnnotationKey]?
     var selectedAnnotationKey: PDFReaderAnnotationKey?
     var selectionFromSidebar: Bool
@@ -101,6 +103,7 @@ struct PDFAnnotationsState: ViewModelState {
         self.documentAnnotationUniqueBaseColors = documentAnnotationUniqueBaseColors
         self.sortedKeys = []
         self.snapshotKeys = nil
+        isFilterAvailable = false
         self.changes = changes
         self.outgoingAction = nil
         focusOnSelectionIfNeeded = true
@@ -112,6 +115,11 @@ struct PDFAnnotationsState: ViewModelState {
         focusOnSelectionIfNeeded = false
         selectionFromSidebar = false
         outgoingAction = nil
+    }
+
+    /// Keys of all annotations listed in the sidebar, ignoring `searchTerm` and `filter`.
+    var unfilteredKeys: OrderedSet<PDFReaderAnnotationKey> {
+        return snapshotKeys ?? sortedKeys
     }
 
     func annotation(for key: PDFReaderAnnotationKey) -> PDFAnnotation? {

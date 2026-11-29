@@ -44,14 +44,15 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         setupSearchController()
         setupDataSource()
         setupObserving()
+        let filterOn = viewModel.state.annotationFilter != nil
         setupToolbar(
-            filterEnabled: !(viewModel.state.snapshotKeys ?? viewModel.state.sortedKeys).isEmpty,
-            filterOn: (viewModel.state.annotationFilter != nil),
+            filterEnabled: viewModel.state.isFilterAvailable || filterOn,
+            filterOn: filterOn,
             editingEnabled: viewModel.state.sidebarEditingEnabled,
             deletionEnabled: viewModel.state.deletionEnabled
         )
 
-        if !(viewModel.state.snapshotKeys ?? viewModel.state.sortedKeys).isEmpty {
+        if !viewModel.state.unfilteredKeys.isEmpty {
             updateUI(state: viewModel.state, animatedDifferences: false)
         }
 
@@ -193,9 +194,10 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             guard let self else { return }
 
             if state.changes.contains(.filter) || state.changes.contains(.annotations) || state.changes.contains(.sidebarEditing) {
+                let filterOn = state.annotationFilter != nil
                 setupToolbar(
-                    filterEnabled: !(state.snapshotKeys ?? state.sortedKeys).isEmpty,
-                    filterOn: (state.annotationFilter != nil),
+                    filterEnabled: state.isFilterAvailable || filterOn,
+                    filterOn: filterOn,
                     editingEnabled: state.sidebarEditingEnabled,
                     deletionEnabled: state.deletionEnabled
                 )
@@ -401,7 +403,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         var tags: Set<Tag> = []
 
         if let databaseAnnotations = viewModel.state.databaseAnnotations {
-            let listedKeys = Set(viewModel.state.snapshotKeys ?? viewModel.state.sortedKeys)
+            let listedKeys = Set(viewModel.state.unfilteredKeys)
             for item in databaseAnnotations where listedKeys.contains(item.key) {
                 guard let annotation = HtmlEpubDatabaseAnnotation(item: item) else { continue }
                 colors.insert(annotation.color)

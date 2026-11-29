@@ -45,7 +45,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
                 updateEditingSelectionIfNeeded(state: &state)
 
                 // If sidebar editing is enabled and there are no results, disable it.
-                if state.sidebarEditingEnabled, (state.snapshotKeys ?? state.sortedKeys).isEmpty {
+                if state.sidebarEditingEnabled, state.unfilteredKeys.isEmpty {
                     state.sidebarEditingEnabled = false
                     state.selectedAnnotationsDuringEditing = []
                     state.deletionEnabled = false
@@ -162,18 +162,36 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
     }
 
     private func updateSortedKeys(in state: inout PDFAnnotationsState) {
-        let sortedKeys = createSortedKeys(fromDatabaseAnnotations: state.databaseAnnotations, documentAnnotationKeys: state.documentAnnotationKeys)
-        if sortedKeys != (state.snapshotKeys ?? state.sortedKeys) {
+        let (sortedKeys, isFilterAvailable) = createSortedKeys(
+            fromDatabaseAnnotations: state.databaseAnnotations,
+            documentAnnotationKeys: state.documentAnnotationKeys,
+            documentAnnotationColors: state.documentAnnotationUniqueBaseColors
+        )
+        state.isFilterAvailable = isFilterAvailable
+        if sortedKeys != state.unfilteredKeys {
             state.sortedKeys = sortedKeys
             state.snapshotKeys = nil
         }
 
-        func createSortedKeys(fromDatabaseAnnotations databaseAnnotations: Results<RItem>?, documentAnnotationKeys: [PDFReaderAnnotationKey]) -> OrderedSet<PDFReaderAnnotationKey> {
+        /// Returns the sorted keys, and whether they are at least two and have tags or differ in color.
+        func createSortedKeys(
+            fromDatabaseAnnotations databaseAnnotations: Results<RItem>?,
+            documentAnnotationKeys: [PDFReaderAnnotationKey],
+            documentAnnotationColors: [String]
+        ) -> (OrderedSet<PDFReaderAnnotationKey>, Bool) {
             var keys: OrderedSet<PDFReaderAnnotationKey> = []
+            // Document annotations have no tags, so only their colors count.
+            var colors = Set(documentAnnotationColors)
+            var hasTags = false
             if let databaseAnnotations {
                 for item in databaseAnnotations {
                     guard let annotation = PDFDatabaseAnnotation(item: item), isValid(databaseAnnotation: annotation) else { continue }
                     keys.append(PDFReaderAnnotationKey(key: item.key, sortIndex: item.annotationSortIndex, type: .database))
+                    // Colors and tags are read only until one tag or two colors are found.
+                    if !hasTags && colors.count < 2 {
+                        hasTags = !annotation.tags.isEmpty
+                        colors.insert(annotation.color)
+                    }
                 }
             }
             keys.append(contentsOf: documentAnnotationKeys)
@@ -186,7 +204,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
                 }
                 return lhs.type == .database && rhs.type == .document
             })
-            return keys
+            return (keys, keys.count > 1 && (hasTags || colors.count > 1))
 
             func isValid(databaseAnnotation: PDFDatabaseAnnotation) -> Bool {
                 guard databaseAnnotation._page != nil else { return false }
@@ -245,7 +263,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
             return
         }
 
-        let snapshotKeys = state.snapshotKeys ?? state.sortedKeys
+        let snapshotKeys = state.unfilteredKeys
         if state.snapshotKeys == nil {
             state.snapshotKeys = snapshotKeys
         }
