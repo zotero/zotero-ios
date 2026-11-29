@@ -416,17 +416,25 @@ final class PDFAnnotationsViewController: UIViewController {
     }
 
     private func showFilterPopup(from barButton: UIBarButtonItem) {
+        let state = viewModel.state
         var colors: Set<String> = []
         var tags: Set<Tag> = []
-        if let databaseAnnotations = viewModel.state.databaseAnnotations {
-            for dbAnnotation in databaseAnnotations {
-                guard let annotation = PDFDatabaseAnnotation(item: dbAnnotation) else { continue }
+        if let databaseAnnotations = state.databaseAnnotations {
+            let listedKeys = Set(state.unfilteredKeys.filter({ $0.type == .database }).map({ $0.key }))
+            for item in databaseAnnotations where listedKeys.contains(item.key) {
+                guard let annotation = PDFDatabaseAnnotation(item: item) else { continue }
                 colors.insert(annotation.color)
                 tags.formUnion(annotation.tags)
             }
         }
+        // Selected colors and tags are offered until they are deselected, even if no annotation has them anymore.
+        if let filter = state.filter {
+            colors.formUnion(filter.colors)
+            let ids = Set(tags.map({ $0.id }))
+            tags.formUnion(filter.tags.filter({ !ids.contains($0.id) }))
+        }
         // We can safely ignore document annotation tags, as they are empty, so we just use their unique base colors.
-        let documentAnnotationColors = Set(viewModel.state.documentAnnotationUniqueBaseColors)
+        let documentAnnotationColors = Set(state.documentAnnotationUniqueBaseColors)
 
         let sortedTags = tags.sorted(by: { lTag, rTag -> Bool in
             if lTag.color.isEmpty == rTag.color.isEmpty {
@@ -449,10 +457,10 @@ final class PDFAnnotationsViewController: UIViewController {
 
         coordinatorDelegate?.showFilterPopup(
             from: barButton,
-            filter: viewModel.state.filter,
+            filter: state.filter,
             availableColors: sortedColors,
             availableTags: sortedTags,
-            userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle,
+            userInterfaceStyle: state.settings.appearanceMode.userInterfaceStyle,
             completed: { [weak self] filter in
                 self?.viewModel.process(action: .setFilter(filter))
             }
