@@ -194,6 +194,8 @@ struct HtmlEpubReaderState: ViewModelState {
     var sortedKeys: [String]
     /// Keys of all annotations listed in the sidebar while a search or filter is active, `nil` otherwise.
     var snapshotKeys: [String]?
+    /// `true` if the listed annotations are at least two and have tags or differ in color, so that filtering them makes sense.
+    var isFilterAvailable: Bool
     var annotationSearchTerm: String?
     var annotationFilter: AnnotationsFilter?
     var selectedAnnotationKey: String?
@@ -279,6 +281,7 @@ struct HtmlEpubReaderState: ViewModelState {
         self.interfaceStyle = interfaceStyle
         selectedAnnotationKey = preselectedAnnotationKey
         sortedKeys = []
+        isFilterAvailable = false
         comments = [:]
         texts = [:]
         sidebarEditingEnabled = false
@@ -331,6 +334,11 @@ extension HtmlEpubReaderState: ReaderState {
 }
 
 extension HtmlEpubReaderState {
+    /// Keys of all annotations listed in the sidebar, ignoring `annotationSearchTerm` and `annotationFilter`.
+    var unfilteredKeys: [String] {
+        return snapshotKeys ?? sortedKeys
+    }
+
     func annotation(for key: String) -> HtmlEpubDatabaseAnnotation? {
         return databaseAnnotations?.filter(.key(key)).first.flatMap({ HtmlEpubDatabaseAnnotation(item: $0) })
     }
