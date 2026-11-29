@@ -216,7 +216,7 @@ final class PDFAnnotationsViewController: UIViewController {
             refreshVisibleAndPrefetchPreviews()
         }
         if state.changes.contains(.annotations) {
-            tableView.isHidden = (state.snapshotKeys ?? state.sortedKeys).isEmpty
+            tableView.isHidden = state.unfilteredKeys.isEmpty
             toolbarContainer.isHidden = tableView.isHidden
             emptyLabel.isHidden = !tableView.isHidden
         }
@@ -588,9 +588,10 @@ final class PDFAnnotationsViewController: UIViewController {
     }
 
     private func setupToolbar(to state: PDFAnnotationsState) {
+        let filterOn = state.filter != nil
         setupToolbar(
-            filterEnabled: (state.databaseAnnotations?.count ?? 0) > 1,
-            filterOn: (state.filter != nil),
+            filterEnabled: state.isFilterAvailable || filterOn,
+            filterOn: filterOn,
             editingEnabled: state.sidebarEditingEnabled,
             deletionEnabled: state.deletionEnabled,
             mergingEnabled: state.mergingEnabled

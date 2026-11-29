@@ -694,7 +694,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             return
         }
 
-        let snapshot = viewModel.state.snapshotKeys ?? viewModel.state.sortedKeys
+        let snapshot = viewModel.state.unfilteredKeys
         let filteredKeys = filteredKeys(from: snapshot, term: term, filter: filter, state: viewModel.state)
 
         // TODO: - Hide document annotations
@@ -718,12 +718,20 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     /// Rebuilds the sidebar keys from `databaseAnnotations` and applies the current search and filter to them.
     private func updateSortedKeys(in state: inout HtmlEpubReaderState) {
         var keys: [String] = []
+        var colors: Set<String> = []
+        var hasTags = false
         if let databaseAnnotations = state.databaseAnnotations {
             for item in databaseAnnotations {
                 guard let annotation = HtmlEpubDatabaseAnnotation(item: item), isValid(annotation: annotation, kind: state.kind) else { continue }
                 keys.append(item.key)
+                // Colors and tags are read only until one tag or two colors are found.
+                if !hasTags && colors.count < 2 {
+                    hasTags = !annotation.tags.isEmpty
+                    colors.insert(annotation.color)
+                }
             }
         }
+        state.isFilterAvailable = keys.count > 1 && (hasTags || colors.count > 1)
         if state.snapshotKeys == nil {
             state.sortedKeys = keys
         } else {
@@ -1293,7 +1301,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             }
 
             // Disable sidebar editing if there are no results
-            if (state.snapshotKeys ?? state.sortedKeys).isEmpty {
+            if state.unfilteredKeys.isEmpty {
                 state.sidebarEditingEnabled = false
                 state.changes.insert(.sidebarEditing)
             }
