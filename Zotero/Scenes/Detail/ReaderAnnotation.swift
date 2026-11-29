@@ -57,10 +57,10 @@ extension ReaderAnnotation {
         let selectedExtraColors = filter.colors.subtracting(defaultColors)
 
         let hasTag: Bool
-        if filter.tags.isEmpty {
+        if filter.tagIds.isEmpty {
             hasTag = true
         } else if isSyncable {
-            hasTag = tags.contains(where: { filter.tags.contains($0.name) })
+            hasTag = tags.contains(where: { filter.tagIds.contains($0.id) })
         } else {
             return false
         }
