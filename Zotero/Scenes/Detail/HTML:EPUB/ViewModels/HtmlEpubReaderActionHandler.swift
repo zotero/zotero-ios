@@ -23,6 +23,9 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     private unowned let idleTimerController: IdleTimerController
     private unowned let lastReadWatcher: LastReadWatcher
     let backgroundQueue: DispatchQueue
+    /// Number of document saves per annotation key which were not written to the database yet. While an annotation has pending writes, the document
+    /// is ahead of the database, so database changes of that annotation are not sent back to the document.
+    private var pendingDocumentWriteCountByKey: [String: Int] = [:]
 
     init(
         dbStorage: DbStorage,
@@ -873,6 +876,8 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     }
 
     private func createDatabaseAnnotations(annotations: [HtmlEpubAnnotation], in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+        let keys = annotations.map({ $0.key })
+        beginDocumentWrites(keys: keys)
         let request = CreateOrEditHtmlEpubAnnotationsDbRequest(
             attachmentKey: viewModel.state.key,
             libraryId: viewModel.state.library.identifier,
@@ -889,6 +894,37 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 state.error = .cantAddAnnotations
             }
         }
+        finishDocumentWrites(keys: keys)
+    }
+
+    // MARK: - Pending document writes
+
+    /// Marks annotations saved by the document, whose changes will be written to the database.
+    private func beginDocumentWrites(keys: [String]) {
+        for key in keys {
+            pendingDocumentWriteCountByKey[key, default: 0] += 1
+        }
+    }
+
+    /// Marks database writes of document saves as done, once they were enqueued. Database requests are performed serially on `backgroundQueue`,
+    /// so they are written once a block enqueued after them runs.
+    private func finishDocumentWrites(keys: [String]) {
+        guard !keys.isEmpty else { return }
+        // Database writes run serially on `backgroundQueue`, so this block runs only after the writes enqueued before it are done. The count is
+        // main thread state, so it's updated back on main.
+        backgroundQueue.async { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                for key in keys {
+                    let count = (pendingDocumentWriteCountByKey[key] ?? 0) - 1
+                    pendingDocumentWriteCountByKey[key] = count > 0 ? count : nil
+                }
+            }
+        }
+    }
+
+    private func hasPendingDocumentWrites(key: String) -> Bool {
+        return pendingDocumentWriteCountByKey[key] != nil
     }
 
     /// Parses annotations saved by the document. An annotation which already exists keeps its author, any other one was just created by the current user.
@@ -1194,17 +1230,20 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
 
             let oldItem = databaseAnnotations[index]
             let key = oldItem.key
-            guard let item = objects.filter(.key(key)).first,
-                  let annotation = HtmlEpubDatabaseAnnotation(item: item),
-                  let json = annotation.json(currentUserId: viewModel.state.userId)
-            else { continue }
-
-            updatedPdfAnnotations.append(json)
+            // Responses to local changes being synced don't change what the document shows.
+            guard let item = objects.filter(.key(key)).first, item.changeType != .syncResponse, let annotation = HtmlEpubDatabaseAnnotation(item: item) else { continue }
+            // User changes saved by the document are written while the document is already ahead of the database, so they are not sent back to it.
+            // Other user changes (e.g. made in the sidebar or the annotation popover) are written directly to the database, so they are sent.
+            let isWrittenFromDocument = item.changeType == .user && hasPendingDocumentWrites(key: key)
 
             if canUpdate(key: key, item: item, oldItem: oldItem, viewModel: viewModel) {
                 updatedKeys.append(key)
+                // Unlike in the PDF reader, changes saved by the document update the cache too, as it's not updated when the document saves them.
                 updateTextAndCommentCacheIfNeeded(annotation: annotation, oldAnnotation: HtmlEpubDatabaseAnnotation(item: oldItem), isRemoteChange: item.changeType == .sync)
             }
+
+            guard !isWrittenFromDocument, let json = annotation.json(currentUserId: viewModel.state.userId) else { continue }
+            updatedPdfAnnotations.append(json)
         }
 
         var shouldCancelUpdate = false
@@ -1256,13 +1295,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 popoverWasInserted = true
             }
 
-            switch item.changeType {
-            case .user:
-                break
-
-            case .sync, .syncResponse:
-                insertedPdfAnnotations.append(json)
-            }
+            // Annotations saved by the document (created in it, or stored when a read aloud session ended) are in it already. Only the document creates
+            // annotations as user changes, which also covers a database change which arrives after its pending write was finished.
+            guard item.changeType != .user, !hasPendingDocumentWrites(key: item.key) else { continue }
+            insertedPdfAnnotations.append(json)
         }
 
         if shouldCancelUpdate {
@@ -1270,7 +1306,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         }
 
         DDLogInfo("""
-            HtmlEpubReaderActionHandler: annotations changed in database - modified \(updatedPdfAnnotations.count) (sidebar \(updatedKeys.count)), \
+            HtmlEpubReaderActionHandler: annotations changed in database - modified \(modifications.count) (document \(updatedPdfAnnotations.count), sidebar \(updatedKeys.count)), \
             deleted \(deletedPdfAnnotations.count), inserted \(insertions.count) (document \(insertedPdfAnnotations.count))
             """)
 
