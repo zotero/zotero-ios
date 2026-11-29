@@ -185,10 +185,10 @@ final class TagPickerViewController: UIViewController {
     }
 
     private func selectTags(in state: TagPickerState) {
-        for name in state.selectedTags {
-            guard let tag = state.tags.first(where: { $0.name == name }),
+        for id in state.selectedTags {
+            guard let tag = state.tags.first(where: { $0.id == id }),
                   let indexPath = dataSource.indexPath(for: .tag(tag)) else { continue }
-            tableView.selectRow(at: indexPath, animated: false, scrollPosition: (state.addedTagName == name ? .middle : .none))
+            tableView.selectRow(at: indexPath, animated: false, scrollPosition: (state.addedTagName == id ? .middle : .none))
         }
     }
 
@@ -230,13 +230,13 @@ extension TagPickerViewController: UITableViewDelegate {
             addTagIfNeeded()
 
         case .tag(let tag):
-            viewModel.process(action: .select(tag.name))
+            viewModel.process(action: .select(tag.id))
         }
     }
 
     func tableView(_ tableView: UITableView, didDeselectRowAt indexPath: IndexPath) {
         guard let row = dataSource.itemIdentifier(for: indexPath), case .tag(let tag) = row else { return }
-        viewModel.process(action: .deselect(tag.name))
+        viewModel.process(action: .deselect(tag.id))
     }
 
     func tableView(_ tableView: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {

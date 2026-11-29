@@ -64,7 +64,7 @@ protocol ReaderCoordinatorDelegate: AnyObject {
 }
 
 protocol ReaderSidebarCoordinatorDelegate: AnyObject {
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, userInterfaceStyle: UIUserInterfaceStyle?, picked: @escaping ([Tag]) -> Void)
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, userInterfaceStyle: UIUserInterfaceStyle?, picked: @escaping ([Tag]) -> Void)
     func showCellOptions(
         for annotation: ReaderAnnotation,
         userId: Int,
@@ -187,7 +187,7 @@ extension ReaderCoordinator {
 }
 
 extension ReaderCoordinator {
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, userInterfaceStyle: UIUserInterfaceStyle?, picked: @escaping ([Tag]) -> Void) {
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, userInterfaceStyle: UIUserInterfaceStyle?, picked: @escaping ([Tag]) -> Void) {
         guard let navigationController, let parentCoordinator = parentCoordinator as? DetailCoordinator else { return }
         parentCoordinator.showTagPicker(libraryId: libraryId, selected: selected, userInterfaceStyle: userInterfaceStyle, navigationController: navigationController, picked: picked)
     }

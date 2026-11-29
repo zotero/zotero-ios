@@ -51,7 +51,7 @@ class AnnotationsFilterViewController: UIViewController {
         setupView()
         setupNavigationBar()
         colorPicker?.setSelected(hexColors: Array(viewModel.state.colors))
-        set(tags: viewModel.state.tags, availableTags: viewModel.state.availableTags)
+        set(tagIds: viewModel.state.tagIds, availableTags: viewModel.state.availableTags)
 
         viewModel.stateObservable
             .observe(on: MainScheduler.instance)
@@ -112,7 +112,7 @@ class AnnotationsFilterViewController: UIViewController {
                 .observe(on: MainScheduler.instance)
                 .subscribe(onNext: { [weak self] _ in
                     guard let self else { return }
-                    coordinatorDelegate?.showTagPicker(with: viewModel.state.availableTags, selected: viewModel.state.tags) { [weak self] picked in
+                    coordinatorDelegate?.showTagPicker(with: viewModel.state.availableTags, selected: viewModel.state.tagIds) { [weak self] picked in
                         self?.viewModel.process(action: .setTags(picked))
                     }
                 })
@@ -157,7 +157,7 @@ class AnnotationsFilterViewController: UIViewController {
             }
 
             if state.changes.contains(.tags) {
-                set(tags: state.tags, availableTags: state.availableTags)
+                set(tagIds: state.tagIds, availableTags: state.availableTags)
             }
 
             if state.changes.contains(.tags) || state.changes.contains(.colors) {
@@ -168,14 +168,15 @@ class AnnotationsFilterViewController: UIViewController {
             updatePreferredContentSize()
         }
 
-        func set(tags: Set<String>, availableTags: [Tag]) {
+        func set(tagIds: Set<Tag.ID>, availableTags: [Tag]) {
             guard !availableTags.isEmpty else {
                 tagsContainer?.isHidden = true
                 return
             }
 
             tagsContainer?.isHidden = false
-            let sorted = availableTags.compactMap({ tags.contains($0.name) ? $0 : nil })
+            // Listed in the order of available tags.
+            let sorted = availableTags.filter({ tagIds.contains($0.id) })
             let title = sorted.isEmpty ? L10n.Pdf.AnnotationsSidebar.Filter.tagsPlaceholder : sorted.map({ $0.name }).joined(separator: ", ")
             tagsLabel?.text = title
         }

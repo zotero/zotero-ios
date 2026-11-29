@@ -9,7 +9,7 @@
 import UIKit
 
 protocol ItemsFilterCoordinatorDelegate: AnyObject {
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, picked: @escaping ([Tag]) -> Void)
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, picked: @escaping ([Tag]) -> Void)
 }
 
 protocol FiltersDelegate: AnyObject {
@@ -68,7 +68,7 @@ final class ItemsFilterCoordinator: NSObject, Coordinator {
 }
 
 extension ItemsFilterCoordinator: ItemsFilterCoordinatorDelegate {
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, picked: @escaping ([Tag]) -> Void) {
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, picked: @escaping ([Tag]) -> Void) {
         guard let dbStorage = controllers.userControllers?.dbStorage else { return }
         let state = TagPickerState(libraryId: libraryId, selectedTags: selected)
         let handler = TagPickerActionHandler(dbStorage: dbStorage)

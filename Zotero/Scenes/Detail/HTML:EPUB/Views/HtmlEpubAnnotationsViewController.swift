@@ -399,16 +399,23 @@ class HtmlEpubAnnotationsViewController: UIViewController {
     }
 
     private func showFilterPopup(from barButton: UIBarButtonItem) {
+        let state = viewModel.state
         var colors: Set<String> = []
         var tags: Set<Tag> = []
 
-        if let databaseAnnotations = viewModel.state.databaseAnnotations {
-            let listedKeys = Set(viewModel.state.unfilteredKeys)
+        if let databaseAnnotations = state.databaseAnnotations {
+            let listedKeys = Set(state.unfilteredKeys)
             for item in databaseAnnotations where listedKeys.contains(item.key) {
                 guard let annotation = HtmlEpubDatabaseAnnotation(item: item) else { continue }
                 colors.insert(annotation.color)
                 tags.formUnion(annotation.tags)
             }
+        }
+        // Selected colors and tags are offered until they are deselected, even if no annotation has them anymore.
+        if let filter = state.annotationFilter {
+            colors.formUnion(filter.colors)
+            let ids = Set(tags.map({ $0.id }))
+            tags.formUnion(filter.tags.filter({ !ids.contains($0.id) }))
         }
 
         let sortedTags = tags.sorted(by: { lTag, rTag -> Bool in
@@ -429,10 +436,10 @@ class HtmlEpubAnnotationsViewController: UIViewController {
 
         coordinatorDelegate?.showFilterPopup(
             from: barButton,
-            filter: viewModel.state.annotationFilter,
+            filter: state.annotationFilter,
             availableColors: sortedColors,
             availableTags: sortedTags,
-            userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
+            userInterfaceStyle: state.settings.appearance.userInterfaceStyle,
             completed: { [weak self] filter in
                 self?.viewModel.process(action: .changeFilter(filter))
             }

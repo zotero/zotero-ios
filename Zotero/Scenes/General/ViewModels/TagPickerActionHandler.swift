@@ -25,15 +25,15 @@ struct TagPickerActionHandler: ViewModelActionHandler {
 
     func process(action: TagPickerAction, in viewModel: ViewModel<TagPickerActionHandler>) {
         switch action {
-        case .select(let name):
+        case .select(let id):
             self.update(viewModel: viewModel) { state in
-                state.selectedTags.insert(name)
+                state.selectedTags.insert(id)
                 state.changes = .selection
             }
 
-        case .deselect(let name):
+        case .deselect(let id):
             self.update(viewModel: viewModel) { state in
-                state.selectedTags.remove(name)
+                state.selectedTags.remove(id)
                 state.changes = .selection
             }
 
@@ -63,7 +63,7 @@ struct TagPickerActionHandler: ViewModelActionHandler {
                 state.tags.insert(tag, at: index)
             }
 
-            state.selectedTags.insert(tag.name)
+            state.selectedTags.insert(tag.id)
 
             state.snapshot = nil
             state.searchTerm = ""
