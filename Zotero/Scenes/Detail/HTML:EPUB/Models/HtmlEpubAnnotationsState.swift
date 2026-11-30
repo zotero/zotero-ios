@@ -12,24 +12,10 @@ import OrderedCollections
 import RealmSwift
 
 struct HtmlEpubAnnotationsState: ViewModelState {
-    struct Changes: OptionSet {
-        typealias RawValue = UInt8
-
-        let rawValue: UInt8
-
-        static let annotations = Changes(rawValue: 1 << 0)
-        static let selection = Changes(rawValue: 1 << 1)
-        static let activeComment = Changes(rawValue: 1 << 2)
-        static let sidebarEditing = Changes(rawValue: 1 << 3)
-        static let sidebarEditingSelection = Changes(rawValue: 1 << 4)
-        static let filter = Changes(rawValue: 1 << 5)
-        static let library = Changes(rawValue: 1 << 6)
-        static let appearance = Changes(rawValue: 1 << 7)
-    }
-
-    let kind: HtmlEpubReaderState.Kind
     let userId: Int
     let username: String
+    let configuration: ReaderAnnotationsSidebarConfiguration
+    let source: HtmlEpubAnnotationsSource
 
     var library: Library
     var appearance: ReaderSettings.Appearance
@@ -53,13 +39,14 @@ struct HtmlEpubAnnotationsState: ViewModelState {
     var filter: AnnotationsFilter?
     /// Frozen annotations of the document, sorted by sort index. `nil` until the document is loaded.
     var databaseAnnotations: Results<RItem>?
-    var changes: Changes
+    var changes: ReaderAnnotationsChanges
     var outgoingAction: HtmlEpubAnnotationsOutputAction?
 
     init(
-        kind: HtmlEpubReaderState.Kind,
         userId: Int,
         username: String,
+        configuration: ReaderAnnotationsSidebarConfiguration,
+        source: HtmlEpubAnnotationsSource,
         library: Library,
         appearance: ReaderSettings.Appearance,
         interfaceStyle: UIUserInterfaceStyle,
@@ -69,11 +56,12 @@ struct HtmlEpubAnnotationsState: ViewModelState {
         searchTerm: String? = nil,
         filter: AnnotationsFilter? = nil,
         databaseAnnotations: Results<RItem>? = nil,
-        changes: Changes = []
+        changes: ReaderAnnotationsChanges = []
     ) {
-        self.kind = kind
         self.userId = userId
         self.username = username
+        self.configuration = configuration
+        self.source = source
         self.library = library
         self.appearance = appearance
         self.interfaceStyle = interfaceStyle
@@ -102,24 +90,10 @@ struct HtmlEpubAnnotationsState: ViewModelState {
         selectionFromSidebar = false
         outgoingAction = nil
     }
-
-    /// Keys of all annotations listed in the sidebar, ignoring `searchTerm` and `filter`.
-    var unfilteredKeys: OrderedSet<String> {
-        return snapshotKeys ?? sortedKeys
-    }
-
-    func annotation(for key: String) -> HtmlEpubDatabaseAnnotation? {
-        return databaseAnnotations?.filter(.key(key)).first.flatMap({ HtmlEpubDatabaseAnnotation(item: $0) })
-    }
 }
 
-extension HtmlEpubAnnotationsState: ReaderState {
+extension HtmlEpubAnnotationsState: ReaderAnnotationsState {
     var allowsPageLabelEditing: Bool {
         return false
-    }
-
-    var selectedReaderAnnotation: ReaderAnnotation? {
-        guard let selectedAnnotationKey else { return nil }
-        return annotation(for: selectedAnnotationKey)
     }
 }

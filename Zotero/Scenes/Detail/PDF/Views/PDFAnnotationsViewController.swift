@@ -434,7 +434,7 @@ final class PDFAnnotationsViewController: UIViewController {
             tags.formUnion(filter.tags.filter({ !ids.contains($0.id) }))
         }
         // We can safely ignore document annotation tags, as they are empty, so we just use their unique base colors.
-        let documentAnnotationColors = Set(state.documentAnnotationUniqueBaseColors)
+        let documentAnnotationColors = Set(state.source.extraFilterColors)
 
         let sortedTags = tags.sorted(by: { lTag, rTag -> Bool in
             if lTag.color.isEmpty == rTag.color.isEmpty {
@@ -612,16 +612,20 @@ final class PDFAnnotationsViewController: UIViewController {
         var items: [UIBarButtonItem] = [.flexibleSpace()]
 
         if editingEnabled {
-            let merge = UIBarButtonItem(title: L10n.Pdf.AnnotationsSidebar.merge, style: .plain, target: nil, action: nil)
-            merge.isEnabled = mergingEnabled
-            merge.rx.tap
-                .subscribe(onNext: { [weak self] _ in
-                     guard let self, viewModel.state.sidebarEditingEnabled else { return }
-                     viewModel.process(action: .mergeSelectedAnnotations)
-                 })
-                 .disposed(by: disposeBag)
-            items.append(merge)
-            mergeBarButton = merge
+            if viewModel.state.configuration.mergingEnabled {
+                let merge = UIBarButtonItem(title: L10n.Pdf.AnnotationsSidebar.merge, style: .plain, target: nil, action: nil)
+                merge.isEnabled = mergingEnabled
+                merge.rx.tap
+                    .subscribe(onNext: { [weak self] _ in
+                         guard let self, viewModel.state.sidebarEditingEnabled else { return }
+                         viewModel.process(action: .mergeSelectedAnnotations)
+                     })
+                     .disposed(by: disposeBag)
+                items.append(merge)
+                mergeBarButton = merge
+            } else {
+                mergeBarButton = nil
+            }
 
             let delete = UIBarButtonItem(title: L10n.delete, style: .plain, target: nil, action: nil)
             delete.isEnabled = deletionEnabled

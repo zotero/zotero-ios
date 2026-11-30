@@ -110,9 +110,10 @@ class HtmlEpubSidebarViewController: UIViewController {
             let initialState = viewModel.state
             let annotationsViewModel = ViewModel(
                 initialState: HtmlEpubAnnotationsState(
-                    kind: initialState.kind,
                     userId: initialState.userId,
                     username: initialState.username,
+                    configuration: ReaderAnnotationsSidebarConfiguration(mergingEnabled: false),
+                    source: initialState.annotationsSource,
                     library: initialState.library,
                     appearance: initialState.settings.appearance,
                     interfaceStyle: initialState.interfaceStyle,

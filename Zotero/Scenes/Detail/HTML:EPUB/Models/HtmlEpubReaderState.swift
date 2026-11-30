@@ -318,7 +318,12 @@ extension HtmlEpubReaderState: ReaderState {
 }
 
 extension HtmlEpubReaderState {
+    /// Looks up the document's annotations. Shared with the annotations sidebar.
+    var annotationsSource: HtmlEpubAnnotationsSource {
+        return HtmlEpubAnnotationsSource(kind: kind)
+    }
+
     func annotation(for key: String) -> HtmlEpubDatabaseAnnotation? {
-        return databaseAnnotations?.filter(.key(key)).first.flatMap({ HtmlEpubDatabaseAnnotation(item: $0) })
+        return annotationsSource.annotation(for: key, databaseAnnotations: databaseAnnotations)
     }
 }

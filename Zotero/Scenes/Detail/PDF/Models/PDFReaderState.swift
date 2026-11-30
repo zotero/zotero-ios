@@ -109,7 +109,8 @@ struct PDFReaderState: ViewModelState {
     var token: NotificationToken?
     var itemToken: NotificationToken?
     var databaseAnnotations: Results<RItem>!
-    var documentAnnotations: Results<RDocumentAnnotation>?
+    /// Looks up the document's annotations, stored in the database or in the PDF file. Set up once the document is loaded, and shared with the annotations sidebar.
+    var annotationsSource: PDFAnnotationsSource
     var defaultAnnotationPageLabel: DefaultAnnotationPageLabel
     var texts: [String: (String, [UIFont: NSAttributedString])]
     var comments: [String: NSAttributedString]
@@ -185,7 +186,13 @@ struct PDFReaderState: ViewModelState {
         self.userId = userId
         self.username = username
         self.annotationPages = IndexSet()
-        self.documentAnnotations = nil
+        annotationsSource = PDFAnnotationsSource(
+            documentAnnotations: nil,
+            documentAnnotationKeys: [],
+            documentAnnotationUniqueBaseColors: [],
+            displayName: Defaults.shared.displayName,
+            username: username
+        )
         self.defaultAnnotationPageLabel = .commonPageOffset(offset: 1)
         self.texts = [:]
         self.comments = [:]
@@ -223,13 +230,7 @@ struct PDFReaderState: ViewModelState {
     }
 
     func annotation(for key: PDFReaderAnnotationKey) -> PDFAnnotation? {
-        switch key.type {
-        case .database:
-            return databaseAnnotations.filter(.key(key.key)).first.flatMap({ PDFDatabaseAnnotation(item: $0) })
-
-        case .document:
-            return documentAnnotations?.filter(.key(key.key)).first.flatMap({ PDFDocumentAnnotation(annotation: $0, displayName: displayName, username: username) })
-        }
+        return annotationsSource.annotation(for: key, databaseAnnotations: databaseAnnotations)
     }
 
     mutating func cleanup() {

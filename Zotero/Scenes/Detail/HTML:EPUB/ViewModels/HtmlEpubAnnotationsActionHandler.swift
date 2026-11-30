@@ -141,38 +141,13 @@ final class HtmlEpubAnnotationsActionHandler: ViewModelActionHandler {
         }
     }
 
-    /// Rebuilds the sidebar keys from `databaseAnnotations`. If they changed, the current search and filter have to be applied to them again.
+    /// Rebuilds the sidebar keys. If they changed, the current search and filter have to be applied to them again.
     private func updateSortedKeys(in state: inout HtmlEpubAnnotationsState) {
-        let (sortedKeys, isFilterAvailable) = createSortedKeys(fromDatabaseAnnotations: state.databaseAnnotations, kind: state.kind)
+        let (sortedKeys, isFilterAvailable) = state.source.sortedKeys(databaseAnnotations: state.databaseAnnotations)
         state.isFilterAvailable = isFilterAvailable
         if sortedKeys != state.unfilteredKeys {
             state.sortedKeys = sortedKeys
             state.snapshotKeys = nil
-        }
-
-        /// Returns the sorted keys, and whether they are at least two and have tags or differ in color.
-        func createSortedKeys(fromDatabaseAnnotations databaseAnnotations: Results<RItem>?, kind: HtmlEpubReaderState.Kind) -> (OrderedSet<String>, Bool) {
-            var keys: OrderedSet<String> = []
-            var colors: Set<String> = []
-            var hasTags = false
-            if let databaseAnnotations {
-                for item in databaseAnnotations {
-                    guard let annotation = HtmlEpubDatabaseAnnotation(item: item), isValid(annotation: annotation, kind: kind) else { continue }
-                    keys.append(item.key)
-                    // Colors and tags are read only until one tag or two colors are found.
-                    if !hasTags && colors.count < 2 {
-                        hasTags = !annotation.tags.isEmpty
-                        colors.insert(annotation.color)
-                    }
-                }
-            }
-            return (keys, keys.count > 1 && (hasTags || colors.count > 1))
-        }
-
-        /// Annotations which the reader can't anchor, or can't show, are not listed.
-        func isValid(annotation: HtmlEpubDatabaseAnnotation, kind: HtmlEpubReaderState.Kind) -> Bool {
-            guard kind.supports(annotationType: annotation.type), !annotation.sortIndex.isEmpty else { return false }
-            return !annotation.item.rects.isEmpty || annotation.item.fields.contains(where: { $0.baseKey == FieldKeys.Item.Annotation.position })
         }
     }
 
