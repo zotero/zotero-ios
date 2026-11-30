@@ -137,7 +137,7 @@ final class PDFAnnotationsViewController: UIViewController {
                 highlightFont: viewModel.state.textEditorFont,
                 allowsPageLabelEditing: viewModel.state.allowsPageLabelEditing,
                 sender: sender,
-                userInterfaceStyle: viewModel.state.interfaceStyle,
+                userInterfaceStyle: viewModel.state.appearance.userInterfaceStyle,
                 saveAction: { [weak viewModel] data in
                     guard let viewModel else { return }
                     viewModel.process(action: .send(.updateAnnotationProperties(
