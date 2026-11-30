@@ -34,7 +34,7 @@ struct PDFAnnotationsState: ViewModelState {
     let username: String
 
     var library: Library
-    var settings: PDFSettings
+    var appearance: ReaderSettings.Appearance
     var interfaceStyle: UIUserInterfaceStyle
     var sortedKeys: OrderedSet<PDFReaderAnnotationKey>
     var annotationPages: IndexSet
@@ -65,7 +65,7 @@ struct PDFAnnotationsState: ViewModelState {
         userId: Int,
         username: String,
         library: Library,
-        settings: PDFSettings,
+        appearance: ReaderSettings.Appearance,
         interfaceStyle: UIUserInterfaceStyle,
         annotationPages: IndexSet = IndexSet(),
         selectedAnnotationKey: PDFReaderAnnotationKey? = nil,
@@ -84,7 +84,7 @@ struct PDFAnnotationsState: ViewModelState {
         self.userId = userId
         self.username = username
         self.library = library
-        self.settings = settings
+        self.appearance = appearance
         self.interfaceStyle = interfaceStyle
         self.annotationPages = annotationPages
         self.updatedAnnotationKeys = nil

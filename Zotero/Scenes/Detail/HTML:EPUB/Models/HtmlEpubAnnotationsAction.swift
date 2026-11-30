@@ -30,8 +30,7 @@ enum HtmlEpubAnnotationsAction {
     case setSearchTerm(String)
     case setFilter(AnnotationsFilter?)
     case setLibrary(Library)
-    case setAppearance(settings: HtmlEpubSettings, interfaceStyle: UIUserInterfaceStyle)
-    case setSettings(HtmlEpubSettings)
+    case setAppearance(appearance: ReaderSettings.Appearance, interfaceStyle: UIUserInterfaceStyle)
     case send(HtmlEpubAnnotationsOutputAction)
 }
 

@@ -155,7 +155,7 @@ struct PDFReaderState: ViewModelState {
     var unlockSuccessful: Bool?
     var unlockPassword: String?
     var appearance: Appearance {
-        return .from(appearanceMode: settings.appearanceMode, interfaceStyle: interfaceStyle)
+        return .from(appearanceMode: settings.appearance, interfaceStyle: interfaceStyle)
     }
 
     init(

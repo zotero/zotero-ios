@@ -127,16 +127,11 @@ final class HtmlEpubAnnotationsActionHandler: ViewModelActionHandler {
                 state.changes = .library
             }
 
-        case .setAppearance(let settings, let interfaceStyle):
+        case .setAppearance(let appearance, let interfaceStyle):
             update(viewModel: viewModel) { state in
-                state.settings = settings
+                state.appearance = appearance
                 state.interfaceStyle = interfaceStyle
                 state.changes = .appearance
-            }
-
-        case .setSettings(let settings):
-            update(viewModel: viewModel) { state in
-                state.settings = settings
             }
 
         case .send(let outgoingAction):
