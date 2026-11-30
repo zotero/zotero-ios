@@ -131,7 +131,7 @@ class PDFSidebarViewController: UIViewController {
                     userId: initialState.userId,
                     username: initialState.username,
                     library: initialState.library,
-                    settings: initialState.settings,
+                    appearance: initialState.settings.appearance,
                     interfaceStyle: initialState.interfaceStyle,
                     annotationPages: initialState.annotationPages,
                     selectedAnnotationKey: initialState.selectedAnnotationKey,
@@ -173,9 +173,7 @@ class PDFSidebarViewController: UIViewController {
                         annotationsViewModel.process(action: .setLibrary(state.library))
                     }
                     if state.changes.contains(.appearance) {
-                        annotationsViewModel.process(action: .setAppearance(settings: state.settings, interfaceStyle: state.interfaceStyle))
-                    } else if state.changes.contains(.settings) {
-                        annotationsViewModel.process(action: .setSettings(state.settings))
+                        annotationsViewModel.process(action: .setAppearance(appearance: state.settings.appearance, interfaceStyle: state.interfaceStyle))
                     }
                 })
                 .disposed(by: disposeBag)
@@ -293,7 +291,7 @@ class PDFSidebarViewController: UIViewController {
                         thumbnailsViewModel.process(action: .reloadThumbnails(state.changedAnnotationPages ?? []))
                     }
                     if state.changes.contains(.appearance) {
-                        thumbnailsViewModel.process(action: .setAppearance(.from(appearanceMode: state.settings.appearanceMode, interfaceStyle: state.interfaceStyle)))
+                        thumbnailsViewModel.process(action: .setAppearance(.from(appearanceMode: state.settings.appearance, interfaceStyle: state.interfaceStyle)))
                     }
                 })
                 .disposed(by: disposeBag)

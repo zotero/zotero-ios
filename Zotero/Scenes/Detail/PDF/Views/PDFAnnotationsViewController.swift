@@ -122,7 +122,7 @@ final class PDFAnnotationsViewController: UIViewController {
             coordinatorDelegate?.showTagPicker(
                 libraryId: viewModel.state.library.identifier,
                 selected: selected,
-                userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle,
+                userInterfaceStyle: viewModel.state.appearance.userInterfaceStyle,
                 picked: { [weak self] tags in
                     self?.viewModel.process(action: .send(.setTags(key: annotation.key, tags: tags)))
                 }
@@ -212,7 +212,7 @@ final class PDFAnnotationsViewController: UIViewController {
 
     private func update(state: PDFAnnotationsState) {
         if state.changes.contains(.appearance) {
-            previewHandler.setAppearance(.from(appearanceMode: state.settings.appearanceMode, interfaceStyle: state.interfaceStyle))
+            previewHandler.setAppearance(.from(appearanceMode: state.appearance, interfaceStyle: state.interfaceStyle))
             refreshVisibleAndPrefetchPreviews()
         }
         if state.changes.contains(.annotations) {
@@ -460,7 +460,7 @@ final class PDFAnnotationsViewController: UIViewController {
             filter: state.filter,
             availableColors: sortedColors,
             availableTags: sortedTags,
-            userInterfaceStyle: state.settings.appearanceMode.userInterfaceStyle,
+            userInterfaceStyle: state.appearance.userInterfaceStyle,
             completed: { [weak self] filter in
                 self?.viewModel.process(action: .setFilter(filter))
             }

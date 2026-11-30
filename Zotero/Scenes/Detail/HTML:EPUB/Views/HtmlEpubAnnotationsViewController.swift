@@ -292,7 +292,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             coordinatorDelegate?.showTagPicker(
                 libraryId: state.library.identifier,
                 selected: selected,
-                userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
+                userInterfaceStyle: viewModel.state.appearance.userInterfaceStyle,
                 picked: { [weak self] tags in
                     self?.viewModel.process(action: .send(.setTags(key: annotation.key, tags: tags)))
                 }
@@ -308,7 +308,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                 highlightFont: viewModel.state.textFont,
                 allowsPageLabelEditing: viewModel.state.allowsPageLabelEditing,
                 sender: sender,
-                userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
+                userInterfaceStyle: viewModel.state.appearance.userInterfaceStyle,
                 saveAction: { [weak self] data in
                     self?.viewModel.process(action: .send(.updateAnnotationProperties(
                         key: key,
@@ -450,7 +450,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             filter: state.filter,
             availableColors: sortedColors,
             availableTags: sortedTags,
-            userInterfaceStyle: state.settings.appearance.userInterfaceStyle,
+            userInterfaceStyle: state.appearance.userInterfaceStyle,
             completed: { [weak self] filter in
                 self?.viewModel.process(action: .setFilter(filter))
             }
