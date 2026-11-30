@@ -8,6 +8,8 @@
 
 import UIKit
 import CocoaLumberjackSwift
+import OrderedCollections
+import RealmSwift
 import RxSwift
 
 protocol ReaderError: Error {
@@ -48,6 +50,74 @@ extension ReaderState {
 
     var commentFont: UIFont {
         return PDFReaderLayout.annotationLayout.font
+    }
+}
+
+struct ReaderAnnotationsChanges: OptionSet {
+    typealias RawValue = UInt8
+
+    let rawValue: UInt8
+
+    static let annotations = ReaderAnnotationsChanges(rawValue: 1 << 0)
+    static let selection = ReaderAnnotationsChanges(rawValue: 1 << 1)
+    static let activeComment = ReaderAnnotationsChanges(rawValue: 1 << 2)
+    static let sidebarEditing = ReaderAnnotationsChanges(rawValue: 1 << 3)
+    static let sidebarEditingSelection = ReaderAnnotationsChanges(rawValue: 1 << 4)
+    static let filter = ReaderAnnotationsChanges(rawValue: 1 << 5)
+    static let library = ReaderAnnotationsChanges(rawValue: 1 << 6)
+    static let appearance = ReaderAnnotationsChanges(rawValue: 1 << 7)
+}
+
+/// State of a reader's annotations sidebar. Reader specific parts are provided by `source`, reader specific data is kept by each state.
+protocol ReaderAnnotationsState: ViewModelState, ReaderState {
+    associatedtype Source: ReaderAnnotationsSource
+    typealias Key = Source.Key
+
+    var configuration: ReaderAnnotationsSidebarConfiguration { get }
+    var source: Source { get }
+
+    var library: Library { get set }
+    var appearance: ReaderSettings.Appearance { get set }
+    var interfaceStyle: UIUserInterfaceStyle { get set }
+    /// Frozen annotations of the document, sorted by sort index. `nil` until the document is loaded.
+    var databaseAnnotations: Results<RItem>? { get set }
+    /// Keys of annotations listed in the sidebar, filtered by `searchTerm` and `filter`.
+    var sortedKeys: OrderedSet<Key> { get set }
+    /// Keys of all annotations listed in the sidebar while a search or filter is active, `nil` otherwise.
+    var snapshotKeys: OrderedSet<Key>? { get set }
+    /// `true` if the listed annotations are at least two and have tags or differ in color, so that filtering them makes sense.
+    var isFilterAvailable: Bool { get set }
+    var updatedAnnotationKeys: [Key]? { get set }
+    var selectedAnnotationKey: Key? { get set }
+    var selectionFromSidebar: Bool { get set }
+    var selectedAnnotationCommentActive: Bool { get set }
+    /// Selected annotations when annotations are being edited in sidebar.
+    var selectedAnnotationsDuringEditing: Set<Key> { get set }
+    var focusOnSelectionIfNeeded: Bool { get set }
+    var sidebarEditingEnabled: Bool { get set }
+    var deletionEnabled: Bool { get set }
+    var searchTerm: String? { get set }
+    var filter: AnnotationsFilter? { get set }
+    var changes: ReaderAnnotationsChanges { get set }
+}
+
+extension ReaderAnnotationsState {
+    /// Keys of all annotations listed in the sidebar, ignoring `searchTerm` and `filter`.
+    var unfilteredKeys: OrderedSet<Key> {
+        return snapshotKeys ?? sortedKeys
+    }
+
+    func annotation(for key: Key) -> Source.Annotation? {
+        return source.annotation(for: key, databaseAnnotations: databaseAnnotations)
+    }
+
+    func readerAnnotation(for key: Key) -> ReaderAnnotation? {
+        return source.readerAnnotation(for: key, databaseAnnotations: databaseAnnotations)
+    }
+
+    var selectedReaderAnnotation: ReaderAnnotation? {
+        guard let selectedAnnotationKey else { return nil }
+        return readerAnnotation(for: selectedAnnotationKey)
     }
 }
 
