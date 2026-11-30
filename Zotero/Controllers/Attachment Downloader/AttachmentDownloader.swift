@@ -930,15 +930,14 @@ extension AttachmentDownloader: URLSessionDownloadDelegate {
         case 429:
             error = createError(from: downloadTask, statusCode: 429, response: "Too Many Requests")
             if activeDownload.retryIfNeeded {
-                let response = downloadTask.response as? HTTPURLResponse
-                let retryAfter = response?.value(forHTTPHeaderField: "Retry-After")
-                if let interval = retryAfter.flatMap({ TimeInterval($0) }) {
-                    retryDelay = .constant(interval)
-                } else if let retryDate = retryAfter.flatMap({ DateFormatter().date(from: $0) }) {
-                    retryDelay = .constant(retryDate.timeIntervalSinceNow)
-                } else {
-                    retryDelay = .progressive()
-                }
+                retryDelay = retryAfterDelay(for: downloadTask)
+            }
+
+        case 500..<600 where statusCode != 507:
+            // Retry server errors like other API requests do. Ignore 507, if WebDAV server is full, retrying won't help.
+            error = createError(from: downloadTask, statusCode: statusCode, response: HTTPURLResponse.localizedString(forStatusCode: statusCode))
+            if activeDownload.retryIfNeeded {
+                retryDelay = retryAfterDelay(for: downloadTask)
             }
 
         case 200..<300:
@@ -1011,6 +1010,17 @@ extension AttachmentDownloader: URLSessionDownloadDelegate {
             accessQueue.sync(flags: .barrier) { [weak self] in
                 self?.finish(activeDownload: activeDownload, download: download, compressed: isCompressed, result: .failure(error), retryDelay: nil)
             }
+        }
+
+        func retryAfterDelay(for downloadTask: URLSessionDownloadTask) -> RetryDelay {
+            let retryAfter = (downloadTask.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+            if let interval = retryAfter.flatMap({ TimeInterval($0) }) {
+                return .constant(interval)
+            }
+            if let retryDate = retryAfter.flatMap({ DateFormatter().date(from: $0) }) {
+                return .constant(retryDate.timeIntervalSinceNow)
+            }
+            return .progressive()
         }
 
         func checkFileResponse(for file: File, fileStorage: FileStorage, downloadTask: URLSessionDownloadTask) -> Swift.Error? {
