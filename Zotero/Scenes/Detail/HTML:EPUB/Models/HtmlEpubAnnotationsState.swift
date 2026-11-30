@@ -32,7 +32,7 @@ struct HtmlEpubAnnotationsState: ViewModelState {
     let username: String
 
     var library: Library
-    var settings: HtmlEpubSettings
+    var appearance: ReaderSettings.Appearance
     var interfaceStyle: UIUserInterfaceStyle
     /// Keys of annotations listed in the sidebar, filtered by `searchTerm` and `filter`.
     var sortedKeys: OrderedSet<String>
@@ -61,7 +61,7 @@ struct HtmlEpubAnnotationsState: ViewModelState {
         userId: Int,
         username: String,
         library: Library,
-        settings: HtmlEpubSettings,
+        appearance: ReaderSettings.Appearance,
         interfaceStyle: UIUserInterfaceStyle,
         selectedAnnotationKey: String? = nil,
         selectedAnnotationCommentActive: Bool = false,
@@ -75,7 +75,7 @@ struct HtmlEpubAnnotationsState: ViewModelState {
         self.userId = userId
         self.username = username
         self.library = library
-        self.settings = settings
+        self.appearance = appearance
         self.interfaceStyle = interfaceStyle
         sortedKeys = []
         snapshotKeys = nil

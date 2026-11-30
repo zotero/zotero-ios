@@ -281,7 +281,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         update(viewModel: viewModel) { state in
             state.interfaceStyle = interfaceStyle
         }
-        guard viewModel.state.settings.appearanceMode == .automatic else { return }
+        guard viewModel.state.settings.appearance == .automatic else { return }
         updateAnnotations(to: viewModel.state.appearance, in: viewModel)
         update(viewModel: viewModel) { state in
             state.changes = .appearance
@@ -321,7 +321,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     }
 
     private func update(settings: PDFSettings, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        let appearanceDidChange = settings.appearanceMode != viewModel.state.settings.appearanceMode
+        let appearanceDidChange = settings.appearance != viewModel.state.settings.appearance
         // Update local state
         update(viewModel: viewModel) { state in
             state.settings = settings
@@ -330,7 +330,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         // Store new settings to defaults
         Defaults.shared.pdfSettings = settings
         guard appearanceDidChange else { return }
-        appearanceChanged(appearanceMode: settings.appearanceMode, in: viewModel)
+        appearanceChanged(appearanceMode: settings.appearance, in: viewModel)
     }
 
     private func set(page: Int, userActionFromDocument: Bool, fromThumbnailList: Bool, in viewModel: ViewModel<PDFReaderActionHandler>) {

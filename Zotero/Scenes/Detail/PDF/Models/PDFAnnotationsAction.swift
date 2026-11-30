@@ -32,8 +32,7 @@ enum PDFAnnotationsAction {
     case setSearchTerm(String)
     case setFilter(AnnotationsFilter?)
     case setLibrary(Library)
-    case setAppearance(settings: PDFSettings, interfaceStyle: UIUserInterfaceStyle)
-    case setSettings(PDFSettings)
+    case setAppearance(appearance: ReaderSettings.Appearance, interfaceStyle: UIUserInterfaceStyle)
     case send(PDFAnnotationsOutputAction)
 }
 

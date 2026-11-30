@@ -114,7 +114,7 @@ class HtmlEpubSidebarViewController: UIViewController {
                     userId: initialState.userId,
                     username: initialState.username,
                     library: initialState.library,
-                    settings: initialState.settings,
+                    appearance: initialState.settings.appearance,
                     interfaceStyle: initialState.interfaceStyle,
                     selectedAnnotationKey: initialState.selectedAnnotationKey,
                     selectedAnnotationCommentActive: initialState.selectedAnnotationCommentActive,
@@ -151,9 +151,7 @@ class HtmlEpubSidebarViewController: UIViewController {
                         annotationsViewModel.process(action: .setLibrary(state.library))
                     }
                     if state.changes.contains(.appearance) {
-                        annotationsViewModel.process(action: .setAppearance(settings: state.settings, interfaceStyle: state.interfaceStyle))
-                    } else if state.changes.contains(.settings) {
-                        annotationsViewModel.process(action: .setSettings(state.settings))
+                        annotationsViewModel.process(action: .setAppearance(appearance: state.settings.appearance, interfaceStyle: state.interfaceStyle))
                     }
                 })
                 .disposed(by: disposeBag)

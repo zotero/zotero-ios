@@ -119,7 +119,7 @@ final class PDFDocumentViewController: UIViewController {
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
         setInterface(hidden: initialUIHidden)
-        updateInterface(to: viewModel.state.settings.appearanceMode, userInterfaceStyle: traitCollection.userInterfaceStyle)
+        updateInterface(to: viewModel.state.settings.appearance, userInterfaceStyle: traitCollection.userInterfaceStyle)
         if let (page, _) = viewModel.state.focusDocumentLocation, let annotation = viewModel.state.selectedAnnotation {
             select(annotation: annotation, pageIndex: PageIndex(page), document: viewModel.state.document)
         }
@@ -330,7 +330,7 @@ final class PDFDocumentViewController: UIViewController {
 
     private func update(state: PDFReaderState, pdfController: PDFViewController) {
         if state.changes.contains(.appearance) {
-            updateInterface(to: state.settings.appearanceMode, userInterfaceStyle: state.interfaceStyle)
+            updateInterface(to: state.settings.appearance, userInterfaceStyle: state.interfaceStyle)
         }
 
         if state.changes.contains(.settings) {
@@ -450,7 +450,7 @@ final class PDFDocumentViewController: UIViewController {
             default:
                 type = nil
             }
-            let appearance = Appearance.from(appearanceMode: state.settings.appearanceMode, interfaceStyle: state.interfaceStyle)
+            let appearance = Appearance.from(appearanceMode: state.settings.appearance, interfaceStyle: state.interfaceStyle)
             let toolColor = AnnotationColorGenerator.color(from: color, type: type, appearance: appearance).color
             stateManager.setLastUsedColor(toolColor, annotationString: tool)
             if stateManager.state == tool {
@@ -499,7 +499,7 @@ final class PDFDocumentViewController: UIViewController {
             state: state,
             sourceRect: frame,
             popoverDelegate: self,
-            userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle
+            userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle
         )
 
         guard let observable else { return }
@@ -938,7 +938,7 @@ extension PDFDocumentViewController: PDFViewControllerDelegate {
                         text: glyphs.text,
                         rect: pageView.convert(glyphs.boundingBox, from: pageView.pdfCoordinateSpace),
                         view: pageView,
-                        userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle
+                        userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle
                     )
                 })
 
