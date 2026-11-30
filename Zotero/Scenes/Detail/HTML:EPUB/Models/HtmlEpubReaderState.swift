@@ -19,11 +19,7 @@ struct HtmlEpubReaderState: ViewModelState {
         static let activeTool = Changes(rawValue: 1 << 0)
         static let annotations = Changes(rawValue: 1 << 1)
         static let selection = Changes(rawValue: 1 << 2)
-        static let activeComment = Changes(rawValue: 1 << 3)
-        static let sidebarEditing = Changes(rawValue: 1 << 4)
-        static let filter = Changes(rawValue: 1 << 5)
         static let toolColor = Changes(rawValue: 1 << 6)
-        static let sidebarEditingSelection = Changes(rawValue: 1 << 7)
         static let settings = Changes(rawValue: 1 << 8)
         static let readerInitialised = Changes(rawValue: 1 << 9)
         static let popover = Changes(rawValue: 1 << 10)
@@ -190,18 +186,12 @@ struct HtmlEpubReaderState: ViewModelState {
     var toolColors: [AnnotationTool: UIColor]
     /// Frozen annotations of the document, sorted by sort index. `nil` until the document is loaded.
     var databaseAnnotations: Results<RItem>?
-    /// Keys of annotations listed in the sidebar, filtered by `annotationSearchTerm` and `annotationFilter`.
-    var sortedKeys: [String]
-    /// Keys of all annotations listed in the sidebar while a search or filter is active, `nil` otherwise.
-    var snapshotKeys: [String]?
-    /// `true` if the listed annotations are at least two and have tags or differ in color, so that filtering them makes sense.
-    var isFilterAvailable: Bool
     var annotationSearchTerm: String?
     var annotationFilter: AnnotationsFilter?
     var selectedAnnotationKey: String?
+    /// `true` if the annotation was selected (or deselected) in the document, `false` if in the sidebar.
+    var selectionFromDocument: Bool
     var selectedAnnotationCommentActive: Bool
-    /// Selected annotations when annotations are being edited in sidebar
-    var selectedAnnotationsDuringEditing: Set<String>
     /// Keys of annotations whose saves reported by the document are ignored. The document saves annotations with a delay,
     /// so a save can arrive after the annotation was deleted (which would recreate it), or after a read aloud highlight
     /// session which created it already ended (the annotation is stored, or discarded, when the session ends).
@@ -221,17 +211,14 @@ struct HtmlEpubReaderState: ViewModelState {
     var error: Error?
     /// Updates that need to be performed on html/epub document
     var documentUpdate: DocumentUpdate?
-    /// Annotation keys in sidebar that need to reload (for example cell height)
-    var updatedAnnotationKeys: [String]?
-    /// Annotation key to focus in annotation sidebar
-    var focusSidebarKey: String?
+    /// Keys of annotations changed in the database, whose sidebar cells need to be reloaded.
+    var changedAnnotationKeys: [String]?
     /// Annotation key to focus in document
     var focusDocumentKey: String?
     var sidebarEditingEnabled: Bool
     var itemToken: NotificationToken?
     var annotationsToken: NotificationToken?
     var libraryToken: NotificationToken?
-    var deletionEnabled: Bool
     var outlines: [Outline]
     var outlineSearch: String
     var currentOutline: Outline?
@@ -280,8 +267,7 @@ struct HtmlEpubReaderState: ViewModelState {
         self.username = username
         self.interfaceStyle = interfaceStyle
         selectedAnnotationKey = preselectedAnnotationKey
-        sortedKeys = []
-        isFilterAvailable = false
+        selectionFromDocument = false
         comments = [:]
         texts = [:]
         sidebarEditingEnabled = false
@@ -292,8 +278,6 @@ struct HtmlEpubReaderState: ViewModelState {
             .note: UIColor(hex: Defaults.shared.noteColorHex)
         ]
         changes = []
-        deletionEnabled = false
-        selectedAnnotationsDuringEditing = []
         ignoredAnnotationKeys = []
         isReadAloudAnnotationSessionActive = false
         outlines = []
@@ -316,9 +300,9 @@ struct HtmlEpubReaderState: ViewModelState {
         documentUpdate = nil
         changes = []
         error = nil
-        focusSidebarKey = nil
         focusDocumentKey = nil
-        updatedAnnotationKeys = nil
+        selectionFromDocument = false
+        changedAnnotationKeys = nil
         lastReadAloudPosition = nil
     }
 }
@@ -334,11 +318,6 @@ extension HtmlEpubReaderState: ReaderState {
 }
 
 extension HtmlEpubReaderState {
-    /// Keys of all annotations listed in the sidebar, ignoring `annotationSearchTerm` and `annotationFilter`.
-    var unfilteredKeys: [String] {
-        return snapshotKeys ?? sortedKeys
-    }
-
     func annotation(for key: String) -> HtmlEpubDatabaseAnnotation? {
         return databaseAnnotations?.filter(.key(key)).first.flatMap({ HtmlEpubDatabaseAnnotation(item: $0) })
     }
