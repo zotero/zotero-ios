@@ -54,10 +54,8 @@ class WebViewHandler: NSObject {
         mutating func nextDelay(statusCode: Int, retryAfter: String?) -> TimeInterval? {
             guard statusCode == 429 || (500..<600).contains(statusCode) else { return nil }
             let delay: TimeInterval
-            if statusCode == 429 || statusCode == 503,
-               let retryAfter,
-               let seconds = Int(retryAfter.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                delay = TimeInterval(max(seconds, 1))
+            if statusCode == 429 || statusCode == 503, let seconds = RetryDelay.retryAfterInterval(from: retryAfter) {
+                delay = max(seconds, 1)
             } else {
                 delay = backoffDelay
                 backoffDelay *= 2

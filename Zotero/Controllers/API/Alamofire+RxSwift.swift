@@ -43,16 +43,8 @@ extension ObservableType where Element == (Data?, HTTPURLResponse) {
                 case .unacceptableStatusCode(let code):
                     // Ignore 507 code, if WebDAV server is full, retrying won't help.
                     if code == 429 || (code >= 500 && code <= 599 && code != 507) {
-                        if let retryHeader = responseError.headers?["Retry-After"] {
-                            if let time = retryHeader as? Double {
-                                return .constant(time)
-                            }
-                            if let time = retryHeader as? Int {
-                                return .constant(Double(time))
-                            }
-                            if let timeStr = retryHeader as? String, let time = Double(timeStr) {
-                                return .constant(time)
-                            }
+                        if let time = RetryDelay.retryAfterInterval(fromHeaders: responseError.headers) {
+                            return .constant(time)
                         }
                         return .progressive()
                     }

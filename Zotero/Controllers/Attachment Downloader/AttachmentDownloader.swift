@@ -1014,11 +1014,8 @@ extension AttachmentDownloader: URLSessionDownloadDelegate {
 
         func retryAfterDelay(for downloadTask: URLSessionDownloadTask) -> RetryDelay {
             let retryAfter = (downloadTask.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
-            if let interval = retryAfter.flatMap({ TimeInterval($0) }) {
+            if let interval = RetryDelay.retryAfterInterval(from: retryAfter) {
                 return .constant(interval)
-            }
-            if let retryDate = retryAfter.flatMap({ DateFormatter().date(from: $0) }) {
-                return .constant(retryDate.timeIntervalSinceNow)
             }
             return .progressive()
         }
