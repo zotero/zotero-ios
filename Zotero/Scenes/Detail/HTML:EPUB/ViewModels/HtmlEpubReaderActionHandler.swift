@@ -67,6 +67,9 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         case .removeAnnotation(let key):
             removeAnnotation(key: key, in: viewModel)
 
+        case .removeAnnotations(let keys):
+            remove(keys: Array(keys), in: viewModel)
+
         case .startReadAloudAnnotationSession:
             startReadAloudAnnotationSession(in: viewModel)
 
@@ -81,9 +84,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
 
         case .saveAnnotations(let params):
             saveAnnotations(params: params, in: viewModel)
-
-        case .searchAnnotations(let term):
-            searchAnnotations(for: term, in: viewModel)
 
         case .searchDocument(let term):
             searchDocument(term: term, viewModel: viewModel)
@@ -112,7 +112,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             set(comment: comment, key: key, viewModel: viewModel)
 
         case .setCommentActive(let isActive):
-            update(viewModel: viewModel) { state in
+            guard viewModel.state.selectedAnnotationKey != nil,
+                  viewModel.state.selectedAnnotationCommentActive != isActive
+            else { return }
+            update(viewModel: viewModel, notifyListeners: false) { state in
                 state.selectedAnnotationCommentActive = isActive
             }
 
@@ -167,17 +170,8 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         case .setSidebarEditingEnabled(let isEnabled):
             setSidebar(editing: isEnabled, in: viewModel)
 
-        case .removeSelectedAnnotations:
-            removeSelectedAnnotations(in: viewModel)
-
-        case .selectAnnotationDuringEditing(let key):
-            selectDuringEditing(key: key, in: viewModel)
-
-        case .deselectAnnotationDuringEditing(let key):
-            deselectDuringEditing(key: key, in: viewModel)
-
-        case .changeFilter(let filter):
-            set(filter: filter, in: viewModel)
+        case .filterAnnotations(let searchTerm, let filter):
+            filterAnnotations(with: searchTerm, filter: filter, in: viewModel)
 
         case .setSettings(let settings):
             set(settings: settings, in: viewModel)
@@ -377,76 +371,14 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         remove(keys: [key], in: viewModel)
     }
 
-    private func removeSelectedAnnotations(in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        guard !viewModel.state.selectedAnnotationsDuringEditing.isEmpty else { return }
-        let keys = viewModel.state.selectedAnnotationsDuringEditing
-
-        update(viewModel: viewModel) { state in
-            state.deletionEnabled = false
-            state.selectedAnnotationsDuringEditing = []
-            state.changes = .sidebarEditingSelection
-        }
-
-        remove(keys: Array(keys), in: viewModel)
-    }
-
     private func setSidebar(editing enabled: Bool, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+        guard viewModel.state.sidebarEditingEnabled != enabled else { return }
         update(viewModel: viewModel) { state in
             state.sidebarEditingEnabled = enabled
-            state.changes = .sidebarEditing
-
             if enabled {
                 // Deselect selected annotation before editing
                 _select(key: nil, didSelectInDocument: false, state: &state)
-            } else {
-                // Deselect selected annotations during editing
-                state.selectedAnnotationsDuringEditing = []
-                state.deletionEnabled = false
             }
-        }
-    }
-
-    private func selectDuringEditing(key: String, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        guard let annotation = viewModel.state.annotation(for: key) else { return }
-
-        let annotationDeletable = annotation.editability(currentUserId: viewModel.state.userId, library: viewModel.state.library) != .notEditable
-
-        update(viewModel: viewModel) { state in
-            if state.selectedAnnotationsDuringEditing.isEmpty {
-                state.deletionEnabled = annotationDeletable
-            } else {
-                state.deletionEnabled = state.deletionEnabled && annotationDeletable
-            }
-
-            state.selectedAnnotationsDuringEditing.insert(key)
-            state.changes = .sidebarEditingSelection
-        }
-    }
-
-    private func deselectDuringEditing(key: String, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        update(viewModel: viewModel) { state in
-            state.selectedAnnotationsDuringEditing.remove(key)
-
-            if state.selectedAnnotationsDuringEditing.isEmpty {
-                if state.deletionEnabled {
-                    state.deletionEnabled = false
-                    state.changes = .sidebarEditingSelection
-                }
-            } else {
-                // Check whether deletion state changed after removing this annotation
-                let deletionEnabled = selectedAnnotationsDeletable(selected: state.selectedAnnotationsDuringEditing, in: viewModel)
-                if state.deletionEnabled != deletionEnabled {
-                    state.deletionEnabled = deletionEnabled
-                    state.changes = .sidebarEditingSelection
-                }
-            }
-        }
-
-        func selectedAnnotationsDeletable(selected: Set<String>, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) -> Bool {
-            return !selected.contains(where: { key in
-                guard let annotation = viewModel.state.annotation(for: key) else { return false }
-                return annotation.editability(currentUserId: viewModel.state.userId, library: viewModel.state.library) == .notEditable
-            })
         }
     }
 
@@ -629,134 +561,27 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     private func _select(key: String?, didSelectInDocument: Bool, state: inout HtmlEpubReaderState) {
         guard key != state.selectedAnnotationKey else { return }
 
-        if let existing = state.selectedAnnotationKey {
-            add(updatedAnnotationKey: existing, state: &state)
-            if state.selectedAnnotationCommentActive {
-                state.selectedAnnotationCommentActive = false
-                state.changes.insert(.activeComment)
-            }
-        }
-
-        state.changes.insert(.selection)
-
-        guard let key else {
-            state.selectedAnnotationKey = nil
-            return
+        if (state.selectedAnnotationKey != nil) && state.selectedAnnotationCommentActive {
+            state.selectedAnnotationCommentActive = false
         }
 
         state.selectedAnnotationKey = key
+        state.selectionFromDocument = didSelectInDocument
+        state.changes.insert(.selection)
+
+        guard let key else { return }
         if !didSelectInDocument {
             state.focusDocumentKey = key
-        } else {
-            state.focusSidebarKey = key
-        }
-        add(updatedAnnotationKey: key, state: &state)
-
-        func add(updatedAnnotationKey key: String, state: inout HtmlEpubReaderState) {
-            if state.annotation(for: key) != nil {
-                var updatedAnnotationKeys = state.updatedAnnotationKeys ?? []
-                updatedAnnotationKeys.append(key)
-                state.updatedAnnotationKeys = updatedAnnotationKeys
-            }
         }
     }
 
-    private func set(filter: AnnotationsFilter?, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        guard filter != viewModel.state.annotationFilter else { return }
-        filterAnnotations(with: viewModel.state.annotationSearchTerm, filter: filter, in: viewModel)
-    }
-
-    private func searchAnnotations(for term: String, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        let trimmedTerm = term.trimmingCharacters(in: .whitespacesAndNewlines)
-        let newTerm = trimmedTerm.isEmpty ? nil : trimmedTerm
-        guard newTerm != viewModel.state.annotationSearchTerm else { return }
-        filterAnnotations(with: newTerm, filter: viewModel.state.annotationFilter, in: viewModel)
-    }
-
-    /// Filters annotations based on given term and filer parameters.
-    /// - parameter term: Term to filter annotations.
-    /// - parameter viewModel: ViewModel.
+    /// Stores the search term and filter of the sidebar. The document doesn't filter its annotations yet.
     private func filterAnnotations(with term: String?, filter: AnnotationsFilter?, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        if term == nil && filter == nil {
-            guard let snapshot = viewModel.state.snapshotKeys else { return }
-
-            // TODO: - Unhide document annotations
-
-            update(viewModel: viewModel) { state in
-                state.snapshotKeys = nil
-                state.sortedKeys = snapshot
-                state.changes = .annotations
-
-                if state.annotationFilter != nil {
-                    state.changes.insert(.filter)
-                }
-
-                state.annotationSearchTerm = nil
-                state.annotationFilter = nil
-            }
-            return
-        }
-
-        let snapshot = viewModel.state.unfilteredKeys
-        let filteredKeys = filteredKeys(from: snapshot, term: term, filter: filter, state: viewModel.state)
-
-        // TODO: - Hide document annotations
-
+        guard term != viewModel.state.annotationSearchTerm || filter != viewModel.state.annotationFilter else { return }
         update(viewModel: viewModel) { state in
-            if state.snapshotKeys == nil {
-                state.snapshotKeys = state.sortedKeys
-            }
-            state.sortedKeys = filteredKeys
-            state.changes = .annotations
-
-            if filter != state.annotationFilter {
-                state.changes.insert(.filter)
-            }
-
             state.annotationSearchTerm = term
             state.annotationFilter = filter
         }
-    }
-
-    /// Rebuilds the sidebar keys from `databaseAnnotations` and applies the current search and filter to them.
-    private func updateSortedKeys(in state: inout HtmlEpubReaderState) {
-        var keys: [String] = []
-        var colors: Set<String> = []
-        var hasTags = false
-        if let databaseAnnotations = state.databaseAnnotations {
-            for item in databaseAnnotations {
-                guard let annotation = HtmlEpubDatabaseAnnotation(item: item), isValid(annotation: annotation, kind: state.kind) else { continue }
-                keys.append(item.key)
-                // Colors and tags are read only until one tag or two colors are found.
-                if !hasTags && colors.count < 2 {
-                    hasTags = !annotation.tags.isEmpty
-                    colors.insert(annotation.color)
-                }
-            }
-        }
-        state.isFilterAvailable = keys.count > 1 && (hasTags || colors.count > 1)
-        if state.snapshotKeys == nil {
-            state.sortedKeys = keys
-        } else {
-            state.snapshotKeys = keys
-            state.sortedKeys = filteredKeys(from: keys, term: state.annotationSearchTerm, filter: state.annotationFilter, state: state)
-        }
-
-        /// Annotations which the reader can't anchor, or can't show, are not listed.
-        func isValid(annotation: HtmlEpubDatabaseAnnotation, kind: HtmlEpubReaderState.Kind) -> Bool {
-            guard kind.supports(annotationType: annotation.type), !annotation.sortIndex.isEmpty else { return false }
-            return !annotation.item.rects.isEmpty || annotation.item.fields.contains(where: { $0.baseKey == FieldKeys.Item.Annotation.position })
-        }
-    }
-
-    private func filteredKeys(from snapshot: [String], term: String?, filter: AnnotationsFilter?, state: HtmlEpubReaderState) -> [String] {
-        if term == nil && filter == nil {
-            return snapshot
-        }
-        return snapshot.filter({ key in
-            guard let annotation = state.annotation(for: key) else { return false }
-            return annotation.matches(term: term, filter: filter, displayName: "", username: state.username)
-        })
     }
 
     private func saveAnnotationFromSelection(type: AnnotationType, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
@@ -1070,7 +895,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
 
             update(viewModel: viewModel) { state in
                 state.databaseAnnotations = databaseAnnotations
-                updateSortedKeys(in: &state)
                 state.library = library
                 state.documentData = documentData
                 state.lastReadAloudPosition = lastReadAloudPosition
@@ -1079,7 +903,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 state.annotationsToken = annotationsToken
                 state.libraryToken = libraryToken
                 state.selectedAnnotationKey = selectedAnnotationKey
-                state.focusSidebarKey = selectedAnnotationKey
                 state.changes = [.annotations, .lastReadAloudPosition]
             }
 
@@ -1313,7 +1136,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         // Update state
         update(viewModel: viewModel) { state in
             state.databaseAnnotations = objects
-            updateSortedKeys(in: &state)
             // The document saves annotations with a delay, so a save scheduled before an annotation was deleted (e.g. by sync) could recreate it.
             // An annotation which sync brought back to the database can be saved again.
             state.ignoredAnnotationKeys.formUnion(deletedPdfAnnotations)
@@ -1321,9 +1143,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             state.documentUpdate = HtmlEpubReaderState.DocumentUpdate(deletions: deletedPdfAnnotations, insertions: insertedPdfAnnotations, modifications: updatedPdfAnnotations)
             state.comments = comments
             state.texts = texts
-            // Filter updated keys to include only keys that are actually available in `sortedKeys`. If filter/search is turned on and an item is edited so that it disappears from the filter/search,
-            // `updatedKeys` will try to update it while the key will be deleted from data source at the same time.
-            state.updatedAnnotationKeys = updatedKeys.filter({ state.sortedKeys.contains($0) })
+            state.changedAnnotationKeys = updatedKeys
             state.changes = .annotations
             if popoverWasInserted {
                 // When note annotation is inserted it also wants to show a popover, but the annotation was not stored in local state yet. So we add a `popover` change here so that the popover is shown.
@@ -1334,12 +1154,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             if selectionDeleted {
                 _select(key: nil, didSelectInDocument: true, state: &state)
                 clearAnnotationPopover(notify: true, state: &state)
-            }
-
-            // Disable sidebar editing if there are no results
-            if state.unfilteredKeys.isEmpty {
-                state.sidebarEditingEnabled = false
-                state.changes.insert(.sidebarEditing)
             }
         }
 

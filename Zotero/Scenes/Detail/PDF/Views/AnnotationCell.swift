@@ -96,8 +96,7 @@ final class AnnotationCell: UITableViewCell {
         availableWidth: CGFloat,
         library: Library,
         isEditing: Bool,
-        currentUserId: Int,
-        state: HtmlEpubReaderState
+        currentUserId: Int
     ) {
         if !selected {
             annotationView.resignFirstResponder()

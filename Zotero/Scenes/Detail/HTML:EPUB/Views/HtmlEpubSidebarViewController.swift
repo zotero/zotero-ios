@@ -107,7 +107,105 @@ class HtmlEpubSidebarViewController: UIViewController {
         ])
 
         func createAnnotationsController() -> HtmlEpubAnnotationsViewController {
-            let annotationsController = HtmlEpubAnnotationsViewController(viewModel: viewModel)
+            let initialState = viewModel.state
+            let annotationsViewModel = ViewModel(
+                initialState: HtmlEpubAnnotationsState(
+                    kind: initialState.kind,
+                    userId: initialState.userId,
+                    username: initialState.username,
+                    library: initialState.library,
+                    settings: initialState.settings,
+                    interfaceStyle: initialState.interfaceStyle,
+                    selectedAnnotationKey: initialState.selectedAnnotationKey,
+                    selectedAnnotationCommentActive: initialState.selectedAnnotationCommentActive,
+                    sidebarEditingEnabled: initialState.sidebarEditingEnabled,
+                    searchTerm: initialState.annotationSearchTerm,
+                    filter: initialState.annotationFilter,
+                    databaseAnnotations: initialState.databaseAnnotations
+                ),
+                handler: HtmlEpubAnnotationsActionHandler()
+            )
+            annotationsViewModel.process(action: .initializeSortedKeys)
+            let disposeBag = DisposeBag()
+            controllerDisposeBag = disposeBag
+
+            viewModel
+                .stateObservable
+                .subscribe(onNext: { [weak annotationsViewModel] state in
+                    guard let annotationsViewModel else { return }
+                    if state.changes.contains(.annotations) {
+                        let updatesSelection = state.changes.contains(.selection) && state.selectionFromDocument
+                        annotationsViewModel.process(action: .setAnnotations(
+                            changedAnnotationKeys: state.changedAnnotationKeys,
+                            selectedAnnotationKey: updatesSelection ? state.selectedAnnotationKey : nil,
+                            selectionFromDocument: updatesSelection,
+                            databaseAnnotations: state.databaseAnnotations
+                        ))
+                    } else if state.changes.contains(.selection), state.selectionFromDocument {
+                        annotationsViewModel.process(action: .setSelection(
+                            selectedAnnotationKey: state.selectedAnnotationKey,
+                            selectionFromDocument: state.selectionFromDocument
+                        ))
+                    }
+                    if state.changes.contains(.library) {
+                        annotationsViewModel.process(action: .setLibrary(state.library))
+                    }
+                    if state.changes.contains(.appearance) {
+                        annotationsViewModel.process(action: .setAppearance(settings: state.settings, interfaceStyle: state.interfaceStyle))
+                    } else if state.changes.contains(.settings) {
+                        annotationsViewModel.process(action: .setSettings(state.settings))
+                    }
+                })
+                .disposed(by: disposeBag)
+
+            annotationsViewModel
+                .stateObservable
+                .subscribe(onNext: { [weak viewModel] state in
+                    guard let viewModel else { return }
+                    if state.changes.contains(.activeComment) {
+                        viewModel.process(action: .setCommentActive(state.selectedAnnotationCommentActive))
+                    }
+                    if state.changes.contains(.sidebarEditing) {
+                        viewModel.process(action: .setSidebarEditingEnabled(state.sidebarEditingEnabled))
+                    }
+                    if state.changes.contains(.filter) {
+                        viewModel.process(action: .filterAnnotations(searchTerm: state.searchTerm, filter: state.filter))
+                    }
+                    if state.changes.contains(.selection), state.selectionFromSidebar {
+                        if let selectedAnnotationKey = state.selectedAnnotationKey {
+                            viewModel.process(action: .selectAnnotationFromSidebar(key: selectedAnnotationKey))
+                        } else {
+                            viewModel.process(action: .deselectSelectedAnnotation)
+                        }
+                    }
+                    guard let action = state.outgoingAction else { return }
+                    switch action {
+                    case .setTags(let key, let tags):
+                        viewModel.process(action: .setTags(key: key, tags: tags))
+
+                    case .updateAnnotationProperties(let key, let type, let color, let lineWidth, let highlightText, let highlightFont):
+                        viewModel.process(action: .updateAnnotationProperties(
+                            key: key,
+                            type: type,
+                            color: color,
+                            lineWidth: lineWidth,
+                            highlightText: highlightText,
+                            highlightFont: highlightFont
+                        ))
+
+                    case .removeAnnotation(let key):
+                        viewModel.process(action: .removeAnnotation(key))
+
+                    case .setComment(let key, let comment):
+                        viewModel.process(action: .setComment(key: key, comment: comment))
+
+                    case .removeAnnotations(let keys):
+                        viewModel.process(action: .removeAnnotations(keys))
+                    }
+                })
+                .disposed(by: disposeBag)
+
+            let annotationsController = HtmlEpubAnnotationsViewController(viewModel: annotationsViewModel)
             annotationsController.parentDelegate = parentDelegate
             annotationsController.coordinatorDelegate = coordinatorDelegate
             return annotationsController
