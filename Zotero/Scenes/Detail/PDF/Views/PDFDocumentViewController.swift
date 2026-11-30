@@ -1230,7 +1230,7 @@ extension PDFDocumentViewController: FreeTextInputDelegate {
 
     func showTagPicker(sender: UIView, key: PDFReaderAnnotationKey, updated: @escaping ([Tag]) -> Void) {
         let tags = Set((getTags(for: key) ?? []).compactMap({ $0.name }))
-        coordinatorDelegate?.showTagPicker(libraryId: viewModel.state.library.identifier, selected: tags, userInterfaceStyle: viewModel.state.interfaceStyle, picked: { [weak viewModel] tags in
+        coordinatorDelegate?.showTagPicker(libraryId: viewModel.state.library.identifier, selected: tags, userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle, picked: { [weak viewModel] tags in
             viewModel?.process(action: .setTags(key: key.key, tags: tags))
             updated(tags)
         })
