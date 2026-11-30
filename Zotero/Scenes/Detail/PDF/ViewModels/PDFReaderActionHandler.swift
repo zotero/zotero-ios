@@ -1755,7 +1755,13 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 state.libraryToken = libraryToken
                 state.databaseAnnotations = databaseAnnotations
                 state.defaultAnnotationPageLabel = defaultAnnotationPageLabel
-                state.documentAnnotations = documentAnnotations
+                state.annotationsSource = PDFAnnotationsSource(
+                    documentAnnotations: documentAnnotations,
+                    documentAnnotationKeys: annotationProvider?.keys ?? [],
+                    documentAnnotationUniqueBaseColors: annotationProvider?.uniqueBaseColors ?? [],
+                    displayName: state.displayName,
+                    username: state.username
+                )
                 state.annotationPages = annotationPages
                 state.visiblePage = page
                 state.lastReadAloudPosition = lastReadAloudPosition

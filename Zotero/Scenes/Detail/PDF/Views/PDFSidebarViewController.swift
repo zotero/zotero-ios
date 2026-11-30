@@ -123,13 +123,14 @@ class PDFSidebarViewController: UIViewController {
 
         func createAnnotationsController() -> PDFAnnotationsViewController {
             let initialState = viewModel.state
-            let annotationProvider = viewModel.handler.annotationProvider
             let annotationsViewModel = ViewModel(
                 initialState: PDFAnnotationsState(
                     key: initialState.key,
                     document: initialState.document,
                     userId: initialState.userId,
                     username: initialState.username,
+                    configuration: ReaderAnnotationsSidebarConfiguration(mergingEnabled: true),
+                    source: initialState.annotationsSource,
                     library: initialState.library,
                     appearance: initialState.settings.appearance,
                     interfaceStyle: initialState.interfaceStyle,
@@ -139,10 +140,7 @@ class PDFSidebarViewController: UIViewController {
                     sidebarEditingEnabled: initialState.sidebarEditingEnabled,
                     searchTerm: initialState.searchTerm,
                     filter: initialState.filter,
-                    databaseAnnotations: initialState.databaseAnnotations,
-                    documentAnnotations: initialState.documentAnnotations,
-                    documentAnnotationKeys: annotationProvider?.keys ?? [],
-                    documentAnnotationUniqueBaseColors: annotationProvider?.uniqueBaseColors ?? []
+                    databaseAnnotations: initialState.databaseAnnotations
                 ),
                 handler: PDFAnnotationsActionHandler()
             )
