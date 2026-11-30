@@ -243,7 +243,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         setupViews()
         setupReadingModeIfNeeded()
         setupReadAloudIfNeeded()
-        updateInterface(to: viewModel.state.settings)
+        updateInterface(to: viewModel.state.settings.appearance)
         updateNavigationBarTrailingItems()
 
         /// Reading mode renders the structured text of the document. It's an overlay on top of snapshots - EPUBs are
@@ -523,7 +523,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         }
 
         if state.changes.contains(.appearance) {
-            updateInterface(to: state.settings)
+            updateInterface(to: state.settings.appearance)
         }
 
         if state.changes.contains(.settings) || state.changes.contains(.canZoomReset) {
@@ -658,47 +658,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     }
 
     // MARK: - Actions
-
-    private func updateInterface(to settings: HtmlEpubSettings) {
-        navigationController?.overrideUserInterfaceStyle = readerUserInterfaceStyle(for: settings.appearance)
-        updatePresentedReaderInterface(to: settings)
-
-        func readerUserInterfaceStyle(for appearance: ReaderSettings.Appearance) -> UIUserInterfaceStyle {
-            switch appearance {
-            case .automatic:
-                return .unspecified
-
-            case .light, .sepia:
-                return .light
-
-            case .dark:
-                return .dark
-            }
-        }
-    }
-
-    private func presentedUserInterfaceStyle(for appearance: ReaderSettings.Appearance) -> UIUserInterfaceStyle {
-        switch appearance {
-        case .automatic:
-            return currentSystemUserInterfaceStyle
-
-        case .light, .sepia:
-            return .light
-
-        case .dark:
-            return .dark
-        }
-    }
-
-    private func updatePresentedReaderInterface(to settings: HtmlEpubSettings) {
-        navigationController?.presentedViewController?.overrideUserInterfaceStyle = presentedUserInterfaceStyle(for: settings.appearance)
-    }
-
-    private var currentSystemUserInterfaceStyle: UIUserInterfaceStyle {
-        let windowSceneStyle = view.window?.windowScene?.traitCollection.userInterfaceStyle
-        let traitStyle = traitCollection.userInterfaceStyle
-        return windowSceneStyle ?? traitStyle
-    }
 
     private func toggleSidebar(animated: Bool) {
         toggleSidebar(animated: animated, sidebarButtonTag: NavigationBarButton.sidebar.rawValue)

@@ -341,4 +341,46 @@ extension ReaderCoordinator {
 
 protocol ReaderViewController: UIViewController {
     var key: String { get }
+    var currentSystemUserInterfaceStyle: UIUserInterfaceStyle { get }
+
+    func updateInterface(to appearance: ReaderSettings.Appearance)
+    func presentedUserInterfaceStyle(for appearance: ReaderSettings.Appearance) -> UIUserInterfaceStyle
+    func updatePresentedReaderInterface(to appearance: ReaderSettings.Appearance)
+}
+
+extension ReaderViewController {
+    var currentSystemUserInterfaceStyle: UIUserInterfaceStyle {
+        // While a presented controller covers the reader (e.g. reading mode), the reader's view is not in a window, so the window scene is taken from the presented one.
+        let windowScene = view.window?.windowScene ?? navigationController?.presentedViewController?.view.window?.windowScene
+        return windowScene?.traitCollection.userInterfaceStyle ?? traitCollection.userInterfaceStyle
+    }
+
+    func updateInterface(to appearance: ReaderSettings.Appearance) {
+        navigationController?.overrideUserInterfaceStyle = appearance.userInterfaceStyle
+        updatePresentedReaderInterface(to: appearance)
+    }
+
+    func presentedUserInterfaceStyle(for appearance: ReaderSettings.Appearance) -> UIUserInterfaceStyle {
+        switch appearance {
+        case .automatic:
+            // Set explicitly, since the reader's interface style is changing at the same time, so it can't be inherited reliably.
+            return currentSystemUserInterfaceStyle
+
+        case .light, .sepia:
+            return .light
+
+        case .dark:
+            return .dark
+        }
+    }
+
+    func updatePresentedReaderInterface(to appearance: ReaderSettings.Appearance) {
+        guard let presented = navigationController?.presentedViewController else { return }
+        if let reader = (presented as? UINavigationController)?.viewControllers.first as? ReaderViewController {
+            // A presented reader (e.g. reading mode) shares the appearance, and applies it with its own rules, including to what it presents.
+            reader.updateInterface(to: appearance)
+            return
+        }
+        presented.overrideUserInterfaceStyle = presentedUserInterfaceStyle(for: appearance)
+    }
 }

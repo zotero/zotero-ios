@@ -253,7 +253,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         }
 
         setupNavigationBar()
-        updateInterface(to: viewModel.state.settings)
+        updateInterface(to: viewModel.state.settings.appearance)
 
         func setupViews() {
             let topSafeAreaSpacer = UIView()
@@ -539,7 +539,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         }
 
         if state.changes.contains(.appearance) {
-            updateInterface(to: state.settings)
+            updateInterface(to: state.settings.appearance)
         }
 
         if state.changes.contains(.settings) {
@@ -617,19 +617,6 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         }
     }
 
-    private func updateInterface(to settings: PDFSettings) {
-        switch settings.appearance {
-        case .automatic:
-            navigationController?.overrideUserInterfaceStyle = .unspecified
-
-        case .light, .sepia:
-            navigationController?.overrideUserInterfaceStyle = .light
-
-        case .dark:
-            navigationController?.overrideUserInterfaceStyle = .dark
-        }
-    }
-
     func toggleToolOptions() {
         if let presented = navigationController?.presentedViewController,
            presented is AnnotationToolOptionsViewController || (presented as? UINavigationController)?.viewControllers.first is AnnotationToolOptionsViewController {
@@ -678,7 +665,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
     private func updateUserInterfaceStyleIfNeeded(previousTraitCollection: UITraitCollection?) {
         guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
-        viewModel.process(action: .userInterfaceStyleChanged(traitCollection.userInterfaceStyle))
+        viewModel.process(action: .userInterfaceStyleChanged(currentSystemUserInterfaceStyle))
     }
 
     func showSearch(text: String?) {
@@ -688,7 +675,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
             documentController: documentController,
             text: text,
             sender: searchButton,
-            userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle
+            userInterfaceStyle: presentedUserInterfaceStyle(for: viewModel.state.settings.appearance)
         )
     }
 
@@ -730,9 +717,17 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
     private func createSettingsMenu() -> UIMenu {
         let sections = viewModel.state.settings.createMenuSections { [weak self] settings in
-            self?.viewModel.process(action: .setSettings(settings: settings))
+            self?.set(settings: settings)
         }
         return ReaderSettingsMenu.createMenu(sections: sections)
+    }
+
+    private func set(settings: PDFSettings) {
+        if settings.appearance == .automatic && viewModel.state.settings.appearance != .automatic {
+            // The stored interface style may be the one forced by the previous appearance, update it before the appearance changes.
+            viewModel.process(action: .userInterfaceStyleChanged(currentSystemUserInterfaceStyle))
+        }
+        viewModel.process(action: .setSettings(settings: settings))
     }
 
     /// Presents the structured text of this document in its own reader, full screen over this one. This reader is shown again when that one is
@@ -743,7 +738,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         viewModel.process(action: .setReadingModePresented(true))
         coordinatorDelegate.showReadingMode(
             document: viewModel.state.document,
-            userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
+            userInterfaceStyle: presentedUserInterfaceStyle(for: viewModel.state.settings.appearance),
             sourceContext: ReadingModeSourceContext(
                 isSidebarVisible: isSidebarVisible,
                 toolbarState: toolbarState,
@@ -768,7 +763,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
                     guard let self, viewModel.state.settings.appearance != appearance else { return }
                     var settings = viewModel.state.settings
                     settings.appearance = appearance
-                    viewModel.process(action: .setSettings(settings: settings))
+                    set(settings: settings)
                 },
                 // Reading position in reading mode is the reading position of this document. It's stored like a page change in this reader, which moves to
                 // that page when it's shown again.
