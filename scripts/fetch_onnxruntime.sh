@@ -13,7 +13,7 @@ HASH_FILE="$DESTINATION_DIR/onnxruntime_hash.txt"
 
 ONNX_RUNTIME_VERSION="1.27.0"
 ARCHIVE_SHA256="8c74edd600eafc3055de9e8f7a9602afee44ed516913cb5e132bca02cc34622c"
-DOWNLOAD_URL="https://download.onnxruntime.ai/pod-archive-onnxruntime-c-${ONNX_RUNTIME_VERSION}.zip"
+DOWNLOAD_URL="https://download.zotero.org/dev/ios/pod-archive-onnxruntime-c-${ONNX_RUNTIME_VERSION}.zip"
 CURRENT_HASH="${ONNX_RUNTIME_VERSION}:${ARCHIVE_SHA256}"
 
 if [ -d "$DESTINATION_DIR" ]; then
