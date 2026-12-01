@@ -9,6 +9,8 @@
 import UIKit
 
 enum HtmlEpubReaderAction {
+    /// UIKit dismissed the annotation popover. The annotation stays selected, so that it can still be resized in the document.
+    case annotationPopoverDismissed
     case changeFilter(AnnotationsFilter?)
     case changeIdleTimerDisabled(Bool)
     case createAnnotationFromSelection(AnnotationType)
