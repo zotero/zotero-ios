@@ -11,6 +11,10 @@ import UIKit
 import OrderedCollections
 import RealmSwift
 
+typealias HtmlEpubAnnotationsAction = ReaderAnnotationsAction<String>
+typealias HtmlEpubAnnotationsOutputAction = ReaderAnnotationsOutputAction<String>
+typealias HtmlEpubAnnotationsActionHandler = ReaderAnnotationsActionHandler<HtmlEpubAnnotationsState>
+
 struct HtmlEpubAnnotationsState: ViewModelState {
     let userId: Int
     let username: String
@@ -35,6 +39,9 @@ struct HtmlEpubAnnotationsState: ViewModelState {
     var focusOnSelectionIfNeeded: Bool
     var sidebarEditingEnabled: Bool
     var deletionEnabled: Bool
+    var mergingEnabled: Bool
+    /// Always empty, since annotations are not listed by page.
+    var annotationPages: IndexSet
     var searchTerm: String?
     var filter: AnnotationsFilter?
     /// Frozen annotations of the document, sorted by sort index. `nil` until the document is loaded.
@@ -76,6 +83,8 @@ struct HtmlEpubAnnotationsState: ViewModelState {
         focusOnSelectionIfNeeded = true
         self.sidebarEditingEnabled = sidebarEditingEnabled
         deletionEnabled = false
+        mergingEnabled = false
+        annotationPages = IndexSet()
         self.searchTerm = searchTerm
         self.filter = filter
         self.databaseAnnotations = databaseAnnotations

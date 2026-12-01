@@ -12,6 +12,10 @@ import OrderedCollections
 import PSPDFKit
 import RealmSwift
 
+typealias PDFAnnotationsAction = ReaderAnnotationsAction<PDFReaderAnnotationKey>
+typealias PDFAnnotationsOutputAction = ReaderAnnotationsOutputAction<PDFReaderAnnotationKey>
+typealias PDFAnnotationsActionHandler = ReaderAnnotationsActionHandler<PDFAnnotationsState>
+
 struct PDFAnnotationsState: ViewModelState {
     let key: String
     let document: PSPDFKit.Document
