@@ -65,8 +65,9 @@ extension ObservableType where Element == (Data?, HTTPURLResponse) {
                       let delay = retryDelay(error) else {
                     return .error(error)
                 }
-                let seconds = Int(delay.seconds(for: (attempt + 1)))
-                return Observable<Int>.timer(.seconds(seconds),
+                // Round up to whole milliseconds so that fractional delays (e.g. from Retry-After HTTP dates) are not shortened.
+                let milliseconds = Int((delay.seconds(for: (attempt + 1)) * 1000).rounded(.up))
+                return Observable<Int>.timer(.milliseconds(milliseconds),
                                              scheduler: MainScheduler.instance)
                                       .map { _ in () }
             }
