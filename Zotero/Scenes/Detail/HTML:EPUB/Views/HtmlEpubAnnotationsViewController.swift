@@ -315,6 +315,8 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                         type: data.type,
                         color: data.color,
                         lineWidth: data.lineWidth,
+                        fontSize: data.fontSize ?? 0,
+                        pageLabel: data.pageLabel,
                         highlightText: data.highlightText,
                         highlightFont: data.highlightFont
                     )))

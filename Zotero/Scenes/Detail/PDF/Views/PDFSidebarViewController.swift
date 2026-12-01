@@ -155,11 +155,11 @@ class PDFSidebarViewController: UIViewController {
                     if state.changes.contains(.annotations) {
                         let updatesSelection = state.changes.contains(.selection) && state.selectionFromDocument
                         annotationsViewModel.process(action: .setAnnotations(
-                            annotationPages: state.annotationPages,
                             changedAnnotationKeys: state.changedAnnotationKeys,
                             selectedAnnotationKey: updatesSelection ? state.selectedAnnotationKey : nil,
                             selectionFromDocument: updatesSelection,
-                            databaseAnnotations: state.databaseAnnotations
+                            databaseAnnotations: state.databaseAnnotations,
+                            annotationPages: state.annotationPages
                         ))
                     } else if state.changes.contains(.selection), state.selectionFromDocument {
                         annotationsViewModel.process(action: .setSelection(
@@ -199,11 +199,11 @@ class PDFSidebarViewController: UIViewController {
                     guard let action = state.outgoingAction else { return }
                     switch action {
                     case .setTags(let key, let tags):
-                        viewModel.process(action: .setTags(key: key, tags: tags))
+                        viewModel.process(action: .setTags(key: key.key, tags: tags))
 
                     case .updateAnnotationProperties(let key, let type, let color, let lineWidth, let fontSize, let pageLabel, let highlightText, let higlightFont):
                         viewModel.process(action: .updateAnnotationProperties(
-                            key: key,
+                            key: key.key,
                             type: type,
                             color: color,
                             lineWidth: lineWidth,
@@ -217,7 +217,7 @@ class PDFSidebarViewController: UIViewController {
                         viewModel.process(action: .removeAnnotation(key))
 
                     case .setComment(let key, let comment):
-                        viewModel.process(action: .setComment(key: key, comment: comment))
+                        viewModel.process(action: .setComment(key: key.key, comment: comment))
 
                     case .mergeAnnotations(let annotations):
                         viewModel.process(action: .mergeAnnotations(annotations))

@@ -96,9 +96,14 @@ protocol ReaderAnnotationsState: ViewModelState, ReaderState {
     var focusOnSelectionIfNeeded: Bool { get set }
     var sidebarEditingEnabled: Bool { get set }
     var deletionEnabled: Bool { get set }
+    /// Can be `true` only if merging is enabled in `configuration`.
+    var mergingEnabled: Bool { get set }
     var searchTerm: String? { get set }
     var filter: AnnotationsFilter? { get set }
     var changes: ReaderAnnotationsChanges { get set }
+    var outgoingAction: ReaderAnnotationsOutputAction<Key>? { get set }
+    /// Pages with annotations, for readers which list annotations by page. Empty otherwise.
+    var annotationPages: IndexSet { get set }
 }
 
 extension ReaderAnnotationsState {
@@ -119,6 +124,55 @@ extension ReaderAnnotationsState {
         guard let selectedAnnotationKey else { return nil }
         return readerAnnotation(for: selectedAnnotationKey)
     }
+}
+
+enum ReaderAnnotationsAction<Key: Hashable> {
+    case initializeSortedKeys
+    /// - parameter annotationPages: Pages with annotations, for readers which list annotations by page. Empty otherwise.
+    case setAnnotations(
+        changedAnnotationKeys: [Key]?,
+        selectedAnnotationKey: Key?,
+        selectionFromDocument: Bool,
+        databaseAnnotations: Results<RItem>?,
+        annotationPages: IndexSet
+    )
+    case setSelection(
+        selectedAnnotationKey: Key?,
+        selectionFromDocument: Bool
+    )
+    case setCommentActive(Bool)
+    case setSidebarEditingEnabled(Bool)
+    case selectAnnotationDuringEditing(Key)
+    case deselectAnnotationDuringEditing(Key)
+    /// Only performed if merging is enabled in the sidebar configuration.
+    case mergeSelectedAnnotations
+    case removeSelectedAnnotations
+    case setSearchTerm(String)
+    case setFilter(AnnotationsFilter?)
+    case setLibrary(Library)
+    case setAppearance(appearance: ReaderSettings.Appearance, interfaceStyle: UIUserInterfaceStyle)
+    case send(ReaderAnnotationsOutputAction<Key>)
+}
+
+/// Changes requested by the sidebar, which are performed by the reader.
+enum ReaderAnnotationsOutputAction<Key: Hashable> {
+    case setTags(key: Key, tags: [Tag])
+    /// `fontSize` and `pageLabel` are used only by readers which support them.
+    case updateAnnotationProperties(
+        key: Key,
+        type: AnnotationType,
+        color: String,
+        lineWidth: CGFloat,
+        fontSize: CGFloat,
+        pageLabel: String,
+        highlightText: NSAttributedString,
+        highlightFont: UIFont
+    )
+    case removeAnnotation(Key)
+    case setComment(key: Key, comment: NSAttributedString)
+    /// Only sent if merging is enabled in the sidebar configuration.
+    case mergeAnnotations(Set<Key>)
+    case removeAnnotations(Set<Key>)
 }
 
 protocol ReaderCoordinatorDelegate: AnyObject {
