@@ -9,12 +9,14 @@
 import UIKit
 
 enum HtmlEpubReaderAction {
+    /// UIKit dismissed the annotation popover. The annotation stays selected, so that it can still be resized in the document.
+    case annotationPopoverDismissed
     case changeFilter(AnnotationsFilter?)
     case changeIdleTimerDisabled(Bool)
     case createAnnotationFromSelection(AnnotationType)
     case deinitialiseReader
     case deselectAnnotationDuringEditing(String)
-    case deselectSelectedAnnotation(dismissPopover: Bool)
+    case deselectSelectedAnnotation
     /// Ends a read aloud highlight session. `annotation` is the annotation reported by the reader, which is stored in the database, `nil` when the session was discarded. `key` is the key of
     /// the session annotation, if the reader already assigned one, whose saves are ignored from now on.
     case endReadAloudAnnotationSession(annotation: [String: Any]?, key: String?)

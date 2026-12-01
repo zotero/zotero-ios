@@ -935,7 +935,7 @@ extension HtmlEpubReaderViewController: AnnotationToolbarDelegate {
 
 extension HtmlEpubReaderViewController: UIPopoverPresentationControllerDelegate {
     func popoverPresentationControllerDidDismissPopover(_ popoverPresentationController: UIPopoverPresentationController) {
-        viewModel.process(action: .deselectSelectedAnnotation(dismissPopover: false))
+        viewModel.process(action: .annotationPopoverDismissed)
     }
 }
 

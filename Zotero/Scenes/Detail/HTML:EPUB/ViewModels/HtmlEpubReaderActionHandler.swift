@@ -106,10 +106,15 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         case .setTags(let key, let tags):
             set(tags: tags, to: key, in: viewModel)
 
-        case .deselectSelectedAnnotation(let dismissPopover):
+        case .deselectSelectedAnnotation:
             update(viewModel: viewModel) { state in
                 _select(key: nil, didSelectInDocument: false, state: &state)
-                clearAnnotationPopover(notify: dismissPopover, state: &state)
+                clearAnnotationPopover(notify: true, state: &state)
+            }
+
+        case .annotationPopoverDismissed:
+            update(viewModel: viewModel) { state in
+                clearAnnotationPopover(notify: false, state: &state)
             }
 
         case .parseAndCacheComment(key: let key, comment: let comment):
