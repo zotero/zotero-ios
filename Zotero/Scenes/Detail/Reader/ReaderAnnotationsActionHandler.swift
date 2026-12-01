@@ -1,21 +1,20 @@
 //
-//  PDFAnnotationsActionHandler.swift
+//  ReaderAnnotationsActionHandler.swift
 //  Zotero
 //
-//  Created by Miltiadis Vasilakis on 10/03/2026.
+//  Created by Miltiadis Vasilakis on 30/11/26.
 //  Copyright © 2026 Corporation for Digital Scholarship. All rights reserved.
 //
 
 import Foundation
 
 import OrderedCollections
-import RealmSwift
 
-final class PDFAnnotationsActionHandler: ViewModelActionHandler {
-    typealias State = PDFAnnotationsState
-    typealias Action = PDFAnnotationsAction
+/// Handles the annotations sidebar of any reader. Reader specific parts are provided by the state's source and configuration.
+final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewModelActionHandler {
+    typealias Action = ReaderAnnotationsAction<State.Key>
 
-    func process(action: PDFAnnotationsAction, in viewModel: ViewModel<PDFAnnotationsActionHandler>) {
+    func process(action: Action, in viewModel: ViewModel<ReaderAnnotationsActionHandler<State>>) {
         switch action {
         case .initializeSortedKeys:
             update(viewModel: viewModel) { state in
@@ -24,7 +23,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
                 state.changes = .annotations
             }
 
-        case .setAnnotations(let annotationPages, let changedAnnotationKeys, let selectedAnnotationKey, let selectionFromDocument, let databaseAnnotations):
+        case .setAnnotations(let changedAnnotationKeys, let selectedAnnotationKey, let selectionFromDocument, let databaseAnnotations, let annotationPages):
             update(viewModel: viewModel) { state in
                 state.annotationPages = annotationPages
                 state.databaseAnnotations = databaseAnnotations
@@ -156,7 +155,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
     }
 
     /// Rebuilds the sidebar keys. If they changed, the current search and filter have to be applied to them again.
-    private func updateSortedKeys(in state: inout PDFAnnotationsState) {
+    private func updateSortedKeys(in state: inout State) {
         let (sortedKeys, isFilterAvailable) = state.source.sortedKeys(databaseAnnotations: state.databaseAnnotations)
         state.isFilterAvailable = isFilterAvailable
         if sortedKeys != state.unfilteredKeys {
@@ -165,7 +164,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
         }
     }
 
-    private func applyFilter(to state: inout PDFAnnotationsState) {
+    private func applyFilter(to state: inout State) {
         guard state.searchTerm != nil || state.filter != nil else {
             if let snapshotKeys = state.snapshotKeys {
                 state.sortedKeys = snapshotKeys
@@ -180,19 +179,20 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
         }
         state.sortedKeys = filteredKeys(from: snapshotKeys, state: state)
 
-        func filteredKeys(from snapshotKeys: OrderedSet<PDFReaderAnnotationKey>, state: PDFAnnotationsState) -> OrderedSet<PDFReaderAnnotationKey> {
+        func filteredKeys(from snapshotKeys: OrderedSet<State.Key>, state: State) -> OrderedSet<State.Key> {
             return snapshotKeys.filter({ key in
-                guard let annotation = state.annotation(for: key) else { return false }
+                guard let annotation = state.readerAnnotation(for: key) else { return false }
                 return annotation.matches(term: state.searchTerm, filter: state.filter, displayName: state.displayName, username: state.username)
             })
         }
     }
 
-    private func updateSelection(to selectedAnnotationKey: PDFReaderAnnotationKey?, selectionFromDocument: Bool, state: inout PDFAnnotationsState) {
+    private func updateSelection(to selectedAnnotationKey: State.Key?, selectionFromDocument: Bool, state: inout State) {
         let selectionChanged = state.selectedAnnotationKey != selectedAnnotationKey
         if selectionChanged {
-            state.updatedAnnotationKeys = state.updatedAnnotationKeys ?? []
-            state.updatedAnnotationKeys?.append(contentsOf: [state.selectedAnnotationKey, selectedAnnotationKey].compactMap({ $0 }))
+            // Read before modifying `updatedAnnotationKeys`, since generic `state` properties can't be accessed while one of them is being modified.
+            let changedKeys = [state.selectedAnnotationKey, selectedAnnotationKey].compactMap({ $0 })
+            state.updatedAnnotationKeys = (state.updatedAnnotationKeys ?? []) + changedKeys
         }
         state.selectedAnnotationKey = selectedAnnotationKey
         state.focusOnSelectionIfNeeded = selectionFromDocument && (selectedAnnotationKey != nil)
@@ -204,7 +204,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
         }
     }
 
-    private func removeSelectionIfNeeded(state: inout PDFAnnotationsState, selectionFromDocument: Bool) {
+    private func removeSelectionIfNeeded(state: inout State, selectionFromDocument: Bool) {
         if let selectedAnnotationKey = state.selectedAnnotationKey, !state.sortedKeys.contains(selectedAnnotationKey) {
             updateSelection(
                 to: nil,
@@ -214,7 +214,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
         }
     }
 
-    private func updateEditingSelectionIfNeeded(state: inout PDFAnnotationsState) {
+    private func updateEditingSelectionIfNeeded(state: inout State) {
         guard state.sidebarEditingEnabled else { return }
         let selectedAnnotations = state.selectedAnnotationsDuringEditing.filter({ state.sortedKeys.contains($0) })
         // Recheck eligibility even if the keys are unchanged, since annotation properties may have changed.
@@ -228,8 +228,8 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
         }
     }
 
-    private func selectDuringEditing(key: PDFReaderAnnotationKey, in viewModel: ViewModel<PDFAnnotationsActionHandler>) {
-        guard let annotation = viewModel.state.annotation(for: key) else { return }
+    private func selectDuringEditing(key: State.Key, in viewModel: ViewModel<ReaderAnnotationsActionHandler<State>>) {
+        guard let annotation = viewModel.state.readerAnnotation(for: key) else { return }
         let annotationDeletable = annotation.isSyncable && annotation.editability(currentUserId: viewModel.state.userId, library: viewModel.state.library) != .notEditable
         update(viewModel: viewModel) { state in
             if state.selectedAnnotationsDuringEditing.isEmpty {
@@ -250,7 +250,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
         }
     }
 
-    private func deselectDuringEditing(key: PDFReaderAnnotationKey, in viewModel: ViewModel<PDFAnnotationsActionHandler>) {
+    private func deselectDuringEditing(key: State.Key, in viewModel: ViewModel<ReaderAnnotationsActionHandler<State>>) {
         update(viewModel: viewModel) { state in
             state.selectedAnnotationsDuringEditing.remove(key)
             if state.selectedAnnotationsDuringEditing.isEmpty {
@@ -269,28 +269,26 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
                     state.deletionEnabled = deletionEnabled
                     state.changes = .sidebarEditingSelection
                 }
-                if state.selectedAnnotationsDuringEditing.count == 1 {
-                    if state.mergingEnabled {
-                        state.mergingEnabled = false
-                        state.changes = .sidebarEditingSelection
-                    }
-                } else {
-                    state.mergingEnabled = selectedAnnotationsMergeable(selected: state.selectedAnnotationsDuringEditing, state: state)
+                let mergingEnabled = selectedAnnotationsMergeable(selected: state.selectedAnnotationsDuringEditing, state: state)
+                if state.mergingEnabled != mergingEnabled {
+                    state.mergingEnabled = mergingEnabled
                     state.changes = .sidebarEditingSelection
                 }
             }
         }
     }
 
-    private func selectedAnnotationsDeletable(selected: Set<PDFReaderAnnotationKey>, state: PDFAnnotationsState) -> Bool {
+    private func selectedAnnotationsDeletable(selected: Set<State.Key>, state: State) -> Bool {
         guard !selected.isEmpty else { return false }
         return selected.allSatisfy({ key in
-            guard let annotation = state.annotation(for: key) else { return false }
+            guard let annotation = state.readerAnnotation(for: key) else { return false }
             return annotation.isSyncable && annotation.editability(currentUserId: state.userId, library: state.library) != .notEditable
         })
     }
 
-    private func selectedAnnotationsMergeable(selected: Set<PDFReaderAnnotationKey>, state: PDFAnnotationsState) -> Bool {
-        return state.configuration.mergingEnabled && state.source.canMerge(keys: selected, databaseAnnotations: state.databaseAnnotations)
+    /// Merging is checked only if it's enabled in the configuration, and for at least two annotations.
+    private func selectedAnnotationsMergeable(selected: Set<State.Key>, state: State) -> Bool {
+        guard state.configuration.mergingEnabled, selected.count > 1 else { return false }
+        return state.source.canMerge(keys: selected, databaseAnnotations: state.databaseAnnotations)
     }
 }

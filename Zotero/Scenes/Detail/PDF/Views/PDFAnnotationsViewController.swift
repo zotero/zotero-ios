@@ -127,7 +127,7 @@ final class PDFAnnotationsViewController: UIViewController {
                 selected: selected,
                 userInterfaceStyle: viewModel.state.appearance.userInterfaceStyle,
                 picked: { [weak self] tags in
-                    self?.viewModel.process(action: .send(.setTags(key: annotation.key, tags: tags)))
+                    self?.viewModel.process(action: .send(.setTags(key: annotationKey, tags: tags)))
                 }
             )
 
@@ -144,14 +144,14 @@ final class PDFAnnotationsViewController: UIViewController {
                 saveAction: { [weak viewModel] data in
                     guard let viewModel else { return }
                     viewModel.process(action: .send(.updateAnnotationProperties(
-                        key: annotation.key,
+                        key: annotationKey,
                         type: data.type,
                         color: data.color,
                         lineWidth: data.lineWidth,
                         fontSize: data.fontSize ?? 0,
                         pageLabel: data.pageLabel,
                         highlightText: data.highlightText,
-                        higlightFont: data.highlightFont
+                        highlightFont: data.highlightFont
                     )))
                 },
                 deleteAction: { [weak self] in
@@ -160,7 +160,7 @@ final class PDFAnnotationsViewController: UIViewController {
             )
 
         case .setComment(let comment):
-            viewModel.process(action: .send(.setComment(key: annotation.key, comment: comment)))
+            viewModel.process(action: .send(.setComment(key: annotationKey, comment: comment)))
 
         case .reloadHeight:
             reconfigureSelectedCellIfAny()

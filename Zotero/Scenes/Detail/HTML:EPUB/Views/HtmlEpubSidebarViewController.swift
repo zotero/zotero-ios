@@ -140,7 +140,8 @@ class HtmlEpubSidebarViewController: UIViewController {
                             changedAnnotationKeys: state.changedAnnotationKeys,
                             selectedAnnotationKey: updatesSelection ? state.selectedAnnotationKey : nil,
                             selectionFromDocument: updatesSelection,
-                            databaseAnnotations: state.databaseAnnotations
+                            databaseAnnotations: state.databaseAnnotations,
+                            annotationPages: IndexSet()
                         ))
                     } else if state.changes.contains(.selection), state.selectionFromDocument {
                         annotationsViewModel.process(action: .setSelection(
@@ -182,7 +183,8 @@ class HtmlEpubSidebarViewController: UIViewController {
                     case .setTags(let key, let tags):
                         viewModel.process(action: .setTags(key: key, tags: tags))
 
-                    case .updateAnnotationProperties(let key, let type, let color, let lineWidth, let highlightText, let highlightFont):
+                    case .updateAnnotationProperties(let key, let type, let color, let lineWidth, _, _, let highlightText, let highlightFont):
+                        // Font size and page label are not supported by HTML/EPUB annotations.
                         viewModel.process(action: .updateAnnotationProperties(
                             key: key,
                             type: type,
@@ -200,6 +202,10 @@ class HtmlEpubSidebarViewController: UIViewController {
 
                     case .removeAnnotations(let keys):
                         viewModel.process(action: .removeAnnotations(keys))
+
+                    case .mergeAnnotations:
+                        // Merging is not enabled for HTML/EPUB annotations.
+                        break
                     }
                 })
                 .disposed(by: disposeBag)
