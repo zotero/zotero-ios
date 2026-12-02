@@ -172,6 +172,11 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         case .userInterfaceStyleChanged(let userInterface):
             userInterfaceChanged(interfaceStyle: userInterface, in: viewModel)
 
+        case .resetZoom:
+            update(viewModel: viewModel) { state in
+                state.changes = .zoomReset
+            }
+
         case .changeIdleTimerDisabled(let disabled):
             if disabled {
                 idleTimerController.startCustomIdleTimer()
@@ -261,6 +266,12 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         }()
         let outlineChanged = outlinePath != nil && resolvedOutline?.id != viewModel.state.currentOutline?.id
         let pageChanged = newPage != viewModel.state.currentPage || pagesCount != viewModel.state.pagesCount
+
+        if let canZoomReset = stats["canZoomReset"] as? Bool, canZoomReset != viewModel.state.canZoomReset {
+            update(viewModel: viewModel, notifyListeners: false) { state in
+                state.canZoomReset = canZoomReset
+            }
+        }
 
         guard outlineChanged || pageChanged else { return }
 

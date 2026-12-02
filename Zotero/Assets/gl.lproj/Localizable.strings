@@ -287,6 +287,8 @@
 "pdf.previous_viewport" = "Previous Viewport";
 "pdf.next_viewport" = "Next Viewport";
 
+"reader.settings.zoom.reset" = "Reset Zoom";
+
 "accessibility_popup.show_reader" = "Reading Mode";
 "accessibility_popup.show_speech" = "Read Aloud";
 "speech.title" = "Read Aloud";

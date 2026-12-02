@@ -58,4 +58,5 @@ enum HtmlEpubReaderAction {
         highlightFont: UIFont
     )
     case userInterfaceStyleChanged(UIUserInterfaceStyle)
+    case resetZoom
 }

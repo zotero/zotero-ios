@@ -16,11 +16,16 @@ enum ReaderSettingsMenu {
         let actions: [UIAction]
     }
 
-    /// Creates the settings bar button item. `sections` are created each time the menu is shown, so that it always
-    /// reflects the current settings.
-    static func createBarButtonItem(sections: @escaping () -> [Section]) -> UIBarButtonItem {
+    /// Creates the settings bar button item. `sections` and `actions` are created each time the menu is shown, so that
+    /// it always reflects the current state. `actions` are shown below the settings.
+    static func createBarButtonItem(sections: @escaping () -> [Section], actions: @escaping () -> [UIAction] = { [] }) -> UIBarButtonItem {
         let elements = UIDeferredMenuElement.uncached { completion in
-            completion(createMenus(from: sections()))
+            var elements: [UIMenuElement] = createMenus(from: sections())
+            let actions = actions()
+            if !actions.isEmpty {
+                elements.append(UIMenu(options: .displayInline, children: actions))
+            }
+            completion(elements)
         }
         let item = UIBarButtonItem(title: L10n.Accessibility.Pdf.settings, image: UIImage(systemName: "gearshape"), menu: UIMenu(children: [elements]))
         item.accessibilityLabel = L10n.Accessibility.Pdf.settings

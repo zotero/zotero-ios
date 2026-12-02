@@ -287,6 +287,8 @@
 "pdf.previous_viewport" = "Prethodni prikaz";
 "pdf.next_viewport" = "Sledeći prikaz";
 
+"reader.settings.zoom.reset" = "Reset Zoom";
+
 "accessibility_popup.show_reader" = "Režim čitanja";
 "accessibility_popup.show_speech" = "Čitaj naglas";
 "speech.title" = "Čitaj naglas";

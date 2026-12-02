@@ -151,12 +151,25 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         return createToolbarButton()
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        return ReaderSettingsMenu.createBarButtonItem { [weak self] in
-            guard let self else { return [] }
-            return viewModel.state.settings.createMenuSections { [weak self] settings in
-                self?.set(settings: settings)
+        return ReaderSettingsMenu.createBarButtonItem(
+            sections: { [weak self] in
+                guard let self else { return [] }
+                return viewModel.state.settings.createMenuSections { [weak self] settings in
+                    self?.set(settings: settings)
+                }
+            },
+            actions: { [weak self] in
+                guard let self else { return [] }
+                let resetZoom = UIAction(
+                    title: L10n.Reader.Settings.Zoom.reset,
+                    image: UIImage(systemName: "1.magnifyingglass"),
+                    attributes: viewModel.state.canZoomReset ? [] : .disabled
+                ) { [weak self] _ in
+                    self?.viewModel.process(action: .resetZoom)
+                }
+                return [resetZoom]
             }
-        }
+        )
     }()
     private lazy var searchButton: UIBarButtonItem = {
         let search = UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), style: .plain, target: nil, action: nil)

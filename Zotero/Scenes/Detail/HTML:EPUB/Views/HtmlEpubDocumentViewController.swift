@@ -535,6 +535,10 @@ class HtmlEpubDocumentViewController: UIViewController {
             updateInterface(to: state.settings.appearance, userInterfaceStyle: state.interfaceStyle)
         }
 
+        if state.changes.contains(.zoomReset) {
+            webViewHandler.call(javascript: "window._view.zoomReset();").subscribe().disposed(by: disposeBag)
+        }
+
         func search(term: String) {
             webViewHandler.call(javascript: "search({ term: \(WebViewEncoder.encodeForJavascript(term.data(using: .utf8))) });")
                 .observe(on: MainScheduler.instance)
