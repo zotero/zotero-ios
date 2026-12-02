@@ -34,7 +34,7 @@ struct HtmlEpubReaderState: ViewModelState {
         static let searchResults = Changes(rawValue: 1 << 15)
         static let currentOutline = Changes(rawValue: 1 << 16)
         static let pages = Changes(rawValue: 1 << 17)
-        static let lastReadAloudPosition = Changes(rawValue: 1 << 20)
+        static let lastReadAloudPosition = Changes(rawValue: 1 << 18)
     }
 
     /// What the reader displays.
