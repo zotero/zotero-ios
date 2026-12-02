@@ -150,34 +150,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     lazy var toolbarButton: UIBarButtonItem = {
         return createToolbarButton()
     }()
-    private lazy var zoomOutAction = createZoomAction(
-        title: L10n.Reader.Settings.Zoom.zoomOut,
-        image: "minus.magnifyingglass",
-        event: .zoomOut,
-        enabled: viewModel.state.zoomState.canZoomOut
-    )
-    private lazy var zoomInAction = createZoomAction(
-        title: L10n.Reader.Settings.Zoom.zoomIn,
-        image: "plus.magnifyingglass",
-        event: .zoomIn,
-        enabled: viewModel.state.zoomState.canZoomIn
-    )
-    private lazy var zoomResetAction = createZoomAction(
-        title: L10n.Reader.Settings.Zoom.reset,
-        image: "arrow.left.and.right",
-        event: .zoomReset,
-        enabled: viewModel.state.zoomState.canZoomReset
-    )
-    private lazy var zoomButton: UIBarButtonItem = {
-        let item = UIBarButtonItem(
-            title: L10n.Reader.Settings.Zoom.title,
-            image: UIImage(systemName: "textformat.size"),
-            menu: UIMenu(children: [zoomOutAction, zoomInAction, zoomResetAction])
-        )
-        item.title = L10n.Reader.Settings.Zoom.title
-        item.accessibilityLabel = L10n.Reader.Settings.Zoom.title
-        return item
-    }()
     private lazy var settingsButton: UIBarButtonItem = {
         let settings = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: nil, action: nil)
         settings.accessibilityLabel = L10n.Accessibility.Pdf.settings
@@ -368,7 +340,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             sidebarButton.tag = NavigationBarButton.sidebar.rawValue
             sidebarButton.rx.tap.subscribe(onNext: { [weak self] _ in self?.toggleSidebar(animated: true) }).disposed(by: disposeBag)
 
-            navigationBarLeadingItems = [closeButton, sidebarButton, zoomButton]
+            navigationBarLeadingItems = [closeButton, sidebarButton]
         }
 
         func setupViews() {
@@ -584,10 +556,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             }
         }
 
-        if state.changes.contains(.zoomState) {
-            updateZoomActions(for: state.zoomState)
-        }
-
         if state.changes.contains(.popover) {
             if let key = state.annotationPopoverKey, let rect = state.annotationPopoverRect {
                 showPopover(forKey: key, rect: rect)
@@ -752,27 +720,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
                 sourceContext?.appearanceChanged(settings.appearance)
             })
             .disposed(by: disposeBag)
-    }
-
-    private func createZoomAction(title: String, image: String, event: HtmlEpubReaderState.ZoomEvent, enabled: Bool) -> UIAction {
-        return UIAction(title: title, image: UIImage(systemName: image), attributes: zoomActionAttributes(enabled: enabled)) { [weak self] _ in
-            self?.viewModel.process(action: .zoom(event))
-        }
-    }
-
-    private func updateZoomActions(for state: HtmlEpubReaderState.ZoomState) {
-        zoomInAction.attributes = zoomActionAttributes(enabled: state.canZoomIn)
-        zoomOutAction.attributes = zoomActionAttributes(enabled: state.canZoomOut)
-        zoomResetAction.attributes = zoomActionAttributes(enabled: state.canZoomReset)
-        zoomButton.menu = UIMenu(children: [zoomOutAction, zoomInAction, zoomResetAction])
-    }
-
-    private func zoomActionAttributes(enabled: Bool) -> UIMenuElement.Attributes {
-        var attributes = UIMenuElement.Attributes.keepsMenuPresented
-        if !enabled {
-            attributes.insert(.disabled)
-        }
-        return attributes
     }
 
     private func close() {

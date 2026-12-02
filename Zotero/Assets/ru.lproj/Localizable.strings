@@ -287,11 +287,6 @@
 "pdf.previous_viewport" = "Предыдущее окно просмотра";
 "pdf.next_viewport" = "Следующее окно просмотра";
 
-"reader.settings.zoom.title" = "Zoom";
-"reader.settings.zoom.zoom_in" = "Zoom In";
-"reader.settings.zoom.zoom_out" = "Zoom Out";
-"reader.settings.zoom.reset" = "Reset Zoom";
-
 "accessibility_popup.show_reader" = "Режим чтения";
 "accessibility_popup.show_speech" = "Читать вслух";
 "speech.title" = "Читать вслух";

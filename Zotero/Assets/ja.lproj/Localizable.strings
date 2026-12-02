@@ -287,11 +287,6 @@
 "pdf.previous_viewport" = "前の表示位置";
 "pdf.next_viewport" = "次の表示位置";
 
-"reader.settings.zoom.title" = "Zoom";
-"reader.settings.zoom.zoom_in" = "Zoom In";
-"reader.settings.zoom.zoom_out" = "Zoom Out";
-"reader.settings.zoom.reset" = "Reset Zoom";
-
 "accessibility_popup.show_reader" = "読み上げモード";
 "accessibility_popup.show_speech" = "読み上げ";
 "speech.title" = "読み上げ";

@@ -58,5 +58,4 @@ enum HtmlEpubReaderAction {
         highlightFont: UIFont
     )
     case userInterfaceStyleChanged(UIUserInterfaceStyle)
-    case zoom(HtmlEpubReaderState.ZoomEvent)
 }
