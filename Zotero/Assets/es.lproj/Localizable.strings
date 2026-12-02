@@ -287,11 +287,6 @@
 "pdf.previous_viewport" = "Ventana gráfica anterior";
 "pdf.next_viewport" = "Siguiente ventana gráfica";
 
-"reader.settings.zoom.title" = "Zoom";
-"reader.settings.zoom.zoom_in" = "Zoom In";
-"reader.settings.zoom.zoom_out" = "Zoom Out";
-"reader.settings.zoom.reset" = "Reset Zoom";
-
 "accessibility_popup.show_reader" = "Modo de lectura";
 "accessibility_popup.show_speech" = "Leer en voz alta";
 "speech.title" = "Leer en voz alta";
