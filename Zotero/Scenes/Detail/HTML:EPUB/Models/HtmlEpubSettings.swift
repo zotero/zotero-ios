@@ -6,46 +6,17 @@
 //  Copyright © 2023 Corporation for Digital Scholarship. All rights reserved.
 //
 
-import UIKit
-
-import PSPDFKitUI
+import Foundation
 
 struct HtmlEpubSettings {
-    var appearance: ReaderSettingsState.Appearance
+    var appearance: ReaderSettings.Appearance
 
     static var `default`: HtmlEpubSettings {
         return HtmlEpubSettings(appearance: .automatic)
     }
-}
 
-extension HtmlEpubSettings: ReaderSettings {
-    var minimumPreferredContentSize: CGSize {
-        return CGSize(width: 480, height: 92)
-    }
-
-    var rows: [ReaderSettingsViewController.Row] {
-        return [.appearance]
-    }
-
-    // These don't apply to HTML/Epub, assign random values
-    var transition: PageTransition {
-        return .curl
-    }
-    
-    var pageMode: PageMode {
-        return .automatic
-    }
-    
-    var direction: ScrollDirection {
-        return .horizontal
-    }
-    
-    var pageFitting: PDFConfiguration.SpreadFitting {
-        return .adaptive
-    }
-    
-    var isFirstPageAlwaysSingle: Bool {
-        return true
+    func createMenuSections(update: @escaping (HtmlEpubSettings) -> Void) -> [ReaderSettingsMenu.Section] {
+        return [ReaderSettingsMenu.appearanceSection(selected: appearance, select: { update(HtmlEpubSettings(appearance: $0)) })]
     }
 }
 
@@ -57,7 +28,7 @@ extension HtmlEpubSettings: Codable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: Keys.self)
         let appearanceRaw = try container.decode(UInt.self, forKey: .appearance)
-        appearance = ReaderSettingsState.Appearance(rawValue: appearanceRaw) ?? .automatic
+        appearance = ReaderSettings.Appearance(rawValue: appearanceRaw) ?? .automatic
     }
 
     func encode(to encoder: Encoder) throws {

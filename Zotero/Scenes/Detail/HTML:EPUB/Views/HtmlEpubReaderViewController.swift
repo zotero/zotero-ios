@@ -38,14 +38,14 @@ struct ReadingModeSourceContext {
     /// Password which unlocked the source document, `nil` if it's not encrypted. Reading mode opens the document again to extract its text.
     let documentPassword: String?
     /// Appearance of the reader which opened reading mode. Reading mode shows the same document, so it shares the setting instead of using its own.
-    let appearance: ReaderSettingsState.Appearance
+    let appearance: ReaderSettings.Appearance
     /// Closes the reader which opened reading mode, and reading mode with it.
     let close: () -> Void
     /// Report changes made in reading mode, so that the reader which opened it is in the same state when it's shown
     /// again.
     let sidebarVisibilityChanged: (Bool) -> Void
     let toolbarStateChanged: (AnnotationToolbarHandler.State) -> Void
-    let appearanceChanged: (ReaderSettingsState.Appearance) -> Void
+    let appearanceChanged: (ReaderSettings.Appearance) -> Void
     /// Reports the page of the source document which reading mode shows, so that the reading position isn't lost when reading mode is left.
     let pageChanged: (Int) -> Void
     /// Read aloud session (sentence and whether it was paused) when reading mode was opened, `nil` when there was none.
@@ -151,16 +151,12 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         return createToolbarButton()
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        let settings = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: nil, action: nil)
-        settings.accessibilityLabel = L10n.Accessibility.Pdf.settings
-        settings.title = L10n.Accessibility.Pdf.settings
-        settings.rx.tap
-            .subscribe(onNext: { [weak self, weak settings] _ in
-                guard let self, let settings else { return }
-                showSettings(sender: settings)
-            })
-            .disposed(by: disposeBag)
-        return settings
+        return ReaderSettingsMenu.createBarButtonItem { [weak self] in
+            guard let self else { return [] }
+            return viewModel.state.settings.createMenuSections { [weak self] settings in
+                self?.set(settings: settings)
+            }
+        }
     }()
     private lazy var searchButton: UIBarButtonItem = {
         let search = UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), style: .plain, target: nil, action: nil)
@@ -663,7 +659,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         navigationController?.overrideUserInterfaceStyle = readerUserInterfaceStyle(for: settings.appearance)
         updatePresentedReaderInterface(to: settings)
 
-        func readerUserInterfaceStyle(for appearance: ReaderSettingsState.Appearance) -> UIUserInterfaceStyle {
+        func readerUserInterfaceStyle(for appearance: ReaderSettings.Appearance) -> UIUserInterfaceStyle {
             switch appearance {
             case .automatic:
                 return .unspecified
@@ -677,7 +673,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         }
     }
 
-    private func presentedUserInterfaceStyle(for appearance: ReaderSettingsState.Appearance) -> UIUserInterfaceStyle {
+    private func presentedUserInterfaceStyle(for appearance: ReaderSettings.Appearance) -> UIUserInterfaceStyle {
         switch appearance {
         case .automatic:
             return currentSystemUserInterfaceStyle
@@ -705,21 +701,12 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         sourceContext?.sidebarVisibilityChanged(isSidebarVisible)
     }
 
-    private func showSettings(sender: UIBarButtonItem) {
-        guard let settingsViewModel = coordinatorDelegate?.showSettings(with: viewModel.state.settings, sender: sender) else { return }
-        updatePresentedReaderInterface(to: viewModel.state.settings)
-        settingsViewModel.stateObservable
-            .observe(on: MainScheduler.instance)
-            .subscribe(onNext: { [weak self] state in
-                guard let self else { return }
-                let settings = HtmlEpubSettings(appearance: state.appearance)
-                if settings.appearance == .automatic {
-                    self.viewModel.process(action: .userInterfaceStyleChanged(currentSystemUserInterfaceStyle))
-                }
-                self.viewModel.process(action: .setSettings(settings))
-                sourceContext?.appearanceChanged(settings.appearance)
-            })
-            .disposed(by: disposeBag)
+    private func set(settings: HtmlEpubSettings) {
+        if settings.appearance == .automatic {
+            viewModel.process(action: .userInterfaceStyleChanged(currentSystemUserInterfaceStyle))
+        }
+        viewModel.process(action: .setSettings(settings))
+        sourceContext?.appearanceChanged(settings.appearance)
     }
 
     private func close() {

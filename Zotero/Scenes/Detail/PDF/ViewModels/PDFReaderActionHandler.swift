@@ -288,7 +288,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
     }
 
-    private func appearanceChanged(appearanceMode: ReaderSettingsState.Appearance, in viewModel: ViewModel<PDFReaderActionHandler>) {
+    private func appearanceChanged(appearanceMode: ReaderSettings.Appearance, in viewModel: ViewModel<PDFReaderActionHandler>) {
         updateAnnotations(to: viewModel.state.appearance, in: viewModel)
         update(viewModel: viewModel) { state in
             state.changes = .appearance

@@ -142,16 +142,13 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         return share
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        let settings = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: nil, action: nil)
+        let settings = ReaderSettingsMenu.createBarButtonItem { [weak self] in
+            guard let self else { return [] }
+            return viewModel.state.settings.createMenuSections { [weak self] settings in
+                self?.viewModel.process(action: .setSettings(settings: settings))
+            }
+        }
         settings.isEnabled = !viewModel.state.document.isLocked
-        settings.accessibilityLabel = L10n.Accessibility.Pdf.settings
-        settings.title = L10n.Accessibility.Pdf.settings
-        settings.rx.tap
-            .subscribe(onNext: { [weak self, weak settings] _ in
-                guard let self, let settings else { return }
-                showSettings(sender: settings)
-            })
-            .disposed(by: disposeBag)
         return settings
     }()
     private lazy var searchButton: UIBarButtonItem = {
@@ -728,25 +725,6 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
             // Find the occurrence closest to the approximate offset
             return occurrences.min(by: { abs($0 - approximateOffset) < abs($1 - approximateOffset) })
         }
-    }
-
-    private func showSettings(sender: UIBarButtonItem) {
-        guard let settingsViewModel = coordinatorDelegate?.showSettings(with: viewModel.state.settings, sender: sender) else { return }
-        settingsViewModel.stateObservable
-            .observe(on: MainScheduler.instance)
-            .subscribe(onNext: { [weak self] state in
-                guard let self else { return }
-                let settings = PDFSettings(
-                    transition: state.transition,
-                    pageMode: state.pageMode,
-                    direction: state.scrollDirection,
-                    pageFitting: state.pageFitting,
-                    appearanceMode: state.appearance,
-                    isFirstPageAlwaysSingle: state.isFirstPageAlwaysSingle
-                )
-                viewModel.process(action: .setSettings(settings: settings))
-            })
-            .disposed(by: disposeBag)
     }
 
     /// Presents the structured text of this document in its own reader, full screen over this one. This reader is shown again when that one is

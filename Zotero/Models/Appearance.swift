@@ -13,7 +13,7 @@ enum Appearance {
     case dark
     case sepia
 
-    static func from(appearanceMode: ReaderSettingsState.Appearance, interfaceStyle: UIUserInterfaceStyle) -> Appearance {
+    static func from(appearanceMode: ReaderSettings.Appearance, interfaceStyle: UIUserInterfaceStyle) -> Appearance {
         switch appearanceMode {
         case .automatic:
             switch interfaceStyle {
