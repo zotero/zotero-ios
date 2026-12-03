@@ -142,16 +142,8 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         return share
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        let settings = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: nil, action: nil)
+        let settings = ReaderSettingsMenu.createBarButtonItem(menu: createSettingsMenu())
         settings.isEnabled = !viewModel.state.document.isLocked
-        settings.accessibilityLabel = L10n.Accessibility.Pdf.settings
-        settings.title = L10n.Accessibility.Pdf.settings
-        settings.rx.tap
-            .subscribe(onNext: { [weak self, weak settings] _ in
-                guard let self, let settings else { return }
-                showSettings(sender: settings)
-            })
-            .disposed(by: disposeBag)
         return settings
     }()
     private lazy var searchButton: UIBarButtonItem = {
@@ -548,6 +540,10 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
             updateInterface(to: state.settings)
         }
 
+        if state.changes.contains(.settings) {
+            settingsButton.menu = createSettingsMenu()
+        }
+
         if state.changes.contains(.export) {
             update(state: state.exportState)
         }
@@ -730,23 +726,11 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         }
     }
 
-    private func showSettings(sender: UIBarButtonItem) {
-        guard let settingsViewModel = coordinatorDelegate?.showSettings(with: viewModel.state.settings, sender: sender) else { return }
-        settingsViewModel.stateObservable
-            .observe(on: MainScheduler.instance)
-            .subscribe(onNext: { [weak self] state in
-                guard let self else { return }
-                let settings = PDFSettings(
-                    transition: state.transition,
-                    pageMode: state.pageMode,
-                    direction: state.scrollDirection,
-                    pageFitting: state.pageFitting,
-                    appearanceMode: state.appearance,
-                    isFirstPageAlwaysSingle: state.isFirstPageAlwaysSingle
-                )
-                viewModel.process(action: .setSettings(settings: settings))
-            })
-            .disposed(by: disposeBag)
+    private func createSettingsMenu() -> UIMenu {
+        let sections = viewModel.state.settings.createMenuSections { [weak self] settings in
+            self?.viewModel.process(action: .setSettings(settings: settings))
+        }
+        return ReaderSettingsMenu.createMenu(sections: sections)
     }
 
     /// Presents the structured text of this document in its own reader, full screen over this one. This reader is shown again when that one is

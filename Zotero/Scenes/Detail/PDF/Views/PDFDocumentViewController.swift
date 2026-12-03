@@ -459,7 +459,7 @@ final class PDFDocumentViewController: UIViewController {
         }
     }
 
-    private func updateInterface(to appearanceMode: ReaderSettingsState.Appearance, userInterfaceStyle: UIUserInterfaceStyle) {
+    private func updateInterface(to appearanceMode: ReaderSettings.Appearance, userInterfaceStyle: UIUserInterfaceStyle) {
         switch appearanceMode {
         case .automatic:
             pdfController?.appearanceModeManager.appearanceMode = userInterfaceStyle == .dark ? .night : []

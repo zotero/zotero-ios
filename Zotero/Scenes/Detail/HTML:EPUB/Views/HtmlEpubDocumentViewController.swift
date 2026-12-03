@@ -535,6 +535,10 @@ class HtmlEpubDocumentViewController: UIViewController {
             updateInterface(to: state.settings.appearance, userInterfaceStyle: state.interfaceStyle)
         }
 
+        if state.changes.contains(.zoomReset) {
+            webViewHandler.call(javascript: "window._view.zoomReset();").subscribe().disposed(by: disposeBag)
+        }
+
         func search(term: String) {
             webViewHandler.call(javascript: "search({ term: \(WebViewEncoder.encodeForJavascript(term.data(using: .utf8))) });")
                 .observe(on: MainScheduler.instance)
@@ -611,7 +615,7 @@ class HtmlEpubDocumentViewController: UIViewController {
         }
     }
 
-    private func updateInterface(to appearanceMode: ReaderSettingsState.Appearance, userInterfaceStyle: UIUserInterfaceStyle) {
+    private func updateInterface(to appearanceMode: ReaderSettings.Appearance, userInterfaceStyle: UIUserInterfaceStyle) {
         setWebViewInterfaceStyle(to: appearanceMode, userInterfaceStyle: userInterfaceStyle)
         let appearance = Appearance.from(appearanceMode: appearanceMode, interfaceStyle: userInterfaceStyle)
         webView.call(javascript: appearanceJavascript(for: appearance)).subscribe().disposed(by: disposeBag)
@@ -621,7 +625,7 @@ class HtmlEpubDocumentViewController: UIViewController {
         }
     }
 
-    private func setWebViewInterfaceStyle(to appearanceMode: ReaderSettingsState.Appearance, userInterfaceStyle: UIUserInterfaceStyle) {
+    private func setWebViewInterfaceStyle(to appearanceMode: ReaderSettings.Appearance, userInterfaceStyle: UIUserInterfaceStyle) {
         let appearance = Appearance.from(appearanceMode: appearanceMode, interfaceStyle: userInterfaceStyle)
         switch appearanceMode {
         case .automatic:

@@ -35,6 +35,8 @@ struct HtmlEpubReaderState: ViewModelState {
         static let currentOutline = Changes(rawValue: 1 << 16)
         static let pages = Changes(rawValue: 1 << 17)
         static let lastReadAloudPosition = Changes(rawValue: 1 << 18)
+        static let zoomReset = Changes(rawValue: 1 << 19)
+        static let canZoomReset = Changes(rawValue: 1 << 20)
     }
 
     /// What the reader displays.
@@ -232,6 +234,8 @@ struct HtmlEpubReaderState: ViewModelState {
     var pagesCount: Int?
     var interfaceStyle: UIUserInterfaceStyle
     var scale: Double?
+    /// Whether the document is zoomed, as reported by the view.
+    var canZoomReset: Bool
 
     var readerFile: File {
         readerDirectory.copy(withName: "view", ext: "html")
@@ -291,6 +295,7 @@ struct HtmlEpubReaderState: ViewModelState {
         outlineSearch = ""
         documentSearchResults = []
         scale = nil
+        canZoomReset = false
 
         switch libraryId {
         case .custom:

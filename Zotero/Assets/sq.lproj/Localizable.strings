@@ -287,6 +287,8 @@
 "pdf.previous_viewport" = "Previous Viewport";
 "pdf.next_viewport" = "Next Viewport";
 
+"reader.settings.zoom.reset" = "Reset Zoom";
+
 "accessibility_popup.show_reader" = "Mënyra Lexim";
 "accessibility_popup.show_speech" = "Lexoni Me Zë";
 "speech.title" = "Lexoni Me Zë";

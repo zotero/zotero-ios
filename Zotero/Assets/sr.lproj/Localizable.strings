@@ -287,6 +287,8 @@
 "pdf.previous_viewport" = "Претходни приказ";
 "pdf.next_viewport" = "Следећи приказ";
 
+"reader.settings.zoom.reset" = "Reset Zoom";
+
 "accessibility_popup.show_reader" = "Режим читања";
 "accessibility_popup.show_speech" = "Читај наглас";
 "speech.title" = "Читај наглас";
