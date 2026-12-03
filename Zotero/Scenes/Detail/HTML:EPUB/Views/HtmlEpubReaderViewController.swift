@@ -151,25 +151,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         return createToolbarButton()
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        return ReaderSettingsMenu.createBarButtonItem(
-            sections: { [weak self] in
-                guard let self else { return [] }
-                return viewModel.state.settings.createMenuSections { [weak self] settings in
-                    self?.set(settings: settings)
-                }
-            },
-            actions: { [weak self] in
-                guard let self else { return [] }
-                let resetZoom = UIAction(
-                    title: L10n.Reader.Settings.Zoom.reset,
-                    image: UIImage(systemName: "1.magnifyingglass"),
-                    attributes: viewModel.state.canZoomReset ? [] : .disabled
-                ) { [weak self] _ in
-                    self?.viewModel.process(action: .resetZoom)
-                }
-                return [resetZoom]
-            }
-        )
+        return ReaderSettingsMenu.createBarButtonItem(menu: createSettingsMenu())
     }()
     private lazy var searchButton: UIBarButtonItem = {
         let search = UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), style: .plain, target: nil, action: nil)
@@ -539,6 +521,10 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             updateInterface(to: state.settings)
         }
 
+        if state.changes.contains(.settings) || state.changes.contains(.canZoomReset) {
+            settingsButton.menu = createSettingsMenu()
+        }
+
         if state.changes.contains(.lastReadAloudPosition) {
             readAloudHandler?.set(storedPosition: state.lastReadAloudPosition)
         }
@@ -712,6 +698,20 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     private func toggleSidebar(animated: Bool) {
         toggleSidebar(animated: animated, sidebarButtonTag: NavigationBarButton.sidebar.rawValue)
         sourceContext?.sidebarVisibilityChanged(isSidebarVisible)
+    }
+
+    private func createSettingsMenu() -> UIMenu {
+        let sections = viewModel.state.settings.createMenuSections { [weak self] settings in
+            self?.set(settings: settings)
+        }
+        var resetZoomAttributes: UIMenuElement.Attributes = .keepsMenuPresented
+        if !viewModel.state.canZoomReset {
+            resetZoomAttributes.insert(.disabled)
+        }
+        let resetZoom = UIAction(title: L10n.Reader.Settings.Zoom.reset, image: UIImage(systemName: "arrow.left.and.right"), attributes: resetZoomAttributes) { [weak self] _ in
+            self?.viewModel.process(action: .resetZoom)
+        }
+        return ReaderSettingsMenu.createMenu(sections: sections, actions: [resetZoom])
     }
 
     private func set(settings: HtmlEpubSettings) {

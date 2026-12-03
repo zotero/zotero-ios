@@ -36,6 +36,7 @@ struct HtmlEpubReaderState: ViewModelState {
         static let pages = Changes(rawValue: 1 << 17)
         static let lastReadAloudPosition = Changes(rawValue: 1 << 18)
         static let zoomReset = Changes(rawValue: 1 << 19)
+        static let canZoomReset = Changes(rawValue: 1 << 20)
     }
 
     /// What the reader displays.
@@ -233,7 +234,7 @@ struct HtmlEpubReaderState: ViewModelState {
     var pagesCount: Int?
     var interfaceStyle: UIUserInterfaceStyle
     var scale: Double?
-    /// Whether the document is zoomed, as reported by the view. Only read when the settings menu is shown, so changes aren't reported.
+    /// Whether the document is zoomed, as reported by the view.
     var canZoomReset: Bool
 
     var readerFile: File {

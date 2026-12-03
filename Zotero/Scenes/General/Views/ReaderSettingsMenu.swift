@@ -8,7 +8,9 @@
 
 import UIKit
 
-/// Settings menu of the readers. Each setting is a section with its options, of which the current one is checked.
+/// Settings menu of the readers. Each setting is a section with its options, of which the current one is checked. The menu stays
+/// open when an option is picked, so that more changes can be made. Readers replace the menu when their settings change, which
+/// updates it while it's open.
 enum ReaderSettingsMenu {
     struct Section {
         let title: String
@@ -16,26 +18,21 @@ enum ReaderSettingsMenu {
         let actions: [UIAction]
     }
 
-    /// Creates the settings bar button item. `sections` and `actions` are created each time the menu is shown, so that
-    /// it always reflects the current state. `actions` are shown below the settings.
-    static func createBarButtonItem(sections: @escaping () -> [Section], actions: @escaping () -> [UIAction] = { [] }) -> UIBarButtonItem {
-        let elements = UIDeferredMenuElement.uncached { completion in
-            var elements: [UIMenuElement] = createMenus(from: sections())
-            let actions = actions()
-            if !actions.isEmpty {
-                elements.append(UIMenu(options: .displayInline, children: actions))
-            }
-            completion(elements)
-        }
-        let item = UIBarButtonItem(title: L10n.Accessibility.Pdf.settings, image: UIImage(systemName: "gearshape"), menu: UIMenu(children: [elements]))
+    static func createBarButtonItem(menu: UIMenu) -> UIBarButtonItem {
+        let item = UIBarButtonItem(title: L10n.Accessibility.Pdf.settings, image: UIImage(systemName: "gearshape"), menu: menu)
         item.accessibilityLabel = L10n.Accessibility.Pdf.settings
         return item
+    }
 
-        func createMenus(from sections: [Section]) -> [UIMenu] {
-            // A single setting shows its options right away, several are each a submenu showing the current option.
-            let options: UIMenu.Options = sections.count == 1 ? [.displayInline, .singleSelection] : .singleSelection
-            return sections.map({ UIMenu(title: $0.title, image: UIImage(systemName: $0.imageName), options: options, children: $0.actions) })
+    /// Creates the menu with given settings `sections`, followed by `actions`.
+    static func createMenu(sections: [Section], actions: [UIAction] = []) -> UIMenu {
+        // A single setting shows its options right away, several are each a submenu showing the current option.
+        let options: UIMenu.Options = sections.count == 1 ? [.displayInline, .singleSelection] : .singleSelection
+        var elements: [UIMenuElement] = sections.map({ UIMenu(title: $0.title, image: UIImage(systemName: $0.imageName), options: options, children: $0.actions) })
+        if !actions.isEmpty {
+            elements.append(UIMenu(options: .displayInline, children: actions))
         }
+        return UIMenu(children: elements)
     }
 
     static func section<Value: Equatable>(
@@ -46,7 +43,7 @@ enum ReaderSettingsMenu {
         select: @escaping (Value) -> Void
     ) -> Section {
         let actions = options.map { option in
-            UIAction(title: option.title, state: option.value == selected ? .on : .off) { _ in
+            UIAction(title: option.title, attributes: .keepsMenuPresented, state: option.value == selected ? .on : .off) { _ in
                 guard option.value != selected else { return }
                 select(option.value)
             }
