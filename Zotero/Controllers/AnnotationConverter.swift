@@ -312,6 +312,11 @@ struct AnnotationConverter {
         documentPageCount: UInt,
         boundingBoxConverter: AnnotationBoundingBoxConverter
     ) -> [PSPDFKit.Annotation] {
+        guard zoteroAnnotation.page >= 0 else {
+            DDLogWarn("AnnotationConverter: annotation \(zoteroAnnotation.key) has negative page index \(zoteroAnnotation.page)")
+            return []
+        }
+
         guard zoteroAnnotation.hasNextPagePart else {
             return [
                 annotation(

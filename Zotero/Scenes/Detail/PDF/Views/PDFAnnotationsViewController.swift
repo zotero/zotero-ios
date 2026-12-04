@@ -330,14 +330,12 @@ final class PDFAnnotationsViewController: UIViewController {
     private func requestPreviews(at indexPaths: [IndexPath], notify: Bool) {
         var keysAndPages: [(String, PageIndex)] = []
         for indexPath in indexPaths {
-            guard let key = dataSource.itemIdentifier(for: indexPath), let annotation = viewModel.state.annotation(for: key) else { continue }
-            switch annotation.type {
-            case .image, .ink, .freeText:
-                keysAndPages.append((key.key, PageIndex(annotation.page)))
-
-            case .note, .highlight, .underline:
-                continue
-            }
+            guard let key = dataSource.itemIdentifier(for: indexPath),
+                  let annotation = viewModel.state.annotation(for: key),
+                  annotation.type.hasPreview,
+                  annotation.page >= 0
+            else { continue }
+            keysAndPages.append((key.key, PageIndex(annotation.page)))
         }
         previewHandler.requestPreviews(keysAndPages: keysAndPages, notify: notify)
     }
@@ -381,13 +379,7 @@ final class PDFAnnotationsViewController: UIViewController {
             comment = nil
         }
         // Annotation preview
-        switch annotation.type {
-        case .image, .ink, .freeText:
-            preview = loadPreview(for: annotation)
-
-        case .note, .highlight, .underline:
-            preview = nil
-        }
+        preview = annotation.type.hasPreview ? loadPreview(for: annotation) : nil
 
         guard let boundingBoxConverter, let pdfAnnotationsCoordinatorDelegate = coordinatorDelegate else { return }
         let reconfiguringForSameAnnotation = annotation.key == cell.key
@@ -418,7 +410,7 @@ final class PDFAnnotationsViewController: UIViewController {
 
         func loadPreview(for annotation: PDFAnnotation) -> UIImage? {
             let preview = previewHandler.image(for: annotation.key)
-            if preview == nil {
+            if preview == nil, annotation.page >= 0 {
                 previewHandler.requestPreviews(keysAndPages: [(annotation.key, PageIndex(annotation.page))], notify: true)
             }
             return preview
