@@ -2052,7 +2052,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
             func isNotification(_ notification: Notification, from document: PSPDFKit.Document) -> Bool {
                 guard let annotation = (notification.object as? PSPDFKit.Annotation) ?? (notification.object as? [PSPDFKit.Annotation])?.first else { return false }
-                return annotation.document == document
+                // Readers of the same file have separate, but equal document instances, so documents are compared by identity.
+                return annotation.document === document
             }
         }
     }
