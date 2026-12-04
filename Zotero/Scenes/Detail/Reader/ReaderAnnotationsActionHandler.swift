@@ -142,9 +142,14 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
 
         case .setAppearance(let appearance, let interfaceStyle):
             update(viewModel: viewModel) { state in
+                // Previews are rendered again only when the resulting appearance changes.
+                let renderedAppearanceDidChange = Appearance.from(appearanceMode: appearance, interfaceStyle: interfaceStyle) !=
+                    Appearance.from(appearanceMode: state.appearance, interfaceStyle: state.interfaceStyle)
                 state.appearance = appearance
                 state.interfaceStyle = interfaceStyle
-                state.changes = .appearance
+                if renderedAppearanceDidChange {
+                    state.changes = .appearance
+                }
             }
 
         case .send(let outgoingAction):

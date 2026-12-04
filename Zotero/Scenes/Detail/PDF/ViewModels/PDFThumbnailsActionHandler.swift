@@ -150,6 +150,7 @@ final class PDFThumbnailsActionHandler: ViewModelActionHandler {
     }
 
     private func setAppearance(appearance: Appearance, in viewModel: ViewModel<PDFThumbnailsActionHandler>) {
+        guard viewModel.state.appearance != appearance else { return }
         cancelAllPrefetches()
         viewModel.state.cache.removeAllObjects()
         update(viewModel: viewModel) { state in
