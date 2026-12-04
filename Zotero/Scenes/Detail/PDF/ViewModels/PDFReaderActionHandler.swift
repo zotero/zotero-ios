@@ -36,7 +36,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     typealias Action = PDFReaderAction
     typealias State = PDFReaderState
 
-    fileprivate struct PdfAnnotationChanges: OptionSet {
+    struct PdfAnnotationChanges: OptionSet {
         typealias RawValue = UInt8
 
         let rawValue: UInt8
@@ -2284,7 +2284,10 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             queue: .main
         ) : nil
 
-        // Temporarily disable PDF notifications, because these changes were made by sync and they don't need to be translated back to the database
+        // Comment which is being edited in this reader is not overwritten in the `Document`, its cache is kept by `canUpdate`.
+        let editedCommentKey = viewModel.state.selectedAnnotationCommentActive ? viewModel.state.selectedAnnotationKey?.key : nil
+        // Temporarily disable PDF notifications, because these changes were made by sync, in reading mode or in another reader, and they don't need
+        // to be translated back to the database.
         pdfDisposeBag = DisposeBag()
         // Update annotations in `Document`
         for (pdfAnnotation, annotation) in updatedPdfAnnotations {
@@ -2294,7 +2297,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 parentKey: viewModel.state.key,
                 libraryId: viewModel.state.library.identifier,
                 appearance: viewModel.state.appearance,
-                boundingBoxConverter: boundingBoxConverter
+                boundingBoxConverter: boundingBoxConverter,
+                includeContents: annotation.key != editedCommentKey
             )
         }
         // Remove annotations from `Document`
@@ -2410,8 +2414,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
     }
 
-    /// Applies properties of database annotation to document annotation, those which differ. Geometry is compared with the same rounding the
-    /// database values are converted with, so that only actual changes (e.g. a resize in reading mode, or a remote change) are applied.
+    /// Applies properties of database annotation to document annotation, those which differ, and notifies about the changes.
     /// Not used for changes still being written from this document, the document is ahead of the database for those.
     private func update(
         pdfAnnotation: PSPDFKit.Annotation,
@@ -2419,12 +2422,48 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         parentKey: String,
         libraryId: LibraryIdentifier,
         appearance: Appearance,
-        boundingBoxConverter: AnnotationBoundingBoxConverter
+        boundingBoxConverter: AnnotationBoundingBoxConverter,
+        includeContents: Bool
     ) {
+        let changes = Self.reconcileProperties(
+            of: pdfAnnotation,
+            with: annotation,
+            appearance: appearance,
+            boundingBoxConverter: boundingBoxConverter,
+            includeContents: includeContents
+        )
+
+        guard !changes.isEmpty else { return }
+
+        annotationPreviewController.store(for: pdfAnnotation, parentKey: parentKey, libraryId: libraryId, appearance: appearance, notify: true)
+
+        NotificationCenter.default.post(
+            name: NSNotification.Name.PSPDFAnnotationChanged,
+            object: pdfAnnotation,
+            userInfo: [PSPDFAnnotationChangedNotificationKeyPathKey: PdfAnnotationChanges.stringValues(from: changes)]
+        )
+    }
+
+    /// Applies properties of database annotation to document annotation, those which differ. Values are compared with the same rounding they are
+    /// stored with, so that only actual changes (e.g. made in reading mode, in another reader of the same document, or remotely) are applied.
+    /// It never writes to the database, records an undo command or posts a notification.
+    /// - parameter pdfAnnotation: Document annotation to update.
+    /// - parameter annotation: Database annotation with new values.
+    /// - parameter appearance: Current appearance, used for color.
+    /// - parameter boundingBoxConverter: Bounding box converter.
+    /// - parameter includeContents: `false` if contents shouldn't be changed, e.g. because the comment is being edited.
+    /// - returns: Applied changes.
+    static func reconcileProperties(
+        of pdfAnnotation: PSPDFKit.Annotation,
+        with annotation: PDFDatabaseAnnotation,
+        appearance: Appearance,
+        boundingBoxConverter: AnnotationBoundingBoxConverter,
+        includeContents: Bool = true
+    ) -> PdfAnnotationChanges {
         var changes: PdfAnnotationChanges = []
 
-        // Free text annotations show their comment as the text, which is changed in this document only.
-        if annotation.type != .freeText && (pdfAnnotation.contents ?? "") != annotation.comment {
+        // Free text annotations show their comment as the text.
+        if includeContents && (pdfAnnotation.contents ?? "") != annotation.comment {
             pdfAnnotation.contents = annotation.comment
             changes.insert(.contents)
         }
@@ -2475,17 +2514,41 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                     }
                 }
 
-                if let lineWidth = annotation.lineWidth, lineWidth != inkAnnotation.lineWidth {
+                // Line width is stored rounded.
+                if let lineWidth = annotation.lineWidth, lineWidth != inkAnnotation.lineWidth.rounded(to: 3) {
                     inkAnnotation.lineWidth = lineWidth
                     changes.insert(.lineWidth)
                 }
             }
 
-        case .image, .freeText:
+        case .image:
             let newBoundingBox = annotation.boundingBox(boundingBoxConverter: boundingBoxConverter)
             if pdfAnnotation.boundingBox.rounded(to: 3) != newBoundingBox {
                 changes.insert(.boundingBox)
                 pdfAnnotation.boundingBox = newBoundingBox
+            }
+
+        case .freeText:
+            if let textAnnotation = pdfAnnotation as? PSPDFKit.FreeTextAnnotation {
+                // Font size is stored rounded.
+                if let fontSize = annotation.fontSize, AnnotationsConfig.roundFreeTextAnnotationFontSize(textAnnotation.fontSize) != fontSize {
+                    textAnnotation.fontSize = fontSize
+                    changes.insert(.fontSize)
+                }
+
+                // Bounding box is stored without rotation, so it is compared and applied without rotation as well.
+                let newBoundingBox = annotation.boundingBox(boundingBoxConverter: boundingBoxConverter)
+                let newRotation = annotation.rotation ?? 0
+                let oldBoundingBox = AnnotationConverter.rects(from: textAnnotation)?.first?.rounded(to: 3)
+                if oldBoundingBox != newBoundingBox || textAnnotation.rotation != newRotation {
+                    if textAnnotation.rotation != newRotation {
+                        changes.insert(.rotation)
+                    }
+                    changes.insert(.boundingBox)
+                    textAnnotation.setRotation(0, updateBoundingBox: true)
+                    textAnnotation.setBoundingBox(newBoundingBox, transformSize: false)
+                    textAnnotation.setRotation(newRotation, updateBoundingBox: true)
+                }
             }
 
         case .note:
@@ -2496,15 +2559,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             }
         }
 
-        guard !changes.isEmpty else { return }
-
-        annotationPreviewController.store(for: pdfAnnotation, parentKey: parentKey, libraryId: libraryId, appearance: appearance, notify: true)
-
-        NotificationCenter.default.post(
-            name: NSNotification.Name.PSPDFAnnotationChanged,
-            object: pdfAnnotation,
-            userInfo: [PSPDFAnnotationChangedNotificationKeyPathKey: PdfAnnotationChanges.stringValues(from: changes)]
-        )
+        return changes
     }
 
     private func updateTextCache(key: String, text: String, font: UIFont, viewModel: ViewModel<PDFReaderActionHandler>, notifyListeners: Bool) {
