@@ -182,36 +182,43 @@ extension AnnotationPreviewController {
         store(annotations: [annotation], parentKey: parentKey, libraryId: libraryId, appearance: appearance, notify: notify)
     }
 
-    /// Deletes cached preview for given annotation.
-    /// - parameter annotation: Area annotation for which the preview is to be deleted.
+    /// Deletes cached previews for given annotations.
+    /// - parameter annotations: Area annotations for which the previews are to be deleted.
     /// - parameter parentKey: Key of PDF item.
     /// - parameter libraryId: Library identifier of item.
-    func delete(for annotation: PSPDFKit.Annotation, parentKey: String, libraryId: LibraryIdentifier) {
-        delete(annotations: [annotation], parentKey: parentKey, libraryId: libraryId)
-    }
-
-    func delete(annotations: [PSPDFKit.Annotation], parentKey: String, libraryId: LibraryIdentifier) {
+    /// - parameter notify: `true` if `deletionObservable` should report the deletion, so that shown previews are refreshed. Previews of removed annotations
+    /// don't need to be refreshed.
+    func delete(annotations: [PSPDFKit.Annotation], parentKey: String, libraryId: LibraryIdentifier, notify: Bool) {
         let keys: [String] = annotations.compactMap({ annotation in
             guard annotation.shouldRenderPreview && annotation.isZoteroAnnotation else { return nil }
             return annotation.previewId
         })
-        delete(keys: Set(keys), parentKey: parentKey, libraryId: libraryId)
+        delete(keys: Set(keys), parentKey: parentKey, libraryId: libraryId, notify: notify)
     }
 
     /// Deletes cached previews for given annotation keys, e.g. for annotations that are not loaded in the document.
     /// - parameter keys: Keys of annotations.
     /// - parameter parentKey: Key of PDF item.
     /// - parameter libraryId: Library identifier of item.
-    func delete(keys: Set<String>, parentKey: String, libraryId: LibraryIdentifier) {
+    /// - parameter notify: `true` if `deletionObservable` should report the deletion, so that shown previews are refreshed. Previews of removed annotations
+    /// don't need to be refreshed.
+    func delete(keys: Set<String>, parentKey: String, libraryId: LibraryIdentifier, notify: Bool) {
         guard !keys.isEmpty else { return }
         queue.async { [weak self] in
             guard let self else { return }
+            // Readers of the same document may delete the same previews, e.g. for a sync change. Only deletions of existing files are reported, so that
+            // previews are refreshed once.
+            var deletedKeys: Set<String> = []
             for key in keys {
-                try? fileStorage.remove(Files.annotationPreview(annotationKey: key, pdfKey: parentKey, libraryId: libraryId, appearance: .dark))
-                try? fileStorage.remove(Files.annotationPreview(annotationKey: key, pdfKey: parentKey, libraryId: libraryId, appearance: .light))
-                try? fileStorage.remove(Files.annotationPreview(annotationKey: key, pdfKey: parentKey, libraryId: libraryId, appearance: .sepia))
+                for appearance in [Appearance.dark, .light, .sepia] {
+                    let file = Files.annotationPreview(annotationKey: key, pdfKey: parentKey, libraryId: libraryId, appearance: appearance)
+                    guard fileStorage.has(file) else { continue }
+                    try? fileStorage.remove(file)
+                    deletedKeys.insert(key)
+                }
             }
-            deletionObservable.on(.next((keys, parentKey)))
+            guard notify, !deletedKeys.isEmpty else { return }
+            deletionObservable.on(.next((deletedKeys, parentKey)))
         }
     }
 
