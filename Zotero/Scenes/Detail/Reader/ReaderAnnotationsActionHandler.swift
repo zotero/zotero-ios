@@ -1,22 +1,20 @@
 //
-//  PDFAnnotationsActionHandler.swift
+//  ReaderAnnotationsActionHandler.swift
 //  Zotero
 //
-//  Created by Miltiadis Vasilakis on 10/03/2026.
+//  Created by Miltiadis Vasilakis on 30/11/26.
 //  Copyright © 2026 Corporation for Digital Scholarship. All rights reserved.
 //
 
 import Foundation
 
-import CocoaLumberjackSwift
 import OrderedCollections
-import RealmSwift
 
-final class PDFAnnotationsActionHandler: ViewModelActionHandler {
-    typealias State = PDFAnnotationsState
-    typealias Action = PDFAnnotationsAction
+/// Handles the annotations sidebar of any reader. Reader specific parts are provided by the state's source and configuration.
+final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewModelActionHandler {
+    typealias Action = ReaderAnnotationsAction<State.Key>
 
-    func process(action: PDFAnnotationsAction, in viewModel: ViewModel<PDFAnnotationsActionHandler>) {
+    func process(action: Action, in viewModel: ViewModel<ReaderAnnotationsActionHandler<State>>) {
         switch action {
         case .initializeSortedKeys:
             update(viewModel: viewModel) { state in
@@ -25,7 +23,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
                 state.changes = .annotations
             }
 
-        case .setAnnotations(let annotationPages, let changedAnnotationKeys, let selectedAnnotationKey, let selectionFromDocument, let databaseAnnotations):
+        case .setAnnotations(let changedAnnotationKeys, let selectedAnnotationKey, let selectionFromDocument, let databaseAnnotations, let annotationPages):
             update(viewModel: viewModel) { state in
                 state.annotationPages = annotationPages
                 state.databaseAnnotations = databaseAnnotations
@@ -45,7 +43,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
                 updateEditingSelectionIfNeeded(state: &state)
 
                 // If sidebar editing is enabled and there are no results, disable it.
-                if state.sidebarEditingEnabled, (state.snapshotKeys ?? state.sortedKeys).isEmpty {
+                if state.sidebarEditingEnabled, state.unfilteredKeys.isEmpty {
                     state.sidebarEditingEnabled = false
                     state.selectedAnnotationsDuringEditing = []
                     state.deletionEnabled = false
@@ -142,16 +140,16 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
                 state.changes = .library
             }
 
-        case .setAppearance(let settings, let interfaceStyle):
+        case .setAppearance(let appearance, let interfaceStyle):
             update(viewModel: viewModel) { state in
-                state.settings = settings
+                // Previews are rendered again only when the resulting appearance changes.
+                let renderedAppearanceDidChange = Appearance.from(appearanceMode: appearance, interfaceStyle: interfaceStyle) !=
+                    Appearance.from(appearanceMode: state.appearance, interfaceStyle: state.interfaceStyle)
+                state.appearance = appearance
                 state.interfaceStyle = interfaceStyle
-                state.changes = .appearance
-            }
-
-        case .setSettings(let settings):
-            update(viewModel: viewModel) { state in
-                state.settings = settings
+                if renderedAppearanceDidChange {
+                    state.changes = .appearance
+                }
             }
 
         case .send(let outgoingAction):
@@ -161,82 +159,17 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
         }
     }
 
-    private func updateSortedKeys(in state: inout PDFAnnotationsState) {
-        let sortedKeys = createSortedKeys(fromDatabaseAnnotations: state.databaseAnnotations, documentAnnotationKeys: state.documentAnnotationKeys)
-        if sortedKeys != (state.snapshotKeys ?? state.sortedKeys) {
+    /// Rebuilds the sidebar keys. If they changed, the current search and filter have to be applied to them again.
+    private func updateSortedKeys(in state: inout State) {
+        let (sortedKeys, isFilterAvailable) = state.source.sortedKeys(databaseAnnotations: state.databaseAnnotations)
+        state.isFilterAvailable = isFilterAvailable
+        if sortedKeys != state.unfilteredKeys {
             state.sortedKeys = sortedKeys
             state.snapshotKeys = nil
         }
-
-        func createSortedKeys(fromDatabaseAnnotations databaseAnnotations: Results<RItem>?, documentAnnotationKeys: [PDFReaderAnnotationKey]) -> OrderedSet<PDFReaderAnnotationKey> {
-            var keys: OrderedSet<PDFReaderAnnotationKey> = []
-            if let databaseAnnotations {
-                for item in databaseAnnotations {
-                    guard let annotation = PDFDatabaseAnnotation(item: item), isValid(databaseAnnotation: annotation) else { continue }
-                    keys.append(PDFReaderAnnotationKey(key: item.key, sortIndex: item.annotationSortIndex, type: .database))
-                }
-            }
-            keys.append(contentsOf: documentAnnotationKeys)
-            keys.sort(by: { lhs, rhs in
-                if lhs.sortIndex != rhs.sortIndex {
-                    return lhs.sortIndex < rhs.sortIndex
-                }
-                if lhs.key != rhs.key {
-                    return lhs.key < rhs.key
-                }
-                return lhs.type == .database && rhs.type == .document
-            })
-            return keys
-
-            func isValid(databaseAnnotation: PDFDatabaseAnnotation) -> Bool {
-                guard databaseAnnotation._page != nil else { return false }
-
-                switch databaseAnnotation.type {
-                case .ink:
-                    if databaseAnnotation.item.paths.isEmpty {
-                        DDLogError("PDFAnnotationsActionHandler: \(databaseAnnotation.type) annotation \(databaseAnnotation.key) missing paths")
-                        return false
-                    }
-
-                case .highlight, .image, .note, .underline:
-                    if databaseAnnotation.item.rects.isEmpty {
-                        DDLogError("PDFAnnotationsActionHandler: \(databaseAnnotation.type) annotation \(databaseAnnotation.key) missing rects")
-                        return false
-                    }
-
-                case .freeText:
-                    if databaseAnnotation.item.rects.isEmpty {
-                        DDLogError("PDFAnnotationsActionHandler: \(databaseAnnotation.type) annotation \(databaseAnnotation.key) missing rects")
-                        return false
-                    }
-                    if databaseAnnotation.fontSize == nil {
-                        // Since free text annotations are created in AnnotationConverter using `setBoundingBox(annotation.boundingBox(boundingBoxConverter: boundingBoxConverter), transformSize: true)`
-                        // it's ok even if they are missing `fontSize`, so we just log it and continue validation.
-                        DDLogError("PDFAnnotationsActionHandler: \(databaseAnnotation.type) annotation \(databaseAnnotation.key) missing fontSize")
-                    }
-                    if databaseAnnotation.rotation == nil {
-                        DDLogError("PDFAnnotationsActionHandler: \(databaseAnnotation.type) annotation \(databaseAnnotation.key) missing rotation")
-                        return false
-                    }
-                }
-
-                // Sort index consists of 3 parts separated by "|":
-                // - 1. page index (5 characters)
-                // - 2. character offset (6 characters)
-                // - 3. y position from top (5 characters)
-                let sortIndex = databaseAnnotation.sortIndex
-                let parts = sortIndex.split(separator: "|")
-                if parts.count != 3 || parts[0].count != 5 || parts[1].count != 6 || parts[2].count != 5 {
-                    DDLogError("PDFAnnotationsActionHandler: invalid sort index (\(sortIndex)) for \(databaseAnnotation.key)")
-                    return false
-                }
-
-                return true
-            }
-        }
     }
 
-    private func applyFilter(to state: inout PDFAnnotationsState) {
+    private func applyFilter(to state: inout State) {
         guard state.searchTerm != nil || state.filter != nil else {
             if let snapshotKeys = state.snapshotKeys {
                 state.sortedKeys = snapshotKeys
@@ -245,25 +178,26 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
             return
         }
 
-        let snapshotKeys = state.snapshotKeys ?? state.sortedKeys
+        let snapshotKeys = state.unfilteredKeys
         if state.snapshotKeys == nil {
             state.snapshotKeys = snapshotKeys
         }
         state.sortedKeys = filteredKeys(from: snapshotKeys, state: state)
 
-        func filteredKeys(from snapshotKeys: OrderedSet<PDFReaderAnnotationKey>, state: PDFAnnotationsState) -> OrderedSet<PDFReaderAnnotationKey> {
+        func filteredKeys(from snapshotKeys: OrderedSet<State.Key>, state: State) -> OrderedSet<State.Key> {
             return snapshotKeys.filter({ key in
-                guard let annotation = state.annotation(for: key) else { return false }
+                guard let annotation = state.readerAnnotation(for: key) else { return false }
                 return annotation.matches(term: state.searchTerm, filter: state.filter, displayName: state.displayName, username: state.username)
             })
         }
     }
 
-    private func updateSelection(to selectedAnnotationKey: PDFReaderAnnotationKey?, selectionFromDocument: Bool, state: inout PDFAnnotationsState) {
+    private func updateSelection(to selectedAnnotationKey: State.Key?, selectionFromDocument: Bool, state: inout State) {
         let selectionChanged = state.selectedAnnotationKey != selectedAnnotationKey
         if selectionChanged {
-            state.updatedAnnotationKeys = state.updatedAnnotationKeys ?? []
-            state.updatedAnnotationKeys?.append(contentsOf: [state.selectedAnnotationKey, selectedAnnotationKey].compactMap({ $0 }))
+            // Read before modifying `updatedAnnotationKeys`, since generic `state` properties can't be accessed while one of them is being modified.
+            let changedKeys = [state.selectedAnnotationKey, selectedAnnotationKey].compactMap({ $0 })
+            state.updatedAnnotationKeys = (state.updatedAnnotationKeys ?? []) + changedKeys
         }
         state.selectedAnnotationKey = selectedAnnotationKey
         state.focusOnSelectionIfNeeded = selectionFromDocument && (selectedAnnotationKey != nil)
@@ -275,7 +209,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
         }
     }
 
-    private func removeSelectionIfNeeded(state: inout PDFAnnotationsState, selectionFromDocument: Bool) {
+    private func removeSelectionIfNeeded(state: inout State, selectionFromDocument: Bool) {
         if let selectedAnnotationKey = state.selectedAnnotationKey, !state.sortedKeys.contains(selectedAnnotationKey) {
             updateSelection(
                 to: nil,
@@ -285,7 +219,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
         }
     }
 
-    private func updateEditingSelectionIfNeeded(state: inout PDFAnnotationsState) {
+    private func updateEditingSelectionIfNeeded(state: inout State) {
         guard state.sidebarEditingEnabled else { return }
         let selectedAnnotations = state.selectedAnnotationsDuringEditing.filter({ state.sortedKeys.contains($0) })
         // Recheck eligibility even if the keys are unchanged, since annotation properties may have changed.
@@ -299,8 +233,8 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
         }
     }
 
-    private func selectDuringEditing(key: PDFReaderAnnotationKey, in viewModel: ViewModel<PDFAnnotationsActionHandler>) {
-        guard let annotation = viewModel.state.annotation(for: key) else { return }
+    private func selectDuringEditing(key: State.Key, in viewModel: ViewModel<ReaderAnnotationsActionHandler<State>>) {
+        guard let annotation = viewModel.state.readerAnnotation(for: key) else { return }
         let annotationDeletable = annotation.isSyncable && annotation.editability(currentUserId: viewModel.state.userId, library: viewModel.state.library) != .notEditable
         update(viewModel: viewModel) { state in
             if state.selectedAnnotationsDuringEditing.isEmpty {
@@ -321,7 +255,7 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
         }
     }
 
-    private func deselectDuringEditing(key: PDFReaderAnnotationKey, in viewModel: ViewModel<PDFAnnotationsActionHandler>) {
+    private func deselectDuringEditing(key: State.Key, in viewModel: ViewModel<ReaderAnnotationsActionHandler<State>>) {
         update(viewModel: viewModel) { state in
             state.selectedAnnotationsDuringEditing.remove(key)
             if state.selectedAnnotationsDuringEditing.isEmpty {
@@ -340,101 +274,26 @@ final class PDFAnnotationsActionHandler: ViewModelActionHandler {
                     state.deletionEnabled = deletionEnabled
                     state.changes = .sidebarEditingSelection
                 }
-                if state.selectedAnnotationsDuringEditing.count == 1 {
-                    if state.mergingEnabled {
-                        state.mergingEnabled = false
-                        state.changes = .sidebarEditingSelection
-                    }
-                } else {
-                    state.mergingEnabled = selectedAnnotationsMergeable(selected: state.selectedAnnotationsDuringEditing, state: state)
+                let mergingEnabled = selectedAnnotationsMergeable(selected: state.selectedAnnotationsDuringEditing, state: state)
+                if state.mergingEnabled != mergingEnabled {
+                    state.mergingEnabled = mergingEnabled
                     state.changes = .sidebarEditingSelection
                 }
             }
         }
     }
 
-    private func selectedAnnotationsDeletable(selected: Set<PDFReaderAnnotationKey>, state: PDFAnnotationsState) -> Bool {
+    private func selectedAnnotationsDeletable(selected: Set<State.Key>, state: State) -> Bool {
         guard !selected.isEmpty else { return false }
         return selected.allSatisfy({ key in
-            guard let annotation = state.annotation(for: key) else { return false }
+            guard let annotation = state.readerAnnotation(for: key) else { return false }
             return annotation.isSyncable && annotation.editability(currentUserId: state.userId, library: state.library) != .notEditable
         })
     }
 
-    private func selectedAnnotationsMergeable(selected: Set<PDFReaderAnnotationKey>, state: PDFAnnotationsState) -> Bool {
-        guard selected.count > 1 else { return false }
-        var page: Int?
-        var type: AnnotationType?
-        var color: String?
-//        var rects: [CGRect]?
-
-        let hasSameProperties: (PDFAnnotation) -> Bool = { annotation in
-            // Check whether annotations of one type are selected
-            if let type = type {
-                if type != annotation.type {
-                    return false
-                }
-            } else {
-                type = annotation.type
-            }
-            // Check whether annotations of one color are selected
-            if let color = color {
-                if color != annotation.color {
-                    return false
-                }
-            } else {
-                color = annotation.color
-            }
-            return true
-        }
-
-        for key in selected {
-            guard let annotation = state.annotation(for: key) else { return false }
-            guard annotation.isSyncable else { return false }
-
-            if let page = page {
-                // Only 1 page can be selected
-                if page != annotation.page {
-                    return false
-                }
-            } else {
-                page = annotation.page
-            }
-
-            switch annotation.type {
-            case .ink:
-                if !hasSameProperties(annotation) {
-                    return false
-                }
-
-            case .highlight:
-                return false
-//                if !hasSameProperties(annotation) {
-//                    return false
-//                }
-//                // Check whether rects are overlapping
-//                if let rects = rects {
-//                    if !rects(rects: rects, hasIntersectionWith: annotation.rects) {
-//                        return false
-//                    }
-//                } else {
-//                    rects = annotation.rects
-//                }
-
-            case .note, .image, .underline, .freeText:
-                return false
-            }
-        }
-
-        return true
+    /// Merging is checked only if it's enabled in the configuration, and for at least two annotations.
+    private func selectedAnnotationsMergeable(selected: Set<State.Key>, state: State) -> Bool {
+        guard state.configuration.mergingEnabled, selected.count > 1 else { return false }
+        return state.source.canMerge(keys: selected, databaseAnnotations: state.databaseAnnotations)
     }
-
-//    private func rects(rects lRects: [CGRect], hasIntersectionWith rRects: [CGRect]) -> Bool {
-//        for rect in lRects {
-//            if rRects.contains(where: { $0.intersects(rect) }) {
-//                return true
-//            }
-//        }
-//        return false
-//    }
 }

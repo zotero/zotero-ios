@@ -115,7 +115,8 @@ final class HtmlEpubCoordinator: ReaderCoordinator {
             libraryId: libraryId,
             userId: userId,
             username: username,
-            interfaceStyle: settings.appearance == .automatic ? parentNavigationController.view.traitCollection.userInterfaceStyle : settings.appearance.userInterfaceStyle
+            interfaceStyle: sourceContext?.interfaceStyle ??
+                (settings.appearance == .automatic ? parentNavigationController.view.traitCollection.userInterfaceStyle : settings.appearance.userInterfaceStyle)
         )
         let controller = HtmlEpubReaderViewController(
             viewModel: ViewModel(initialState: state, handler: handler),

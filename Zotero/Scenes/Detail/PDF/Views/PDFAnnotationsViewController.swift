@@ -122,9 +122,9 @@ final class PDFAnnotationsViewController: UIViewController {
             coordinatorDelegate?.showTagPicker(
                 libraryId: viewModel.state.library.identifier,
                 selected: selected,
-                userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle,
+                userInterfaceStyle: viewModel.state.appearance.userInterfaceStyle,
                 picked: { [weak self] tags in
-                    self?.viewModel.process(action: .send(.setTags(key: annotation.key, tags: tags)))
+                    self?.viewModel.process(action: .send(.setTags(key: annotationKey, tags: tags)))
                 }
             )
 
@@ -137,18 +137,18 @@ final class PDFAnnotationsViewController: UIViewController {
                 highlightFont: viewModel.state.textEditorFont,
                 allowsPageLabelEditing: viewModel.state.allowsPageLabelEditing,
                 sender: sender,
-                userInterfaceStyle: viewModel.state.interfaceStyle,
+                userInterfaceStyle: viewModel.state.appearance.userInterfaceStyle,
                 saveAction: { [weak viewModel] data in
                     guard let viewModel else { return }
                     viewModel.process(action: .send(.updateAnnotationProperties(
-                        key: annotation.key,
+                        key: annotationKey,
                         type: data.type,
                         color: data.color,
                         lineWidth: data.lineWidth,
                         fontSize: data.fontSize ?? 0,
                         pageLabel: data.pageLabel,
                         highlightText: data.highlightText,
-                        higlightFont: data.highlightFont
+                        highlightFont: data.highlightFont
                     )))
                 },
                 deleteAction: { [weak self] in
@@ -157,7 +157,7 @@ final class PDFAnnotationsViewController: UIViewController {
             )
 
         case .setComment(let comment):
-            viewModel.process(action: .send(.setComment(key: annotation.key, comment: comment)))
+            viewModel.process(action: .send(.setComment(key: annotationKey, comment: comment)))
 
         case .reloadHeight:
             reconfigureSelectedCellIfAny()
@@ -212,11 +212,11 @@ final class PDFAnnotationsViewController: UIViewController {
 
     private func update(state: PDFAnnotationsState) {
         if state.changes.contains(.appearance) {
-            previewHandler.setAppearance(.from(appearanceMode: state.settings.appearanceMode, interfaceStyle: state.interfaceStyle))
+            previewHandler.setAppearance(.from(appearanceMode: state.appearance, interfaceStyle: state.interfaceStyle))
             refreshVisibleAndPrefetchPreviews()
         }
         if state.changes.contains(.annotations) {
-            tableView.isHidden = (state.snapshotKeys ?? state.sortedKeys).isEmpty
+            tableView.isHidden = state.unfilteredKeys.isEmpty
             toolbarContainer.isHidden = tableView.isHidden
             emptyLabel.isHidden = !tableView.isHidden
         }
@@ -416,17 +416,25 @@ final class PDFAnnotationsViewController: UIViewController {
     }
 
     private func showFilterPopup(from barButton: UIBarButtonItem) {
+        let state = viewModel.state
         var colors: Set<String> = []
         var tags: Set<Tag> = []
-        if let databaseAnnotations = viewModel.state.databaseAnnotations {
-            for dbAnnotation in databaseAnnotations {
-                guard let annotation = PDFDatabaseAnnotation(item: dbAnnotation) else { continue }
+        if let databaseAnnotations = state.databaseAnnotations {
+            let listedKeys = Set(state.unfilteredKeys.filter({ $0.type == .database }).map({ $0.key }))
+            for item in databaseAnnotations where listedKeys.contains(item.key) {
+                guard let annotation = PDFDatabaseAnnotation(item: item) else { continue }
                 colors.insert(annotation.color)
                 tags.formUnion(annotation.tags)
             }
         }
+        // Selected colors and tags are offered until they are deselected, even if no annotation has them anymore.
+        if let filter = state.filter {
+            colors.formUnion(filter.colors)
+            let ids = Set(tags.map({ $0.id }))
+            tags.formUnion(filter.tags.filter({ !ids.contains($0.id) }))
+        }
         // We can safely ignore document annotation tags, as they are empty, so we just use their unique base colors.
-        let documentAnnotationColors = Set(viewModel.state.documentAnnotationUniqueBaseColors)
+        let documentAnnotationColors = Set(state.source.extraFilterColors)
 
         let sortedTags = tags.sorted(by: { lTag, rTag -> Bool in
             if lTag.color.isEmpty == rTag.color.isEmpty {
@@ -449,10 +457,10 @@ final class PDFAnnotationsViewController: UIViewController {
 
         coordinatorDelegate?.showFilterPopup(
             from: barButton,
-            filter: viewModel.state.filter,
+            filter: state.filter,
             availableColors: sortedColors,
             availableTags: sortedTags,
-            userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle,
+            userInterfaceStyle: state.appearance.userInterfaceStyle,
             completed: { [weak self] filter in
                 self?.viewModel.process(action: .setFilter(filter))
             }
@@ -588,9 +596,10 @@ final class PDFAnnotationsViewController: UIViewController {
     }
 
     private func setupToolbar(to state: PDFAnnotationsState) {
+        let filterOn = state.filter != nil
         setupToolbar(
-            filterEnabled: (state.databaseAnnotations?.count ?? 0) > 1,
-            filterOn: (state.filter != nil),
+            filterEnabled: state.isFilterAvailable || filterOn,
+            filterOn: filterOn,
             editingEnabled: state.sidebarEditingEnabled,
             deletionEnabled: state.deletionEnabled,
             mergingEnabled: state.mergingEnabled
@@ -603,16 +612,20 @@ final class PDFAnnotationsViewController: UIViewController {
         var items: [UIBarButtonItem] = [.flexibleSpace()]
 
         if editingEnabled {
-            let merge = UIBarButtonItem(title: L10n.Pdf.AnnotationsSidebar.merge, style: .plain, target: nil, action: nil)
-            merge.isEnabled = mergingEnabled
-            merge.rx.tap
-                .subscribe(onNext: { [weak self] _ in
-                     guard let self, viewModel.state.sidebarEditingEnabled else { return }
-                     viewModel.process(action: .mergeSelectedAnnotations)
-                 })
-                 .disposed(by: disposeBag)
-            items.append(merge)
-            mergeBarButton = merge
+            if viewModel.state.configuration.mergingEnabled {
+                let merge = UIBarButtonItem(title: L10n.Pdf.AnnotationsSidebar.merge, style: .plain, target: nil, action: nil)
+                merge.isEnabled = mergingEnabled
+                merge.rx.tap
+                    .subscribe(onNext: { [weak self] _ in
+                         guard let self, viewModel.state.sidebarEditingEnabled else { return }
+                         viewModel.process(action: .mergeSelectedAnnotations)
+                     })
+                     .disposed(by: disposeBag)
+                items.append(merge)
+                mergeBarButton = merge
+            } else {
+                mergeBarButton = nil
+            }
 
             let delete = UIBarButtonItem(title: L10n.delete, style: .plain, target: nil, action: nil)
             delete.isEnabled = deletionEnabled
