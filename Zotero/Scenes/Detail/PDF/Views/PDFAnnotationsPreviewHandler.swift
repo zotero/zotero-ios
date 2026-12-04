@@ -23,6 +23,7 @@ final class PDFAnnotationsPreviewHandler {
     private var isObserving = false
 
     var previewsDidLoad: ((Set<String>) -> Void)?
+    var previewsDidDelete: ((Set<String>) -> Void)?
 
     init(
         annotationPreviewController: AnnotationPreviewController,
@@ -48,10 +49,23 @@ final class PDFAnnotationsPreviewHandler {
         annotationPreviewController
             .observable
             .observe(on: MainScheduler.instance)
-            .subscribe(onNext: { [weak self] annotationKey, attachmentKey, image in
-                guard let self, self.attachmentKey == attachmentKey else { return }
+            .subscribe(onNext: { [weak self] annotationKey, attachmentKey, appearance, image in
+                // Other readers of the same document may render previews in another appearance.
+                guard let self, self.attachmentKey == attachmentKey, self.appearance == appearance else { return }
                 previewCache.setObject(image, forKey: annotationKey as NSString)
                 previewsDidLoad?([annotationKey])
+            })
+            .disposed(by: disposeBag)
+
+        annotationPreviewController
+            .deletionObservable
+            .observe(on: MainScheduler.instance)
+            .subscribe(onNext: { [weak self] annotationKeys, attachmentKey in
+                guard let self, self.attachmentKey == attachmentKey else { return }
+                for key in annotationKeys {
+                    previewCache.removeObject(forKey: key as NSString)
+                }
+                previewsDidDelete?(annotationKeys)
             })
             .disposed(by: disposeBag)
     }
@@ -66,13 +80,13 @@ final class PDFAnnotationsPreviewHandler {
         previewCache.removeAllObjects()
     }
 
-    func requestPreviews(keys: [String], notify: Bool) {
-        guard !keys.isEmpty else { return }
-        
+    func requestPreviews(keysAndPages: [(String, PageIndex)], notify: Bool) {
+        guard !keysAndPages.isEmpty else { return }
+
         let group = DispatchGroup()
         var loadedKeys: Set<String> = []
         
-        for key in keys {
+        for (key, page) in keysAndPages {
             let nsKey = key as NSString
             guard previewCache.object(forKey: nsKey) == nil else { continue }
             
@@ -82,7 +96,10 @@ final class PDFAnnotationsPreviewHandler {
                     if let image {
                         previewCache.setObject(image, forKey: nsKey)
                         loadedKeys.insert(key)
-                    } else if let annotation = annotationProvider?.annotationIfLoaded(with: key), annotation.shouldRenderPreview {
+                    } else if let annotation = annotationProvider?.annotation(at: page, with: key), annotation.shouldRenderPreview {
+                        // Loads the page's annotations from the database if needed, synchronously on main, like PSPDFKit does when showing a page. This happens
+                        // only for missing previews of pages that are not loaded, but can wait for a long database write (e.g. sync). If that causes noticeable
+                        // hitches, the preview could be rendered from an annotation read from the database off main, without loading the page.
                         annotationPreviewController.store(for: annotation, parentKey: attachmentKey, libraryId: libraryId, appearance: appearance, notify: notify)
                     }
                 }
