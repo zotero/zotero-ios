@@ -96,6 +96,9 @@ final class PDFAnnotationsPreviewHandler {
                         previewCache.setObject(image, forKey: nsKey)
                         loadedKeys.insert(key)
                     } else if let annotation = annotationProvider?.annotation(at: page, with: key), annotation.shouldRenderPreview {
+                        // Loads the page's annotations from the database if needed, synchronously on main, like PSPDFKit does when showing a page. This happens
+                        // only for missing previews of pages that are not loaded, but can wait for a long database write (e.g. sync). If that causes noticeable
+                        // hitches, the preview could be rendered from an annotation read from the database off main, without loading the page.
                         annotationPreviewController.store(for: annotation, parentKey: attachmentKey, libraryId: libraryId, appearance: appearance, notify: notify)
                     }
                 }
