@@ -1980,7 +1980,9 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             let undoManager = viewModel.state.document.undoController.undoManager
             let isUndoOrRedo = undoManager.isUndoing || undoManager.isRedoing
             // The document is ahead of the database from now until the change is written, so that database changes don't overwrite it in the meantime.
-            let keys = ((notification.object as? PSPDFKit.Annotation).map({ [$0] }) ?? (notification.object as? [PSPDFKit.Annotation]) ?? []).compactMap({ $0.key })
+            // Changes of flags only are not written, they would just skip database changes made meanwhile (e.g. by another reader) without applying them later.
+            let isFlagsOnlyChange = notification.name == .PSPDFAnnotationChanged && notification.userInfo?[PSPDFAnnotationChangedNotificationKeyPathKey] as? [String] == ["flags"]
+            let keys = isFlagsOnlyChange ? [] : ((notification.object as? PSPDFKit.Annotation).map({ [$0] }) ?? (notification.object as? [PSPDFKit.Annotation]) ?? []).compactMap({ $0.key })
             handler.beginDocumentWrites(keys: keys)
 
             // TODO: Improve this if PSPDFKit allows more control for automatic command recording, e.g. by providing a detached recorder
