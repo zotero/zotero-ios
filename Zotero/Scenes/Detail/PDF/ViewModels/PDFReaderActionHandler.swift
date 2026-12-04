@@ -746,7 +746,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     /// - returns: Document annotations, the first part first.
     private func pdfAnnotations(for annotation: PDFAnnotation, pageCount: PageCount, loadingPages: Bool = true) -> [PSPDFKit.Annotation] {
         return annotation.pages.compactMap({ page -> PSPDFKit.Annotation? in
-            guard page < Int(pageCount) else { return nil }
+            guard page >= 0, page < Int(pageCount) else { return nil }
             let pdfAnnotation = loadingPages ? annotationProvider?.annotation(at: PageIndex(page), with: annotation.key) : annotationProvider?.annotationIfLoaded(at: PageIndex(page), with: annotation.key)
             guard let pdfAnnotation else { return nil }
             // A document annotation on the next page with the same key has to be the next page part.
@@ -1583,9 +1583,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             keys.append(key)
         }
 
-        for annotation in annotations {
-            annotationPreviewController.delete(for: annotation, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
-        }
+        // Deleted together, so that sidebars are refreshed once.
+        annotationPreviewController.delete(annotations: annotations, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
 
         DDLogInfo("PDFReaderActionHandler: annotations deleted - \(annotations.map({ "\(type(of: $0));key=\($0.key ?? "nil");" }))")
 
@@ -2157,7 +2156,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             let partAnnotations = pdfAnnotations(for: annotation, pageCount: pageCount, loadingPages: false)
             guard !partAnnotations.isEmpty else {
                 // Their cached previews are outdated though, they are deleted to be rendered again when requested.
-                if hasPreview(annotation) {
+                if annotation.type.hasPreview {
                     outdatedPreviewKeys.insert(annotation.key)
                 }
                 continue
@@ -2196,7 +2195,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             let partAnnotations = pdfAnnotations(for: oldAnnotation, pageCount: pageCount, loadingPages: false)
             guard !partAnnotations.isEmpty else {
                 // Their cached previews still need to be deleted, which does nothing if this reader removed them.
-                if hasPreview(oldAnnotation) {
+                if oldAnnotation.type.hasPreview {
                     outdatedPreviewKeys.insert(oldAnnotation.key)
                 }
                 continue
@@ -2227,7 +2226,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 break
             }
             affectedThumbnailPages.formUnion(annotation.pages)
-            guard annotation.page < viewModel.state.document.pageCount else {
+            guard annotation.page >= 0, annotation.page < viewModel.state.document.pageCount else {
                 DDLogWarn("PDFReaderActionHandler: tried inserting page (\(annotation.page)) outside of document page count (\(viewModel.state.document.pageCount)); \(annotation.key); \(viewModel.state.key)")
                 continue
             }
@@ -2377,16 +2376,6 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             } else if selectionDeleted {
                 state.changes.insert(.selectionDeletion)
                 _select(key: nil, didSelectInDocument: true, state: &state)
-            }
-        }
-
-        func hasPreview(_ annotation: PDFDatabaseAnnotation) -> Bool {
-            switch annotation.type {
-            case .ink, .freeText, .image:
-                return true
-
-            case .note, .highlight, .underline:
-                return false
             }
         }
 
