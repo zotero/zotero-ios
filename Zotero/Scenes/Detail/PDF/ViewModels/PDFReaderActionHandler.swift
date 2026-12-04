@@ -277,21 +277,17 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     // MARK: - Appearance changes
 
     private func userInterfaceChanged(interfaceStyle: UIUserInterfaceStyle, in viewModel: ViewModel<PDFReaderActionHandler>) {
+        guard viewModel.state.interfaceStyle != interfaceStyle else { return }
         // Always update interface style so that we have current value when `automatic` is selected
+        let appearanceDidChange = viewModel.state.settings.appearance == .automatic
+        if appearanceDidChange {
+            updateAnnotations(to: .from(appearanceMode: .automatic, interfaceStyle: interfaceStyle), in: viewModel)
+        }
         update(viewModel: viewModel) { state in
             state.interfaceStyle = interfaceStyle
-        }
-        guard viewModel.state.settings.appearance == .automatic else { return }
-        updateAnnotations(to: viewModel.state.appearance, in: viewModel)
-        update(viewModel: viewModel) { state in
-            state.changes = .appearance
-        }
-    }
-
-    private func appearanceChanged(appearanceMode: ReaderSettings.Appearance, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        updateAnnotations(to: viewModel.state.appearance, in: viewModel)
-        update(viewModel: viewModel) { state in
-            state.changes = .appearance
+            if appearanceDidChange {
+                state.changes = .appearance
+            }
         }
     }
 
@@ -322,15 +318,19 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
     private func update(settings: PDFSettings, in viewModel: ViewModel<PDFReaderActionHandler>) {
         let appearanceDidChange = settings.appearance != viewModel.state.settings.appearance
+        if appearanceDidChange {
+            updateAnnotations(to: .from(appearanceMode: settings.appearance, interfaceStyle: viewModel.state.interfaceStyle), in: viewModel)
+        }
         // Update local state
         update(viewModel: viewModel) { state in
             state.settings = settings
             state.changes = .settings
+            if appearanceDidChange {
+                state.changes.insert(.appearance)
+            }
         }
         // Store new settings to defaults
         Defaults.shared.pdfSettings = settings
-        guard appearanceDidChange else { return }
-        appearanceChanged(appearanceMode: settings.appearance, in: viewModel)
     }
 
     private func set(page: Int, userActionFromDocument: Bool, fromThumbnailList: Bool, in viewModel: ViewModel<PDFReaderActionHandler>) {
