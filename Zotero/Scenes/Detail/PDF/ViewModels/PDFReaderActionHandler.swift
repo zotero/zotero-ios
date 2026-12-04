@@ -1084,17 +1084,20 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
 
         func updateProperties() {
+            // Requested values are compared with the document annotation, the database annotation in state may lag behind the document.
+            // All parts of an annotation spanning a page break share these properties, so the first part is compared.
+            let pdfAnnotation = documentAnnotations[0]
             var changes: PdfAnnotationChanges = []
-            if let lineWidth, lineWidth.rounded(to: 3) != annotation.lineWidth {
+            if let lineWidth, let inkAnnotation = pdfAnnotation as? PSPDFKit.InkAnnotation, lineWidth.rounded(to: 3) != inkAnnotation.lineWidth.rounded(to: 3) {
                 changes.insert(.lineWidth)
             }
-            if let fontSize, fontSize != annotation.fontSize {
+            if let fontSize, let textAnnotation = pdfAnnotation as? PSPDFKit.FreeTextAnnotation, fontSize.rounded(to: 3) != textAnnotation.fontSize.rounded(to: 3) {
                 changes.insert(.fontSize)
             }
-            if let (color, _) = color, color != annotation.color {
+            if let (color, _) = color, color != pdfAnnotation.baseColor {
                 changes.insert(.color)
             }
-            if let contents, contents != annotation.comment {
+            if let contents, contents != (pdfAnnotation.contents ?? "") {
                 changes.insert(.contents)
             }
 
