@@ -743,6 +743,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
                 initialPageIndex: (documentController?.pdfController?.pageIndex).map({ Int($0) }),
                 documentPassword: viewModel.state.unlockPassword,
                 appearance: viewModel.state.settings.appearance,
+                interfaceStyle: currentSystemUserInterfaceStyle,
                 // Closing the document in reading mode leaves this reader as well, which also dismisses reading mode
                 // presented on top of it. Turning reading mode off instead returns here.
                 close: { [weak self] in self?.close() },

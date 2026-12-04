@@ -39,6 +39,9 @@ struct ReadingModeSourceContext {
     let documentPassword: String?
     /// Appearance of the reader which opened reading mode. Reading mode shows the same document, so it shares the setting instead of using its own.
     let appearance: ReaderSettings.Appearance
+    /// System interface style when reading mode was opened. Taken from the reader which opened it, since views covered by that reader don't
+    /// follow system changes.
+    let interfaceStyle: UIUserInterfaceStyle
     /// Closes the reader which opened reading mode, and reading mode with it.
     let close: () -> Void
     /// Report changes made in reading mode, so that the reader which opened it is in the same state when it's shown
