@@ -49,8 +49,9 @@ final class PDFAnnotationsPreviewHandler {
         annotationPreviewController
             .observable
             .observe(on: MainScheduler.instance)
-            .subscribe(onNext: { [weak self] annotationKey, attachmentKey, image in
-                guard let self, self.attachmentKey == attachmentKey else { return }
+            .subscribe(onNext: { [weak self] annotationKey, attachmentKey, appearance, image in
+                // Other readers of the same document may render previews in another appearance.
+                guard let self, self.attachmentKey == attachmentKey, self.appearance == appearance else { return }
                 previewCache.setObject(image, forKey: annotationKey as NSString)
                 previewsDidLoad?([annotationKey])
             })

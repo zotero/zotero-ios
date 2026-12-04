@@ -11,7 +11,7 @@ import UIKit
 import CocoaLumberjackSwift
 import RxSwift
 
-typealias AnnotationPreviewUpdate = (annotationKey: String, attachmentKey: String, image: UIImage)
+typealias AnnotationPreviewUpdate = (annotationKey: String, attachmentKey: String, appearance: Appearance, image: UIImage)
 typealias AnnotationPreviewDeletion = (annotationKeys: Set<String>, attachmentKey: String)
 
 final class AnnotationPreviewController: NSObject {
@@ -313,7 +313,7 @@ extension AnnotationPreviewController {
 
             case .cachedAndReported:
                 cache(image: image, key: key, pdfKey: parentKey, libraryId: libraryId, appearance: appearance)
-                observable.on(.next((key, parentKey, image)))
+                observable.on(.next((key, parentKey, appearance, image)))
             }
 
         case .failure(let error):
