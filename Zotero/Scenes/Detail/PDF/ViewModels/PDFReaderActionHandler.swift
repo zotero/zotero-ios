@@ -1153,6 +1153,11 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             _ = addUserAndKeyIfNeeded(to: annotation, in: viewModel)
         }
         let finalAnnotations = keptAsIs + toAdd
+        // Mark them like database annotations loaded by the provider, so that annotation filtering and metadata editability apply to them.
+        // Local creations, transformations, type changes and undo/redo additions are not converted from the database.
+        for annotation in finalAnnotations {
+            annotation.source = .database
+        }
         if !toRemove.isEmpty || !toAdd.isEmpty {
             let document = viewModel.state.document
             let undoController = document.undoController
