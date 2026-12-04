@@ -351,13 +351,13 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     }
 
     private func userInterfaceChanged(interfaceStyle: UIUserInterfaceStyle, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+        guard viewModel.state.interfaceStyle != interfaceStyle else { return }
         // Always update interface style so that we have current value when `automatic` is selected
         update(viewModel: viewModel) { state in
             state.interfaceStyle = interfaceStyle
-        }
-        guard viewModel.state.settings.appearance == .automatic else { return }
-        update(viewModel: viewModel) { state in
-            state.changes = .appearance
+            if state.settings.appearance == .automatic {
+                state.changes = .appearance
+            }
         }
     }
 
