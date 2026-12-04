@@ -1583,8 +1583,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             keys.append(key)
         }
 
-        // Deleted together, so that sidebars are refreshed once.
-        annotationPreviewController.delete(annotations: annotations, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
+        // Removed annotations disappear from sidebars, so their previews don't need to be refreshed.
+        annotationPreviewController.delete(annotations: annotations, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier, notify: false)
 
         DDLogInfo("PDFReaderActionHandler: annotations deleted - \(annotations.map({ "\(type(of: $0));key=\($0.key ?? "nil");" }))")
 
@@ -2090,8 +2090,10 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         var updatedPdfAnnotations: [(PSPDFKit.Annotation, PDFDatabaseAnnotation)] = []
         var deletedPdfAnnotations: [PSPDFKit.Annotation] = []
         var insertedPdfAnnotations: [PSPDFKit.Annotation] = []
-        // Keys of cached previews of annotations which are not loaded in the document, but changed or were deleted.
+        // Keys of cached previews of annotations which are not loaded in the document, but changed remotely.
         var outdatedPreviewKeys: Set<String> = []
+        // Keys of cached previews of annotations which are not loaded in the document, but were deleted.
+        var removedPreviewKeys: Set<String> = []
         var shouldRecomputeDefaultAnnotationPageLabel = false
         var affectedThumbnailPages: Set<Int> = []
 
@@ -2155,8 +2157,9 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             // Annotations of pages which are not loaded yet are read from the database when their page is loaded, so they are not loaded just to be updated.
             let partAnnotations = pdfAnnotations(for: annotation, pageCount: pageCount, loadingPages: false)
             guard !partAnnotations.isEmpty else {
-                // Their cached previews are outdated though, they are deleted to be rendered again when requested.
-                if annotation.type.hasPreview {
+                // Their cached previews are outdated though, they are deleted to be rendered again when requested. Another reader that made a user change
+                // stores the new preview itself.
+                if item.changeType == .sync, annotation.type.hasPreview {
                     outdatedPreviewKeys.insert(annotation.key)
                 }
                 continue
@@ -2196,7 +2199,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             guard !partAnnotations.isEmpty else {
                 // Their cached previews still need to be deleted, which does nothing if this reader removed them.
                 if oldAnnotation.type.hasPreview {
-                    outdatedPreviewKeys.insert(oldAnnotation.key)
+                    removedPreviewKeys.insert(oldAnnotation.key)
                 }
                 continue
             }
@@ -2285,6 +2288,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                                        !deletedPdfAnnotations.isEmpty ||
                                        !insertedPdfAnnotations.isEmpty ||
                                        !outdatedPreviewKeys.isEmpty ||
+                                       !removedPreviewKeys.isEmpty ||
                                        shouldRecomputeDefaultAnnotationPageLabel ||
                                        selectionDeleted ||
                                        selectKey != nil
@@ -2328,7 +2332,21 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                     annotation.flags.remove(.readOnly)
                 }
             }
-            annotationPreviewController.delete(annotations: deletedPdfAnnotations, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
+            // Replaced annotations (e.g. moved to another page) keep their sidebar rows, so their previews are refreshed. Removed ones disappear.
+            let insertedKeys = Set(insertedPdfAnnotations.compactMap({ $0.key }))
+            var replacedPdfAnnotations: [PSPDFKit.Annotation] = []
+            var removedPdfAnnotations: [PSPDFKit.Annotation] = []
+            for annotation in deletedPdfAnnotations {
+                if let key = annotation.key, insertedKeys.contains(key) {
+                    replacedPdfAnnotations.append(annotation)
+                } else {
+                    removedPdfAnnotations.append(annotation)
+                }
+            }
+            let parentKey = viewModel.state.key
+            let libraryId = viewModel.state.library.identifier
+            annotationPreviewController.delete(annotations: replacedPdfAnnotations, parentKey: parentKey, libraryId: libraryId, notify: true)
+            annotationPreviewController.delete(annotations: removedPdfAnnotations, parentKey: parentKey, libraryId: libraryId, notify: false)
             viewModel.state.document.remove(annotations: deletedPdfAnnotations, options: nil)
         }
         // Insert new annotations to `Document`
@@ -2348,7 +2366,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
         let filterAffectedPageIndices = Set(updatedPdfAnnotations.map({ $0.0.pageIndex }) + insertedPdfAnnotations.map({ $0.pageIndex }))
         annotationProvider?.refreshFilter(on: filterAffectedPageIndices)
-        annotationPreviewController.delete(keys: outdatedPreviewKeys, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
+        annotationPreviewController.delete(keys: outdatedPreviewKeys, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier, notify: true)
+        annotationPreviewController.delete(keys: removedPreviewKeys, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier, notify: false)
         if !affectedThumbnailPages.isEmpty {
             pdfThumbnailController.delete(pages: affectedThumbnailPages, forKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
         }
