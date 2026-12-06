@@ -177,13 +177,13 @@ final class ExtensionViewModel {
         }
 
         /// Raw attachment received from NSItemProvider.
-        /// - web: Web content received from browser. Web content should be translated.
+        /// - web: Web content received from browser. Web content should be translated. `snapshot` is the page for a webpage snapshot.
         /// - remoteUrl: `URL` instance which is not a local file. This `URL` should be opened in a browser and transformed to `.web(...)` or `.fileUrl(...)`.
         /// - fileUrl: `URL` pointing to a local file.
         /// - remoteFileUrl: `URL` pointing to a remote file.
         /// - string: `String` on which we'll try to run lookup and see if it contains usable identifiers
         enum RawAttachment {
-            case web(title: String, url: URL, html: String, cookies: String, frames: [String], userAgent: String, referrer: String)
+            case web(title: String, url: URL, html: String, snapshot: WebpageSnapshot.Page, cookies: String, frames: [String], userAgent: String, referrer: String)
             case remoteUrl(URL)
             case fileUrl(URL)
             case remoteFileUrl(url: URL, contentType: String, cookies: String, userAgent: String, referrer: String)
@@ -330,6 +330,12 @@ final class ExtensionViewModel {
     private var redirectHandler: RedirectWebViewHandler?
     private var challengePendingOriginalURL: URL?
     private weak var webView: WKWebView?
+    // Provides the hidden web view in which webpage snapshots are captured.
+    weak var webViewProvider: WebViewProvider?
+    // Shared webpage, kept for a snapshot until translation finishes. `nil` if the shared content isn't a webpage.
+    private var snapshotSource: SnapshotSource?
+    private var snapshotHandler: SnapshotWebViewHandler?
+    private var snapshotTask: Task<Void, Never>?
 
     private static let defaultLibraryId: LibraryIdentifier = .custom(.myLibrary)
     private static let defaultExtension = "pdf"
@@ -353,6 +359,15 @@ final class ExtensionViewModel {
     private let disposeBag: DisposeBag
     // Custom `URLSession` has to be used for downloading, instead of existing `apiClient`, so that we can include original cookies in download requests.
     private let downloadUrlSession: URLSession
+
+    private struct SnapshotSource {
+        let url: URL
+        let html: String
+        let viewportSize: CGSize?
+        let cookies: String
+        let userAgent: String
+        let referrer: String
+    }
 
     private struct SubmissionData {
         let filesize: UInt64
@@ -438,6 +453,12 @@ final class ExtensionViewModel {
 
     func cancel() {
         challengePendingOriginalURL = nil
+        snapshotTask?.cancel()
+        snapshotTask = nil
+        if let snapshotHandler {
+            Task { @MainActor in snapshotHandler.tearDown() }
+        }
+        snapshotHandler = nil
         guard let attachment = self.state.processedAttachment else { return }
         switch attachment {
         case .itemWithAttachment(_, _, let file), .file(let file, _):
@@ -512,8 +533,8 @@ final class ExtensionViewModel {
 
     private func process(attachment: State.RawAttachment) {
         switch attachment {
-        case .web(let title, let url, let html, let cookies, let frames, let userAgent, let referrer):
-            self.processWeb(title: title, url: url, html: html, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer)
+        case .web(let title, let url, let html, let snapshot, let cookies, let frames, let userAgent, let referrer):
+            processWeb(title: title, url: url, html: html, snapshot: snapshot, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer)
 
         case .remoteUrl(let url):
             self.process(remoteUrl: url)
@@ -526,7 +547,7 @@ final class ExtensionViewModel {
         }
     }
 
-    private func processWeb(title: String, url: URL, html: String, cookies: String, frames: [String], userAgent: String, referrer: String) {
+    private func processWeb(title: String, url: URL, html: String, snapshot: WebpageSnapshot.Page, cookies: String, frames: [String], userAgent: String, referrer: String) {
         var state = self.state
         state.title = title
         state.url = url.absoluteString
@@ -534,6 +555,7 @@ final class ExtensionViewModel {
 
         DDLogInfo("ExtensionViewModel: start translation")
 
+        snapshotSource = SnapshotSource(url: url, html: snapshot.html ?? html, viewportSize: snapshot.viewportSize, cookies: cookies, userAgent: userAgent, referrer: referrer)
         self.translationHandler.translate(url: url, title: title, html: html, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer)
     }
 
@@ -719,7 +741,8 @@ final class ExtensionViewModel {
                           let html = data["html"] as? String,
                           let frames = data["frames"] as? [String] {
                     DDLogInfo("ExtensionViewModel: loaded web")
-                    subscriber.on(.next(.success(.web(title: title, url: url, html: html, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer))))
+                    let snapshot = WebpageSnapshot.Page(scriptData: data)
+                    subscriber.on(.next(.success(.web(title: title, url: url, html: html, snapshot: snapshot, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer))))
                 } else {
                     DDLogError("ExtensionViewModel: script data don't contain required info")
                     DDLogError("\(data)")
@@ -802,7 +825,17 @@ final class ExtensionViewModel {
                                }, onError: { [weak self] error in
                                    guard let self = self else { return }
                                    DDLogError("ExtensionViewModel: web view error - \(error)")
-                                   self.state.attachmentState = .failed(self.attachmentError(from: error, libraryId: nil))
+                                   let attachmentState: State.AttachmentState = .failed(attachmentError(from: error, libraryId: nil))
+                                   if case .noSuccessfulTranslators = error as? TranslationWebViewHandler.Error, let url = state.url, canSaveSnapshot(itemCount: 1) {
+                                       // No translator found metadata, so the page is saved as a webpage item. Attach a snapshot to it, like the Zotero Connector.
+                                       captureSnapshot(
+                                           for: webpageItem(url: url, libraryId: Self.defaultLibraryId, collectionKeys: [], tags: []),
+                                           attachmentTitle: L10n.Shareext.snapshotTitle,
+                                           stateOnFailure: attachmentState
+                                       )
+                                       return
+                                   }
+                                   state.attachmentState = attachmentState
                                })
                                .disposed(by: self.disposeBag)
     }
@@ -836,12 +869,14 @@ final class ExtensionViewModel {
     private func processItems(_ data: [[String: Any]], cookies: String?, userAgent: String?, referrer: String?) {
         let item: ItemResponse
         let attachment: [String: Any]?
+        let snapshotAttachment: [String: Any]?
 
         do {
             DDLogInfo("ExtensionViewModel: parse zotero items")
-            let (_item, _attachment, linkAttachments) = try self.parse(data, schemaController: self.schemaController)
+            let (_item, _attachment, _snapshotAttachment, linkAttachments) = try parse(data, schemaController: schemaController)
             item = _item
             attachment = _attachment
+            snapshotAttachment = _snapshotAttachment
             if !linkAttachments.isEmpty {
                 DDLogInfo("ExtensionViewModel: parsed \(linkAttachments.count) link attachment(s)")
             }
@@ -853,6 +888,11 @@ final class ExtensionViewModel {
         }
 
         guard let attachment = attachment, let urlString = attachment["url"] as? String, let url = URL(string: urlString) else {
+            if let snapshotAttachment, canSaveSnapshot(itemCount: data.count) {
+                DDLogInfo("ExtensionViewModel: parsed item with snapshot attachment")
+                captureSnapshot(for: item, attachmentTitle: WebpageSnapshot.attachmentTitle(from: snapshotAttachment), stateOnFailure: .processed)
+                return
+            }
             DDLogInfo("ExtensionViewModel: parsed item without attachment")
             var state = self.state
             state.processedAttachment = .item(item)
@@ -998,8 +1038,9 @@ final class ExtensionViewModel {
     /// Tries to parse `ItemResponse` from data returned by translation server. It prioritizes items with attachments if there are multiple items.
     /// - parameter data: Data to parse
     /// - parameter schemaController: SchemaController which is used for validating item type and field types
-    /// - returns: `ItemResponse` of parsed item, optional PDF attachment dictionary with title and url and link attachment dictionaries.
-    private func parse(_ data: [[String: Any]], schemaController: SchemaController) throws -> (ItemResponse, [String: Any]?, [[String: Any]]) {
+    /// - returns: `ItemResponse` of parsed item, optional PDF attachment dictionary with title and url, optional attachment dictionary with which the translator
+    ///            asks for a snapshot of the page and link attachment dictionaries.
+    private func parse(_ data: [[String: Any]], schemaController: SchemaController) throws -> (ItemResponse, [String: Any]?, [String: Any]?, [[String: Any]]) {
         // Prefer the first item with a PDF attachment (if available)
         guard let itemData = data.first(where: { pdfAttachment(in: $0) != nil }) ?? data.first else {
             throw State.AttachmentState.Error.itemsNotFound
@@ -1009,17 +1050,84 @@ final class ExtensionViewModel {
         if !item.tags.isEmpty {
             item = item.copyWithAutomaticTags
         }
+        let attachments = (itemData["attachments"] as? [[String: Any]]) ?? []
         var attachment: [String: Any]?
         if Defaults.shared.shareExtensionIncludeAttachment {
             attachment = pdfAttachment(in: itemData)
         }
+        let snapshotAttachment = WebpageSnapshot.requestedAttachment(in: attachments)
         // Link attachments are always saved, regardless of the attachment download setting.
-        let linkAttachments = ((itemData["attachments"] as? [[String: Any]]) ?? []).filter({ ItemResponse.isTranslatorLinkAttachment($0) })
+        let linkAttachments = attachments.filter({ ItemResponse.isTranslatorLinkAttachment($0) })
 
-        return (item, attachment, linkAttachments)
+        return (item, attachment, snapshotAttachment, linkAttachments)
 
         func pdfAttachment(in itemData: [String: Any]) -> [String: Any]? {
             return (itemData["attachments"] as? [[String: Any]])?.first(where: { !ItemResponse.isTranslatorLinkAttachment($0) && ($0["mimeType"] as? String) == ExtensionViewModel.defaultMimetype })
+        }
+    }
+
+    // MARK: - Snapshot
+
+    /// Whether a snapshot of the shared webpage should be saved with the item (see `WebpageSnapshot.shouldSave`).
+    private func canSaveSnapshot(itemCount: Int) -> Bool {
+        guard snapshotSource != nil, webViewProvider != nil else { return false }
+        return WebpageSnapshot.shouldSave(isEnabled: Defaults.shared.shareExtensionSaveSnapshot, itemCount: itemCount, isPickedFromList: state.itemPickerState != nil)
+    }
+
+    /// Captures a snapshot of the shared webpage and attaches it to `item`. If the capture fails, the item can still be saved without it.
+    /// - parameter item: Item to attach the snapshot to.
+    /// - parameter attachmentTitle: Title of the snapshot attachment.
+    /// - parameter stateOnFailure: Attachment state to use if the capture fails. With `.processed` the item is saved without a snapshot.
+    private func captureSnapshot(for item: ItemResponse, attachmentTitle: String, stateOnFailure: State.AttachmentState) {
+        guard let source = snapshotSource, let webViewProvider else { return }
+        let file = Files.shareExtensionDownload(key: state.attachmentKey, ext: WebpageSnapshot.fileExtension)
+
+        var state = self.state
+        // Shown like a download: activity in the attachment row and saving disabled until the capture finishes.
+        state.attachmentState = .downloading(0)
+        state.expectedItem = item
+        state.expectedAttachment = (attachmentTitle, file)
+        state.processedAttachment = .item(item)
+        self.state = state
+
+        DDLogInfo("ExtensionViewModel: capture snapshot")
+        let fileStorage = self.fileStorage
+        snapshotTask = Task { @MainActor [weak self] in
+            let handler = SnapshotWebViewHandler(webViewProvider: webViewProvider, viewportSize: source.viewportSize, cookies: source.cookies, userAgent: source.userAgent, referrer: source.referrer)
+            self?.snapshotHandler = handler
+            let start = Date()
+            var savedFile: File?
+            do {
+                let result = try await handler.capture(html: source.html, url: source.url)
+                try Task.checkCancellation()
+                try fileStorage.write(Data(result.html.utf8), to: file, options: .atomic)
+                savedFile = file
+                let duration = String(format: "%.1f", Date().timeIntervalSince(start))
+                DDLogInfo("ExtensionViewModel: captured snapshot in \(duration) s - \(result.html.utf8.count) bytes, \(result.requests) requests (\(result.failedRequests) failed), laid out \(result.layoutWidth) px wide")
+            } catch {
+                DDLogError("ExtensionViewModel: could not capture snapshot - \(error)")
+            }
+            handler.tearDown()
+
+            guard let self, !Task.isCancelled else { return }
+            snapshotHandler = nil
+            snapshotTask = nil
+
+            var state = self.state
+            if let savedFile {
+                let attachment: [String: Any] = ["title": attachmentTitle, "url": source.url.absoluteString, "mimeType": WebpageSnapshot.mimeType]
+                state.processedAttachment = .itemWithAttachment(item: item, attachment: attachment, attachmentFile: savedFile)
+                state.attachmentState = .processed
+            } else if case .processed = stateOnFailure {
+                state.expectedAttachment = nil
+                state.attachmentState = .processed
+            } else {
+                state.expectedItem = nil
+                state.expectedAttachment = nil
+                state.processedAttachment = nil
+                state.attachmentState = stateOnFailure
+            }
+            self.state = state
         }
     }
 
@@ -1165,7 +1273,7 @@ final class ExtensionViewModel {
                 DDLogInfo("ExtensionViewModel: submit item with attachment")
                 let data = State.UploadData(
                     item: item,
-                    attachmentTitle: fileStorage.isPdf(file: attachmentFile) ? "PDF" : nil,
+                    attachmentTitle: fileStorage.isPdf(file: attachmentFile) ? "PDF" : (attachmentData["title"] as? String),
                     attachmentKey: self.state.attachmentKey,
                     attachmentData: attachmentData,
                     attachmentFile: attachmentFile,
@@ -1195,36 +1303,7 @@ final class ExtensionViewModel {
             }
         } else if let url = self.state.url {
             DDLogInfo("ExtensionViewModel: submit webpage")
-
-            let date = Date()
-            let fields: [KeyBaseKeyPair: String] = [
-                KeyBaseKeyPair(key: FieldKeys.Item.Attachment.url, baseKey: nil): url,
-                KeyBaseKeyPair(key: FieldKeys.Item.title, baseKey: nil): (self.state.title ?? "Unknown"),
-                KeyBaseKeyPair(key: FieldKeys.Item.accessDate, baseKey: nil): Formatter.iso8601.string(from: date)
-            ]
-
-            let webItem = ItemResponse(
-                rawType: ItemTypes.webpage,
-                key: KeyGenerator.newKey,
-                library: LibraryResponse(libraryId: libraryId),
-                parentKey: nil,
-                collectionKeys: collectionKeys,
-                links: nil,
-                parsedDate: nil,
-                isTrash: false,
-                version: 0,
-                dateModified: date,
-                dateAdded: date,
-                fields: fields,
-                tags: tags,
-                creators: [],
-                relations: [:],
-                createdBy: nil,
-                lastModifiedBy: nil,
-                rects: nil,
-                paths: nil,
-                lastRead: nil
-            )
+            let webItem = webpageItem(url: url, libraryId: libraryId, collectionKeys: collectionKeys, tags: tags)
 
             self.submit(
                 item: webItem,
@@ -1244,6 +1323,39 @@ final class ExtensionViewModel {
         func linkAttachments(for item: ItemResponse) -> [ItemResponse] {
             return state.linkAttachments.compactMap({ ItemResponse(translatorLinkAttachment: $0, parentKey: item.key, libraryId: libraryId) })
         }
+    }
+
+    /// Creates a webpage item for the shared page, used when translation doesn't find any metadata.
+    private func webpageItem(url: String, libraryId: LibraryIdentifier, collectionKeys: Set<String>, tags: [TagResponse]) -> ItemResponse {
+        let date = Date()
+        let fields: [KeyBaseKeyPair: String] = [
+            KeyBaseKeyPair(key: FieldKeys.Item.Attachment.url, baseKey: nil): url,
+            KeyBaseKeyPair(key: FieldKeys.Item.title, baseKey: nil): (state.title ?? "Unknown"),
+            KeyBaseKeyPair(key: FieldKeys.Item.accessDate, baseKey: nil): Formatter.iso8601.string(from: date)
+        ]
+
+        return ItemResponse(
+            rawType: ItemTypes.webpage,
+            key: KeyGenerator.newKey,
+            library: LibraryResponse(libraryId: libraryId),
+            parentKey: nil,
+            collectionKeys: collectionKeys,
+            links: nil,
+            parsedDate: nil,
+            isTrash: false,
+            version: 0,
+            dateModified: date,
+            dateAdded: date,
+            fields: fields,
+            tags: tags,
+            creators: [],
+            relations: [:],
+            createdBy: nil,
+            lastModifiedBy: nil,
+            rects: nil,
+            paths: nil,
+            lastRead: nil
+        )
     }
 
     /// Used for item without file attachment. Creates DB models of item and its link attachments and submits them to Zotero API.
@@ -1507,7 +1619,7 @@ final class ExtensionViewModel {
                     return backgroundUploader.start(
                         upload: upload,
                         filename: data.filename,
-                        mimeType: ExtensionViewModel.defaultMimetype,
+                        mimeType: data.file.mimeType,
                         parameters: response.params,
                         headers: ["If-None-Match": "*"],
                         delegate: backgroundUploadObserver

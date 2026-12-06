@@ -797,7 +797,7 @@ final class ShareViewController: UIViewController {
         )
         recognizerController.webViewProvider = self
 
-        return ExtensionViewModel(
+        let viewModel = ExtensionViewModel(
             webView: webView,
             apiClient: apiClient,
             attachmentDownloader: attachmentDownloader,
@@ -812,6 +812,8 @@ final class ShareViewController: UIViewController {
             translatorsController: translatorsController,
             recognizerController: recognizerController
         )
+        viewModel.webViewProvider = self
+        return viewModel
     }
 }
 

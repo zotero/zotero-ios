@@ -41,6 +41,15 @@ final class TranslationWebViewHandler: WebViewHandler {
         case log = "logHandler"
     }
 
+    /// Appended to `ExtensionScript.js` to run it the way Safari does and return its result. Its `run` calls the completion function synchronously.
+    private static let runExtensionScript = """
+    (function () {
+        var result = null;
+        ExtensionPreprocessingJS.run({ completionFunction: function (data) { result = data; } });
+        return result;
+    })();
+    """
+
     enum Error: Swift.Error {
         case cantFindFile
         case incompatibleItem
@@ -80,12 +89,13 @@ final class TranslationWebViewHandler: WebViewHandler {
                 self.load(webUrl: url)
             }
             .flatMap { _ -> Single<Any> in
-                guard let url = Bundle.main.url(forResource: "webview_extraction", withExtension: "js"), let script = try? String(contentsOf: url) else {
+                // Use Safari's preprocessing script, so that the page data (including the snapshot HTML) is the same as when sharing from Safari.
+                guard let url = Bundle.main.url(forResource: "ExtensionScript", withExtension: "js"), let script = try? String(contentsOf: url) else {
                     DDLogError("TranslationWebViewHandler: can't load extraction javascript")
                     return .error(Error.webExtractionMissingJs)
                 }
                 DDLogInfo("TranslationWebViewHandler: call data extraction js")
-                return self.call(javascript: script)
+                return self.call(javascript: script + "\n" + Self.runExtensionScript)
             }
             .flatMap { data -> Single<ExtensionViewModel.State.RawAttachment> in
                 guard let payload = data as? [String: Any],
@@ -103,7 +113,8 @@ final class TranslationWebViewHandler: WebViewHandler {
                     return .just(.remoteFileUrl(url: url, contentType: contentType, cookies: cookies, userAgent: userAgent, referrer: referrer))
                 } else if let title = payload["title"] as? String, let html = payload["html"] as? String, let frames = payload["frames"] as? [String] {
                     DDLogInfo("TranslationWebViewHandler: extracted html")
-                    return .just(.web(title: title, url: url, html: html, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer))
+                    let snapshot = WebpageSnapshot.Page(scriptData: payload)
+                    return .just(.web(title: title, url: url, html: html, snapshot: snapshot, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer))
                 } else {
                     DDLogError("TranslationWebViewHandler: extracted data incompatible")
                     DDLogError("\(payload)")

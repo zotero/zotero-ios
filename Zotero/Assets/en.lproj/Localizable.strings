@@ -391,6 +391,8 @@
 "settings.saving.title" = "Saving";
 "settings.saving.files_title" = "Save Files";
 "settings.saving.files_message" = "Automatically attach associated PDFs and other files when saving items";
+"settings.saving.snapshots_title" = "Save Webpage Snapshots";
+"settings.saving.snapshots_message" = "Save a copy of the webpage when saving from a webpage without a PDF";
 "settings.saving.tags_title" = "Save Automatic Tags";
 "settings.saving.tags_message" = "Automatically tag items with keywords and subject headings";
 "settings.cite.title" = "Cite";
@@ -423,6 +425,7 @@
 "shareext.item_title" = "Item";
 "shareext.collection_title" = "Collection";
 "shareext.tags_title" = "Tags";
+"shareext.snapshot_title" = "Snapshot";
 
 "searchbar.placeholder" = "Search";
 "searchbar.accessibility_cancel" = "Cancel Search";
