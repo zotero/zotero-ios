@@ -332,16 +332,13 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         /// gate it opens PSPDFKit's plain text reader, which is a one-way presentation and so keeps a plain button.
         func createReadingModeButton(isEnabled: Bool) -> UIBarButtonItem {
             guard FeatureGates.enabled.contains(.readingMode) else {
-                let item = UIBarButtonItem(image: Asset.Images.pdfRawReader.image, style: .plain, target: nil, action: nil)
+                let primaryAction = UIAction(title: L10n.AccessibilityPopup.showReader, image: Asset.Images.pdfRawReader.image) { [weak self] _ in
+                    guard let self else { return }
+                    coordinatorDelegate?.showReader(document: viewModel.state.document, userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle)
+                }
+                let item = UIBarButtonItem(primaryAction: primaryAction)
                 item.isEnabled = isEnabled
                 item.accessibilityLabel = L10n.Accessibility.Speech.showReader
-                item.title = L10n.AccessibilityPopup.showReader
-                item.rx.tap
-                    .subscribe(onNext: { [weak self] _ in
-                        guard let self else { return }
-                        coordinatorDelegate?.showReader(document: viewModel.state.document, userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle)
-                    })
-                    .disposed(by: disposeBag)
                 return item
             }
 
