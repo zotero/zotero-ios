@@ -163,34 +163,33 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         return settings
     }()
     private lazy var searchButton: UIBarButtonItem = {
-        let search = UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), style: .plain, target: nil, action: nil)
-        search.accessibilityLabel = L10n.Accessibility.Pdf.searchPdf
+        let title: String
         switch viewModel.state.originalFile.ext.lowercased() {
         case "epub":
-            search.title = L10n.Accessibility.Htmlepub.searchEpub
+            title = L10n.Accessibility.Htmlepub.searchEpub
 
         case "pdf":
             // Standalone reading mode, where the reader shows the structured text of a PDF.
-            search.title = L10n.Accessibility.Pdf.searchPdf
+            title = L10n.Accessibility.Pdf.searchPdf
 
         default:
-            search.title = L10n.Accessibility.Htmlepub.searchHtml
+            title = L10n.Accessibility.Htmlepub.searchHtml
         }
+        let primaryAction = UIAction(title: title, image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
+            guard let self, let documentController else { return }
+            coordinatorDelegate?.showSearch(
+                viewModel: viewModel,
+                documentController: documentController,
+                text: nil,
+                sender: searchButton,
+                userInterfaceStyle: presentedUserInterfaceStyle(for: viewModel.state.settings.appearance)
+            )
+        }
+        let search = UIBarButtonItem(primaryAction: primaryAction)
+        search.accessibilityLabel = title
         if #available(iOS 27.0, *) {
             search.visibilityPriority = .standard
         }
-        search.rx.tap
-            .subscribe(onNext: { [weak self] _ in
-                guard let self, let documentController else { return }
-                coordinatorDelegate?.showSearch(
-                    viewModel: viewModel,
-                    documentController: documentController,
-                    text: nil,
-                    sender: searchButton,
-                    userInterfaceStyle: presentedUserInterfaceStyle(for: viewModel.state.settings.appearance)
-                )
-            })
-            .disposed(by: disposeBag)
         return search
     }()
 
