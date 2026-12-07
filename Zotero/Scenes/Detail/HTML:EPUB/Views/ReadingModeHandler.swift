@@ -42,10 +42,11 @@ final class ReadingModeHandler {
     private unowned let documentWorkerController: DocumentWorkerController
     private weak var documentController: HtmlEpubDocumentViewController?
 
-    private weak var buttonRef: CheckboxButton?
-    private weak var progressViewRef: CircularProgressView?
+    private weak var buttonRef: UIBarButtonItem?
     /// Latest extraction progress reported by the document worker, `nil` while it is unknown.
     private var currentProgress: Double?
+    /// Whether the button shows the cycling progress indicator, used while progress is unknown.
+    private var showsIndeterminateProgress = false
     /// Worker extracting the structured text of this document, kept so that it can be cleaned up when the reader closes
     /// while the extraction is still running. A one-off worker is finished as soon as its work drains and rejects any
     /// further work, so each extraction gets a fresh one.
@@ -256,120 +257,83 @@ final class ReadingModeHandler {
     // MARK: - Button
 
     func createReadingModeButton() -> UIBarButtonItem {
-        let progressView = CircularProgressView(size: 20, lineWidth: 2)
-        progressView.translatesAutoresizingMaskIntoConstraints = false
-        progressView.isUserInteractionEnabled = false
-        progressView.isHidden = true
-        progressViewRef = progressView
-
-        let barButton = ReadingModeBarButton(overlay: progressView) { [weak self] in
+        let item = ReadingModeBarButton.create { [weak self] in
             self?.toggle()
         }
-        buttonRef = barButton.button
+        buttonRef = item
         // Standalone mode starts loading before the button exists, so the button is brought up to the current state.
         updateButton()
-        return barButton.item
+        return item
     }
 
     private func updateButton() {
-        guard let button = buttonRef else { return }
+        guard let item = buttonRef else { return }
         let isLoading = state == .loading
-        button.isSelected = state == .enabled
-        button.isEnabled = !isLoading
-        // The progress ring takes the place of the icon while loading, as in the read aloud controls.
-        button.configuration?.image = isLoading ? nil : Asset.Images.pdfRawReader.image.withRenderingMode(.alwaysTemplate)
+        ReadingModeBarButton.update(item, isSelected: state == .enabled)
+        item.isEnabled = !isLoading
         if isLoading {
-            showProgressView()
+            updateProgress(currentProgress)
         } else {
-            hideProgressView()
+            currentProgress = nil
+            hideProgress(in: item)
+        }
+
+        func hideProgress(in item: UIBarButtonItem) {
+            if showsIndeterminateProgress {
+                item.removeAllSymbolEffects()
+                showsIndeterminateProgress = false
+            }
+            item.image = ReadingModeBarButton.image
         }
     }
 
-    /// Shows the progress view, seeding it with the latest reported extraction progress (falling back to an
-    /// indeterminate spinner while progress is unknown).
-    private func showProgressView() {
-        progressViewRef?.isHidden = false
-        updateProgress(currentProgress)
-    }
-
-    private func hideProgressView() {
-        guard let progressView = progressViewRef else { return }
-        progressView.stopIndeterminateAnimation()
-        progressView.progress = 0
-        progressView.isHidden = true
-        currentProgress = nil
-    }
-
-    /// Reflects the extraction progress in the progress view: a determinate arc when a value is known, an indeterminate
-    /// spinner otherwise. No-op while the progress view is hidden.
+    /// Reflects the extraction progress in the button while loading. No-op otherwise.
     private func updateProgress(_ progress: Double?) {
         currentProgress = progress
-        guard let progressView = progressViewRef, !progressView.isHidden else { return }
-        if let progress {
-            progressView.stopIndeterminateAnimation()
-            progressView.progress = CGFloat(progress)
-        } else {
-            progressView.startIndeterminateAnimation()
+        guard state == .loading, let item = buttonRef else { return }
+        showProgress(progress, in: item)
+
+        /// The progress indicator takes the place of the icon while loading. Its spokes light up as progress is reported, and cycle while
+        /// progress is unknown. The symbol needs iOS 18, so on earlier versions the disabled icon stays.
+        func showProgress(_ progress: Double?, in item: UIBarButtonItem) {
+            guard #available(iOS 18.0, *) else { return }
+            if let progress {
+                if showsIndeterminateProgress {
+                    item.removeAllSymbolEffects()
+                    showsIndeterminateProgress = false
+                }
+                item.image = UIImage(systemName: ReadingModeBarButton.progressImageSystemName, variableValue: progress)
+            } else if !showsIndeterminateProgress {
+                item.image = UIImage(systemName: ReadingModeBarButton.progressImageSystemName)
+                item.addSymbolEffect(.variableColor.iterative, options: .repeat(.continuous))
+                showsIndeterminateProgress = true
+            }
         }
     }
 }
 
-/// Reading mode toggle in the navigation bar, shared by the readers which offer reading mode. It's a capsule checkbox, selected while reading mode
-/// is shown.
-struct ReadingModeBarButton {
-    /// Size of the checkbox capsule itself.
-    private static let buttonSize: CGFloat = 38
-
-    let item: UIBarButtonItem
-    let button: CheckboxButton
+/// Reading mode toggle in the navigation bar, shared by the readers which offer reading mode. It's selected while reading mode is shown. It's a
+/// plain item, rather than a custom view, so that it can be presented in a vertical navigation bar (e.g. iPhone Duo).
+enum ReadingModeBarButton {
+    static var image: UIImage { Asset.Images.pdfRawReader.image }
+    /// Symbol shown in place of the image while reading mode loads. Its spokes light up with the variable value.
+    static let progressImageSystemName = "progress.indicator"
 
     /// - parameter isEnabled: Whether the button can be tapped.
-    /// - parameter overlay: View centered over the button (e.g. a progress view shown while reading mode loads).
     /// - parameter action: Called when the button is tapped.
-    init(isEnabled: Bool = true, overlay: UIView? = nil, action: @escaping () -> Void) {
-        let button = CheckboxButton(
-            image: Asset.Images.pdfRawReader.image.withRenderingMode(.alwaysTemplate),
-            contentInsets: NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8),
-            cornerStyle: .capsule
-        )
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.showsLargeContentViewer = true
-        button.accessibilityLabel = L10n.Accessibility.Speech.showReader
-        button.deselectedBackgroundColor = .clear
-        button.deselectedTintColor = isEnabled ? Asset.Colors.zoteroBlueWithDarkMode.color : .gray
-        button.selectedBackgroundColor = Asset.Colors.zoteroBlue.color
-        button.selectedTintColor = .white
-        button.isSelected = false
-        button.isEnabled = isEnabled
-        button.addAction(UIAction(handler: { _ in action() }), for: .touchUpInside)
-
-        let container = UIView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(button)
-
-        // Pad the capsule horizontally so the bar button matches the standard bar button footprint and lines up
-        // evenly with the system bar buttons next to it (which have more surrounding padding than the tight capsule).
-        let horizontalPadding = max(0, (CheckboxButton.standardNavigationBarButtonSize - Self.buttonSize) / 2)
-        var constraints = [
-            button.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: horizontalPadding),
-            container.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: horizontalPadding),
-            button.topAnchor.constraint(equalTo: container.topAnchor),
-            button.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            button.widthAnchor.constraint(equalToConstant: Self.buttonSize),
-            button.heightAnchor.constraint(equalToConstant: Self.buttonSize)
-        ]
-        if let overlay {
-            container.addSubview(overlay)
-            constraints.append(overlay.centerXAnchor.constraint(equalTo: button.centerXAnchor))
-            constraints.append(overlay.centerYAnchor.constraint(equalTo: button.centerYAnchor))
+    static func create(isEnabled: Bool = true, action: @escaping () -> Void) -> UIBarButtonItem {
+        // The title isn't shown with the image, but is used by the overflow menu and the large content viewer.
+        let primaryAction = UIAction(title: L10n.AccessibilityPopup.showReader, image: image) { _ in
+            action()
         }
-        NSLayoutConstraint.activate(constraints)
-
-        let item = UIBarButtonItem(customView: container)
-        item.title = L10n.AccessibilityPopup.showReader
+        let item = UIBarButtonItem(primaryAction: primaryAction)
         item.accessibilityLabel = L10n.Accessibility.Speech.showReader
+        item.isEnabled = isEnabled
+        return item
+    }
 
-        self.item = item
-        self.button = button
+    static func update(_ item: UIBarButtonItem, isSelected: Bool) {
+        item.isSelected = isSelected
+        item.tintColor = isSelected ? Asset.Colors.zoteroBlue.color : nil
     }
 }
