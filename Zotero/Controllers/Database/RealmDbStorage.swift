@@ -7,6 +7,9 @@
 //
 
 import Foundation
+#if MAINAPP
+import UIKit
+#endif
 
 import CocoaLumberjackSwift
 import RealmSwift
@@ -118,6 +121,25 @@ struct RealmDbCoordinator {
     }
 }
 
+extension RealmDbCoordinator {
+    /// Performs a write transaction. The database is in the app group container and a write holds a lock on its file. iOS kills a process
+    /// which is suspended while it holds such a lock (0xdead10cc), which happens when the app moves to background, or was launched in background
+    /// to handle finished downloads, in the middle of a write. A background task keeps the app running until the write finishes.
+    private func write<Result>(_ block: () throws -> Result) throws -> Result {
+        #if MAINAPP
+        let taskId = UIApplication.shared.beginBackgroundTask(withName: "org.zotero.RealmDbCoordinator.write") {
+            DDLogWarn("RealmDbCoordinator: background time expired during a write")
+        }
+        defer {
+            if taskId != .invalid {
+                UIApplication.shared.endBackgroundTask(taskId)
+            }
+        }
+        #endif
+        return try self.realm.write(block)
+    }
+}
+
 extension RealmDbCoordinator: DbCoordinator {
     func perform(request: DbRequest) throws {
         if !request.needsWrite {
@@ -131,7 +153,7 @@ extension RealmDbCoordinator: DbCoordinator {
             return
         }
 
-        try self.realm.write {
+        try self.write {
             try request.process(in: self.realm)
         }
     }
@@ -146,7 +168,7 @@ extension RealmDbCoordinator: DbCoordinator {
             return try request.process(in: self.realm)
         }
 
-        return try self.realm.write {
+        return try self.write {
             return try request.process(in: self.realm)
         }
     }
@@ -166,7 +188,7 @@ extension RealmDbCoordinator: DbCoordinator {
             return
         }
 
-        try self.realm.write {
+        try self.write {
             for request in requests {
                 guard request.needsWrite else { continue }
                 try request.process(in: self.realm)
