@@ -327,22 +327,16 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
         /// Reading mode shows the structured text of the document in a separate reader presented full screen over this one, so the button is
         /// never seen selected here. It uses the same toggle as reading mode, where it's selected and turns reading mode off. Without the feature
-        /// gate it opens PSPDFKit's plain text reader, which is a one-way presentation and so keeps a plain button.
+        /// gate it opens PSPDFKit's plain text reader instead.
         func createReadingModeButton(isEnabled: Bool) -> UIBarButtonItem {
-            guard FeatureGates.enabled.contains(.readingMode) else {
-                let primaryAction = UIAction(title: L10n.AccessibilityPopup.showReader, image: Asset.Images.pdfRawReader.image) { [weak self] _ in
-                    guard let self else { return }
+            return ReadingModeBarButton.create(isEnabled: isEnabled) { [weak self] in
+                guard let self else { return }
+                if FeatureGates.enabled.contains(.readingMode) {
+                    showReadingMode()
+                } else {
                     coordinatorDelegate?.showReader(document: viewModel.state.document, userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle)
                 }
-                let item = UIBarButtonItem(primaryAction: primaryAction)
-                item.isEnabled = isEnabled
-                item.accessibilityLabel = L10n.Accessibility.Speech.showReader
-                return item
             }
-
-            return ReadingModeBarButton(isEnabled: isEnabled) { [weak self] in
-                self?.showReadingMode()
-            }.item
         }
 
         func setupNavigationBar() {
