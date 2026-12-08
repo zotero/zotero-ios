@@ -66,6 +66,12 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         case .endReadAloudAnnotationSession(let annotation, let key):
             endReadAloudAnnotationSession(annotation: annotation, key: key, in: viewModel)
 
+        case .focusSelectedAnnotationInDocument:
+            guard let key = viewModel.state.selectedAnnotationKey else { return }
+            update(viewModel: viewModel) { state in
+                state.focusDocumentKey = key
+            }
+
         case .saveAnnotations(let params):
             saveAnnotations(params: params, in: viewModel)
 
