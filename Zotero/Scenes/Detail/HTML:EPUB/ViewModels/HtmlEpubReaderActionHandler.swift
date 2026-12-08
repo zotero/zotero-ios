@@ -959,6 +959,11 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             }
 
             let (sortedKeys, annotations, json) = processAnnotations(items: annotationItems)
+            // A preselected annotation which doesn't exist or can't be shown (e.g. an image annotation selected in the PDF reader which opened standalone
+            // reading mode) can't be navigated to, so the document opens where it would without it.
+            let selectedAnnotationKey = viewModel.state.selectedAnnotationKey.flatMap { key in
+                annotations[key].flatMap({ viewModel.state.kind.supports(annotationType: $0.type) ? key : nil })
+            }
             let documentData: HtmlEpubReaderState.DocumentData
             switch viewModel.state.kind {
             case .document:
@@ -971,7 +976,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                     page: page,
                     initialPageIndex: nil,
                     scale: item.readerScale ?? 1,
-                    selectedAnnotationKey: viewModel.state.selectedAnnotationKey
+                    selectedAnnotationKey: selectedAnnotationKey
                 )
 
             case .standaloneReadingMode(let sourceType):
@@ -985,7 +990,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                     page: nil,
                     initialPageIndex: viewModel.state.initialPageIndex,
                     scale: 1,
-                    selectedAnnotationKey: viewModel.state.selectedAnnotationKey
+                    selectedAnnotationKey: selectedAnnotationKey
                 )
             }
 
@@ -1006,6 +1011,8 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 state.itemToken = itemToken
                 state.annotationsToken = annotationsToken
                 state.libraryToken = libraryToken
+                state.selectedAnnotationKey = selectedAnnotationKey
+                state.focusSidebarKey = selectedAnnotationKey
                 state.changes = [.annotations, .lastReadAloudPosition]
             }
         } catch let error {

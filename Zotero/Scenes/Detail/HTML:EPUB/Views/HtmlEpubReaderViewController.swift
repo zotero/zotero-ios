@@ -35,6 +35,9 @@ struct ReadingModeSourceContext {
     /// Page of the source document the reader which opened reading mode was showing, so that reading mode starts at
     /// roughly the same place in the text.
     let initialPageIndex: Int?
+    /// Annotation selected in the reader which opened reading mode, so that it stays selected and reading mode opens at it instead of at
+    /// `initialPageIndex`. Ignored when reading mode can't show it.
+    let selectedAnnotationKey: String?
     /// Password which unlocked the source document, `nil` if it's not encrypted. Reading mode opens the document again to extract its text.
     let documentPassword: String?
     /// Appearance of the reader which opened reading mode. Reading mode shows the same document, so it shares the setting instead of using its own.

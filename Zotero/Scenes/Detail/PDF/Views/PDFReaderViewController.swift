@@ -746,6 +746,8 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
                 isSidebarVisible: isSidebarVisible,
                 toolbarState: toolbarState,
                 initialPageIndex: (documentController?.pdfController?.pageIndex).map({ Int($0) }),
+                // Only annotations stored in the database exist in reading mode.
+                selectedAnnotationKey: viewModel.state.selectedAnnotationKey.flatMap({ $0.type == .database ? $0.key : nil }),
                 documentPassword: viewModel.state.unlockPassword,
                 appearance: viewModel.state.settings.appearanceMode,
                 // Closing the document in reading mode leaves this reader as well, which also dismisses reading mode
