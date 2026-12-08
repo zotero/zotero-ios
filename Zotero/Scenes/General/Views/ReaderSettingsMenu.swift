@@ -10,7 +10,8 @@ import UIKit
 
 /// Settings menu of the readers. Each setting is a section with its options, of which the current one is checked. The menu stays
 /// open when an option is picked, so that more changes can be made. Readers replace the menu when their settings change, which
-/// updates it while it's open.
+/// updates it while it's open. That doesn't reach the system overflow ("•••") menu, so there the item is represented by its own
+/// menu, which closes when an option is picked and is rebuilt every time it's opened.
 enum ReaderSettingsMenu {
     struct Section {
         let title: String
@@ -18,14 +19,27 @@ enum ReaderSettingsMenu {
         let actions: [UIAction]
     }
 
-    static func createBarButtonItem(menu: UIMenu) -> UIBarButtonItem {
-        let item = UIBarButtonItem(title: L10n.Accessibility.Pdf.settings, image: UIImage(systemName: "gearshape"), menu: menu)
-        item.accessibilityLabel = L10n.Accessibility.Pdf.settings
+    /// - parameter createMenu: Creates the current settings menu, with options that keep it open when picked if `keepsMenuPresented` is true.
+    static func createBarButtonItem(createMenu: @escaping (_ keepsMenuPresented: Bool) -> UIMenu) -> UIBarButtonItem {
+        let title = L10n.Accessibility.Pdf.settings
+        let image = UIImage(systemName: "gearshape")
+        let item = UIBarButtonItem(title: title, image: image, menu: createMenu(true))
+        item.accessibilityLabel = title
+        let overflowContent = UIDeferredMenuElement.uncached { completion in
+            completion(createMenu(false).children)
+        }
+        item.menuRepresentation = UIMenu(title: title, image: image, children: [overflowContent])
         return item
     }
 
-    /// Creates the menu with given settings `sections`, followed by `actions`.
-    static func createMenu(sections: [Section], actions: [UIAction] = []) -> UIMenu {
+    /// Creates the menu with given settings `sections`, followed by `actions`. If `keepsMenuPresented` is false, `.keepsMenuPresented` is
+    /// removed from all actions.
+    static func createMenu(sections: [Section], actions: [UIAction] = [], keepsMenuPresented: Bool = true) -> UIMenu {
+        if !keepsMenuPresented {
+            for action in sections.flatMap(\.actions) + actions {
+                action.attributes.remove(.keepsMenuPresented)
+            }
+        }
         // A single setting shows its options right away, several are each a submenu showing the current option.
         let options: UIMenu.Options = sections.count == 1 ? [.displayInline, .singleSelection] : .singleSelection
         var elements: [UIMenuElement] = sections.map({ UIMenu(title: $0.title, image: UIImage(systemName: $0.imageName), options: options, children: $0.actions) })

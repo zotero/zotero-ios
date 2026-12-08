@@ -156,7 +156,9 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         return toolbar
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        let settings = ReaderSettingsMenu.createBarButtonItem(menu: createSettingsMenu())
+        let settings = ReaderSettingsMenu.createBarButtonItem { [weak self] keepsMenuPresented in
+            self?.createSettingsMenu(keepsMenuPresented: keepsMenuPresented) ?? UIMenu()
+        }
         if #available(iOS 27.0, *) {
             settings.visibilityPriority = .low
         }
@@ -720,7 +722,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         sourceContext?.sidebarVisibilityChanged(isSidebarVisible)
     }
 
-    private func createSettingsMenu() -> UIMenu {
+    private func createSettingsMenu(keepsMenuPresented: Bool = true) -> UIMenu {
         let sections = viewModel.state.settings.createMenuSections { [weak self] settings in
             self?.set(settings: settings)
         }
@@ -731,7 +733,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         let resetZoom = UIAction(title: L10n.Reader.Settings.Zoom.reset, image: UIImage(systemName: "arrow.left.and.right"), attributes: resetZoomAttributes) { [weak self] _ in
             self?.viewModel.process(action: .resetZoom)
         }
-        return ReaderSettingsMenu.createMenu(sections: sections, actions: [resetZoom])
+        return ReaderSettingsMenu.createMenu(sections: sections, actions: [resetZoom], keepsMenuPresented: keepsMenuPresented)
     }
 
     private func set(settings: HtmlEpubSettings) {
