@@ -52,7 +52,8 @@ final class SnapshotWebViewHandler: NSObject {
 
         let sessionConfiguration = URLSessionConfiguration.ephemeral
         sessionConfiguration.httpShouldSetCookies = false
-        sessionConfiguration.timeoutIntervalForRequest = 15
+        // Short, so that resources of the page which never arrive don't use up the time the capture has.
+        sessionConfiguration.timeoutIntervalForRequest = 8
         session = URLSession(configuration: sessionConfiguration)
 
         let configuration = WKWebViewConfiguration()
@@ -116,7 +117,18 @@ final class SnapshotWebViewHandler: NSObject {
         }
     }
 
+    /// How long to wait for the page's resources before capturing it as it is.
+    private static let loadPatience: TimeInterval = 10
+
     private func load(html: String, baseUrl: URL) async throws {
+        let patience = Task { @MainActor [weak self] in
+            try await Task.sleep(nanoseconds: UInt64(Self.loadPatience * 1_000_000_000))
+            guard let self, loadContinuation != nil else { return }
+            DDLogWarn("SnapshotWebViewHandler: page didn't finish loading, capturing it as it is")
+            webView.stopLoading()
+            finishLoad(with: nil)
+        }
+        defer { patience.cancel() }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Swift.Error>) in
             loadContinuation = continuation
             webView.loadHTMLString(html, baseURL: baseUrl)
@@ -133,16 +145,35 @@ final class SnapshotWebViewHandler: NSObject {
         }
     }
 
+    /// Returns the result of `operation`, or throws `Error.timedOut` if it takes longer than `seconds`.
+    /// The operation isn't awaited after that, since the WebKit callbacks it waits for may never come.
     private func withTimeout<T: Sendable>(seconds: TimeInterval, operation: @escaping @MainActor () async throws -> T) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask { try await operation() }
-            group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                throw Error.timedOut
+        let race = TimeoutRace<T>()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Swift.Error>) in
+                race.continuation = continuation
+                let work = Task { @MainActor in
+                    do {
+                        race.finish(with: .success(try await operation()))
+                    } catch {
+                        race.finish(with: .failure(error))
+                    }
+                }
+                race.abandon = { [weak self] error in
+                    work.cancel()
+                    // Resumes the operation if it's waiting for the page to load, so that it ends.
+                    self?.webView.stopLoading()
+                    self?.finishLoad(with: error)
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                    race.finish(with: .failure(Error.timedOut), abandoningOperation: true)
+                }
             }
-            defer { group.cancelAll() }
-            guard let result = try await group.next() else { throw Error.timedOut }
-            return result
+        } onCancel: {
+            Task { @MainActor in
+                race.finish(with: .failure(CancellationError()), abandoningOperation: true)
+            }
         }
     }
 
@@ -208,6 +239,25 @@ extension SnapshotWebViewHandler: WKNavigationDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         finishLoad(with: Error.webContentProcessTerminated)
+    }
+}
+
+/// Hands the first result, of an operation or of what limits it, to a continuation.
+@MainActor
+private final class TimeoutRace<T: Sendable> {
+    var continuation: CheckedContinuation<T, Swift.Error>?
+    /// Ends the operation's wait for the web view after another result won.
+    var abandon: ((Swift.Error) -> Void)?
+
+    func finish(with result: Swift.Result<T, Swift.Error>, abandoningOperation: Bool = false) {
+        guard let continuation else { return }
+        self.continuation = nil
+        let abandon = self.abandon
+        self.abandon = nil
+        if abandoningOperation, case .failure(let error) = result {
+            abandon?(error)
+        }
+        continuation.resume(with: result)
     }
 }
 

@@ -522,6 +522,7 @@
 "errors.shareext.unknown" = "An unknown error occurred.";
 "errors.shareext.cant_load_schema" = "An error occurred. Please open the Zotero app, sync, and try again.";
 "errors.shareext.download_failed" = "Could not download file";
+"errors.shareext.snapshot_failed" = "Could not save snapshot";
 "errors.shareext.items_not_found" = "No items found on page";
 "errors.shareext.schema_error" = "Some data could not be downloaded. It may have been saved with a newer version of Zotero.";
 "errors.shareext.translation_failed" = "Saving failed";

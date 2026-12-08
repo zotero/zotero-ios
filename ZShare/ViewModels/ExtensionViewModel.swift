@@ -86,6 +86,7 @@ final class ExtensionViewModel {
                 case md5Missing
                 case mtimeMissing
                 case requiresBrowser
+                case snapshotFailed
 
                 var isFatal: Bool {
                     switch self {
@@ -107,6 +108,7 @@ final class ExtensionViewModel {
                          .fileMissing,
                          .downloadedFileNotPdf,
                          .webViewError,
+                         .snapshotFailed,
                          .quotaLimit,
                          .webDavNotVerified,
                          .webDavUnauthorized,
@@ -439,6 +441,8 @@ final class ExtensionViewModel {
         self.syncController.start(type: .collectionsOnly, libraries: .all, retryAttempt: 0)
         DDLogInfo("ExtensionViewModel: load extension item")
         self.loadAttachment(from: extensionItem)
+            // An app may never deliver what it shared. Loading takes a moment otherwise, as the data is already there.
+            .timeout(.seconds(20), scheduler: MainScheduler.instance)
             // `NSItemProvider` calls back on a background thread, but processing drives `WKWebView`, which WebKit only allows on the main thread.
             .observe(on: MainScheduler.instance)
             .subscribe(onSuccess: { [weak self] attachment in
@@ -1119,13 +1123,19 @@ final class ExtensionViewModel {
                 state.processedAttachment = .itemWithAttachment(item: item, attachment: attachment, attachmentFile: savedFile)
                 state.attachmentState = .processed
             } else if case .processed = stateOnFailure {
+                // The item can still be saved, without the snapshot.
                 state.expectedAttachment = nil
-                state.attachmentState = .processed
+                state.attachmentState = .failed(.snapshotFailed)
             } else {
                 state.expectedItem = nil
                 state.expectedAttachment = nil
                 state.processedAttachment = nil
-                state.attachmentState = stateOnFailure
+                if case .failed(.webViewError(.noSuccessfulTranslators)) = stateOnFailure {
+                    // The page can still be saved as a webpage item, without the snapshot. Say why there's none.
+                    state.attachmentState = .failed(.snapshotFailed)
+                } else {
+                    state.attachmentState = stateOnFailure
+                }
             }
             self.state = state
         }
@@ -1492,7 +1502,17 @@ final class ExtensionViewModel {
         if let alamoError = error as? AFError {
             return alamoErrorRequiresAbort(alamoError, url: nil, libraryId: libraryId)
         }
+        if case RxError.timeout = error {
+            return .cantLoadWebData
+        }
+        if case WebViewHandler.Error.loadTimedOut = error {
+            return .cantLoadWebData
+        }
         let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain, nsError.code != NSURLErrorCancelled {
+            // The shared page couldn't be loaded (no connection, server not found or not responding, ...).
+            return .cantLoadWebData
+        }
         if nsError.domain == "WebKitErrorDomain",
            nsError.code == 102,
            let failingUrl = nsError.userInfo["NSErrorFailingURLStringKey"] as? String,

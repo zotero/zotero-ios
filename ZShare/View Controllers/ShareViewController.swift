@@ -514,6 +514,9 @@ final class ShareViewController: UIViewController {
         case .downloadFailed:
             return L10n.Errors.Shareext.downloadFailed
 
+        case .snapshotFailed:
+            return L10n.Errors.Shareext.snapshotFailed
+
         case .itemsNotFound:
             return L10n.Errors.Shareext.itemsNotFound
 
