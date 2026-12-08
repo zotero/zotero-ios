@@ -13,13 +13,13 @@ import Foundation
 import Nimble
 import Quick
 
-/// Expected values follow the reader's `EPUBPositionMapper` and `SnapshotPositionMapper` (`reader/src/common/sdt`), update them
-/// together with `SDTPositionMapper`.
+/// Expected values follow the reader's `PDFPositionMapper`, `EPUBPositionMapper` and `SnapshotPositionMapper` (`reader/src/common/sdt`),
+/// update them together with `SDTPositionMapper`.
 final class SDTPositionMapperSpec: QuickSpec {
     override class func spec() {
         describe("SDTPositionMapper") {
-            it("isn't created for PDF") {
-                expect(SDTPositionMapper(structure: ["metadata": ["processor": ["type": "pdf"]], "content": []])).to(beNil())
+            it("isn't created for unknown documents") {
+                expect(SDTPositionMapper(structure: ["metadata": ["processor": ["type": "unknown"]], "content": []])).to(beNil())
             }
 
             it("passes SDT positions through") {
@@ -29,6 +29,66 @@ final class SDTPositionMapperSpec: QuickSpec {
 
                 expect(position?.start).to(equal([0, 0, 1]))
                 expect(position?.end).to(equal([0, 0, 2]))
+            }
+
+            context("PDF") {
+                // Glyphs are 5 points wide and laid out from x = 0 without gaps, whitespace has none.
+                let structure: SDTContent.Node = [
+                    "metadata": ["processor": ["type": "pdf"]],
+                    "catalog": ["pages": [["contentRange": [[0, 0, 0], [1, 0, 12]]], ["contentRange": [[2, 0, 0], [2, 0, 11]]]]],
+                    "content": [
+                        ["type": "paragraph", "content": [pdfRun("Hello world. Next one.", page: 0, top: 100)]],
+                        ["type": "paragraph", "content": [pdfRun("Second line.", page: 0, top: 85)]],
+                        ["type": "paragraph", "content": [pdfRun("Other page.", page: 1, top: 100)]]
+                    ]
+                ]
+
+                it("maps a range within a line to its rect") {
+                    let source = SDTPositionMapper(structure: structure)?.sourcePosition(for: SDTPosition(start: [0, 0, 13], end: [0, 0, 22]))
+
+                    expect(source?["pageIndex"] as? Int).to(equal(0))
+                    expect(source?["rects"] as? [[Double]]).to(equal([[55, 100, 95, 110]]))
+                    expect(source?["nextPageRects"]).to(beNil())
+                }
+
+                it("maps a range across blocks to a rect per line") {
+                    let source = SDTPositionMapper(structure: structure)?.sourcePosition(for: SDTPosition(start: [0, 0, 13], end: [1, 0, 6]))
+
+                    expect(source?["rects"] as? [[Double]]).to(equal([[55, 100, 95, 110], [0, 85, 30, 95]]))
+                }
+
+                it("maps a range across pages to rects of both pages") {
+                    let source = SDTPositionMapper(structure: structure)?.sourcePosition(for: SDTPosition(start: [1, 0, 0], end: [2, 0, 5]))
+
+                    expect(source?["pageIndex"] as? Int).to(equal(0))
+                    expect(source?["rects"] as? [[Double]]).to(equal([[0, 85, 55, 95]]))
+                    expect(source?["nextPageRects"] as? [[Double]]).to(equal([[0, 100, 25, 110]]))
+                }
+
+                it("maps rects back to an SDT position") {
+                    let position = SDTPositionMapper(structure: structure)?.sdtPosition(for: ["pageIndex": 0, "rects": [[55, 100, 95, 110]]])
+
+                    expect(position?.start).to(equal([0, 0, 13]))
+                    expect(position?.end).to(equal([0, 0, 22]))
+                }
+
+                it("maps a point on a line back to the characters at it") {
+                    let position = SDTPositionMapper(structure: structure)?.sdtPosition(for: ["pageIndex": 0, "rects": [[CGFloat(55), CGFloat(105), CGFloat(95), CGFloat(105)]]])
+
+                    expect(position?.start).to(equal([0, 0, 13]))
+                    expect(position?.end).to(equal([0, 0, 22]))
+                }
+
+                it("maps rects of the next page back to an SDT position") {
+                    let position = SDTPositionMapper(structure: structure)?.sdtPosition(for: ["pageIndex": 0, "rects": [[0, 85, 55, 95]], "nextPageRects": [[0, 100, 25, 110]]])
+
+                    expect(position?.start).to(equal([1, 0, 0]))
+                    expect(position?.end).to(equal([2, 0, 5]))
+                }
+
+                it("doesn't map rects without text") {
+                    expect(SDTPositionMapper(structure: structure)?.sdtPosition(for: ["pageIndex": 0, "rects": [[200, 200, 210, 210]]])).to(beNil())
+                }
             }
 
             context("EPUB") {
@@ -172,6 +232,14 @@ final class SDTPositionMapperSpec: QuickSpec {
 
         func cfi(_ value: String) -> ReaderSourcePosition {
             return ["type": "FragmentSelector", "value": value]
+        }
+
+        /// A PDF text node whose `textMap` gives every non-whitespace character a 5 points wide glyph, laid out from x = 0 on a line
+        /// spanning `top...top + 10`.
+        func pdfRun(_ text: String, page: Int, top: Int) -> SDTContent.Node {
+            let glyphCount = text.filter({ $0 != " " && $0 != "\n" && $0 != "\t" }).count
+            let widths = Array(repeating: "5", count: glyphCount).joined(separator: ",")
+            return ["text": text, "anchor": ["textMap": "[[0,\(page),0,\(top),\(glyphCount * 5),\(top + 10),\(widths)]]"]]
         }
     }
 }
