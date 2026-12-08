@@ -407,8 +407,7 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
         warningDot.backgroundColor = .systemRed
         warningDot.layer.cornerRadius = dotSize / 2
         warningDot.isUserInteractionEnabled = false
-        let state = speechManager.state.value
-        warningDot.isHidden = !(!state.isStopped && isRemainingTimeWarning(speechManager.remainingTime.value))
+        warningDot.isHidden = !showsRemainingTimeWarning(state: speechManager.state.value, remainingTime: speechManager.remainingTime.value)
         container.addSubview(warningDot)
 
         // Pad the capsule horizontally so the bar button matches the standard bar button footprint and lines up
@@ -448,6 +447,10 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
             item.tag = navbarButtonTag
             item.isEnabled = isEnabled
             updateSelection(of: item, isSelected: isSelected)
+            updateWarningBadge(
+                of: item,
+                isVisible: showsRemainingTimeWarning(state: speechManager.state.value, remainingTime: speechManager.remainingTime.value)
+            )
             navbarPlainItem = item
             return item
         }
@@ -466,8 +469,36 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
         item.tintColor = isSelected ? Asset.Colors.zoteroBlue.color : nil
     }
 
-    private func isRemainingTimeWarning(_ remainingTime: TimeInterval?) -> Bool {
-        return remainingTime.flatMap({ RemainingTimeFormatter.isWarning($0) }) ?? false
+    /// Plain item counterpart of the custom view's warning dot.
+    private func updateWarningBadge(of item: UIBarButtonItem, isVisible: Bool) {
+        guard #available(iOS 27.0, *) else { return }
+        // `UIBarButtonItem.Badge` is main actor isolated, unlike most of UIKit, and this handler isn't. Dispatching to the main queue runs the
+        // closure on the main actor, without a runtime check that would trap in release builds. Updates are applied in order, so the last one wins.
+        DispatchQueue.main.async { [weak item] in
+            guard let item else { return }
+            let badge: UIBarButtonItem.Badge?
+            if isVisible {
+                var indicator = UIBarButtonItem.Badge.indicator()
+                indicator.backgroundColor = .systemRed
+                badge = indicator
+            } else {
+                badge = nil
+            }
+            guard item.badge != badge else { return }
+            item.badge = badge
+            // A vertical navigation bar (e.g. iPhone Duo) doesn't redraw an item whose badge changes while it's shown, unlike a horizontal one.
+            // Toggling the item's visibility makes it redraw, without visible flicker.
+            item.isHidden = true
+            item.isHidden = false
+        }
+    }
+
+    private func showsRemainingTimeWarning(state: SpeechState, remainingTime: TimeInterval?) -> Bool {
+        return !state.isStopped && isRemainingTimeWarning(remainingTime)
+
+        func isRemainingTimeWarning(_ remainingTime: TimeInterval?) -> Bool {
+            return remainingTime.flatMap({ RemainingTimeFormatter.isWarning($0) }) ?? false
+        }
     }
 
     func toggleReadAloud() {
@@ -624,7 +655,11 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
                 updateSelection(of: navbarPlainItem, isSelected: isSelected)
             }
         }
-        navbarHeadphonesWarningDot?.isHidden = !(!state.isStopped && isRemainingTimeWarning(remainingTime))
+        let showsWarning = showsRemainingTimeWarning(state: state, remainingTime: remainingTime)
+        navbarHeadphonesWarningDot?.isHidden = !showsWarning
+        if let navbarPlainItem {
+            updateWarningBadge(of: navbarPlainItem, isVisible: showsWarning)
+        }
     }
 
     func readAloudControlsShouldChange(isNavbarHidden: Bool) {
