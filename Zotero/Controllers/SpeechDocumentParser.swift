@@ -105,7 +105,7 @@ enum SpeechDocumentParser {
     }
 
     /// One decoded glyph from a run's `textMap`: its rect (PDF coordinate space) and the page it renders on.
-    private struct RunDatum {
+    struct RunDatum {
         let rect: CGRect
         let pageIndex: Int
     }
@@ -330,6 +330,11 @@ enum SpeechDocumentParser {
             }
         }
         return result
+    }
+
+    /// Glyphs of a run node's `textMap`, one per non-whitespace character of the node's text (see `isSDTWhitespace`).
+    static func glyphs(ofTextMap textMap: String) -> [RunDatum] {
+        return buildRunData(parseTextMap(textMap))
     }
 
     /// Parses a `textMap` JSON string into its array of runs (`[[header, pageIndex, minX, minY, maxX, maxY, ...widths]]`).

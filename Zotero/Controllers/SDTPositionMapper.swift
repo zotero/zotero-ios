@@ -6,6 +6,7 @@
 //  Copyright © 2026 Corporation for Digital Scholarship. All rights reserved.
 //
 
+import CoreGraphics
 import Foundation
 
 /// Converts between SDT positions and the reader's source positions (an EPUB CFI `FragmentSelector`, a snapshot `CssSelector`
@@ -30,18 +31,22 @@ import Foundation
 final class SDTPositionMapper {
     private enum Mapper {
         case epub(EPUBPositionMapper)
+        case pdf(PDFPositionMapper)
         case snapshot(SnapshotPositionMapper)
     }
 
     private let mapper: Mapper
 
-    /// Returns `nil` for documents other than EPUB and snapshots. See `createPositionMapper` in the reader
+    /// Returns `nil` for documents other than PDF, EPUB and snapshots. See `createPositionMapper` in the reader
     /// (`src/common/sdt/create-position-mapper.ts`).
     init?(structure: SDTContent.Node) {
         let processor = (structure["metadata"] as? SDTContent.Node)?["processor"] as? SDTContent.Node
         switch processor?["type"] as? String {
         case "epub":
             mapper = .epub(EPUBPositionMapper(structure: structure))
+
+        case "pdf":
+            mapper = .pdf(PDFPositionMapper(structure: structure))
 
         case "snapshot":
             mapper = .snapshot(SnapshotPositionMapper(structure: structure))
@@ -57,6 +62,9 @@ final class SDTPositionMapper {
         case .epub(let mapper):
             return mapper.sourcePosition(for: position)
 
+        case .pdf(let mapper):
+            return mapper.sourcePosition(for: position)
+
         case .snapshot(let mapper):
             return mapper.sourcePosition(for: position)
         }
@@ -70,6 +78,9 @@ final class SDTPositionMapper {
         }
         switch mapper {
         case .epub(let mapper):
+            return mapper.sdtPosition(for: source)
+
+        case .pdf(let mapper):
             return mapper.sdtPosition(for: source)
 
         case .snapshot(let mapper):
@@ -527,6 +538,214 @@ private final class EPUBPositionMapper {
         func splitOffset(_ path: String) -> (path: String, offset: Int?) {
             guard let groups = firstMatch(of: "^(.*?):(\\d+)(?:\\[[^\\]]*\\])?$", in: path), let offset = Int(groups[2]) else { return (path, nil) }
             return (groups[1], offset)
+        }
+    }
+}
+
+// MARK: - PDF
+
+/// Maps between SDT positions and the reader's PDF positions (`["pageIndex": Int, "rects": [[x1, y1, x2, y2]], "nextPageRects": …]` in PDF
+/// coordinate space, the format `ReadAloudResumePosition.pdf` is stored and synced in) through the glyph geometry of the text nodes. Port of
+/// `PDFPositionMapper` (`src/common/sdt/pdf-position-mapper.ts`), without its run data cache.
+private final class PDFPositionMapper {
+    private typealias Rect = [Double]
+
+    private let content: [Any]
+    private let pages: [Any]
+
+    init(structure: SDTContent.Node) {
+        content = structure["content"] as? [Any] ?? []
+        pages = (structure["catalog"] as? SDTContent.Node)?["pages"] as? [Any] ?? []
+    }
+
+    /// Port of `sdtToSourcePosition` and `textNodeSpansToSourcePosition`.
+    func sourcePosition(for position: SDTPosition) -> ReaderSourcePosition? {
+        // Geometry on either side of an omitted block is kept apart, so that merging the rects of a line doesn't paint over the omitted content.
+        var rectGroupsByPage: [Int: [Int: [Rect]]] = [:]
+        var groupIndex = 0
+        var previousBlockIndex: Int?
+        for span in SDTTextNodeSpan.spans(in: content, position: position) {
+            let blockIndex = span.ref[0]
+            if let previousBlockIndex, blockIndex > previousBlockIndex + 1 {
+                groupIndex += 1
+            }
+            previousBlockIndex = blockIndex
+            if let glyphs = Self.glyphs(of: span.node) {
+                Self.enumerateGlyphs(glyphs, of: span.node) { index, glyph in
+                    guard index >= span.start && index < span.end else { return }
+                    rectGroupsByPage[glyph.pageIndex, default: [:]][groupIndex, default: []].append(Self.rect(from: glyph.rect))
+                }
+            } else {
+                for pageRect in fallbackPageRects(of: span) {
+                    rectGroupsByPage[pageRect.pageIndex, default: [:]][groupIndex, default: []].append(pageRect.rect)
+                }
+            }
+        }
+
+        let pageIndices = rectGroupsByPage.keys.sorted()
+        guard let firstPageIndex = pageIndices.first else { return nil }
+        // Reader PDF positions describe only one page or two adjacent pages, a partial position would move or truncate the range.
+        guard pageIndices.count == 1 || (pageIndices.count == 2 && pageIndices[1] == firstPageIndex + 1) else { return nil }
+
+        var source: ReaderSourcePosition = ["pageIndex": firstPageIndex, "rects": pageRects(firstPageIndex)]
+        if pageIndices.count == 2 {
+            source["nextPageRects"] = pageRects(pageIndices[1])
+        }
+        return source
+
+        func pageRects(_ pageIndex: Int) -> [Rect] {
+            let groups = rectGroupsByPage[pageIndex] ?? [:]
+            return groups.keys.sorted().flatMap({ Self.mergeLineRects(groups[$0] ?? []) })
+        }
+    }
+
+    /// Port of `sourceToSDTPosition`.
+    func sdtPosition(for source: ReaderSourcePosition) -> SDTPosition? {
+        guard let pageIndex = SDTContent.integer(from: source["pageIndex"]), let rects = Self.rects(from: source["rects"]), !rects.isEmpty else { return nil }
+        var targets: [(pageIndex: Int, rects: [Rect])] = [(pageIndex, rects)]
+        if let nextPageRects = Self.rects(from: source["nextPageRects"]), !nextPageRects.isEmpty {
+            targets.append((pageIndex + 1, nextPageRects))
+        }
+
+        var start: SDTContent.Ref?
+        var end: SDTContent.Ref?
+        for target in targets {
+            guard target.pageIndex >= 0, target.pageIndex < pages.count,
+                  let contentRange = SDTContent.contentRange(from: (pages[target.pageIndex] as? SDTContent.Node)?["contentRange"])
+            else { continue }
+            // Page content ranges can start and end mid-block, when a block spans pages. Widen to whole blocks and filter by rect.
+            let walkRange: (start: SDTContent.Ref, end: SDTContent.Ref) = ([contentRange.start[0]], [min(contentRange.end[0] + 1, content.count)])
+            SDTContent.walkContentRangeLeafBlocks(content: content, range: walkRange) { leaf in
+                guard let nodes = leaf.block["content"] as? [Any] else { return }
+                for (index, value) in nodes.enumerated() {
+                    guard let node = value as? SDTContent.Node, let text = node["text"] as? String else { continue }
+                    let ref = leaf.ref + [index]
+                    if let glyphs = Self.glyphs(of: node) {
+                        Self.enumerateGlyphs(glyphs, of: node) { offset, glyph in
+                            let rect = Self.rect(from: glyph.rect)
+                            guard glyph.pageIndex == target.pageIndex, target.rects.contains(where: { Self.intersect($0, rect) }) else { return }
+                            if start == nil {
+                                start = ref + [offset]
+                            }
+                            end = ref + [offset + 1]
+                        }
+                    } else {
+                        let intersects = Self.pageRects(of: node).contains(where: { pageRect in
+                            pageRect.pageIndex == target.pageIndex && target.rects.contains(where: { Self.intersect($0, pageRect.rect) })
+                        })
+                        if intersects {
+                            if start == nil {
+                                start = ref + [0]
+                            }
+                            end = ref + [text.utf16.count]
+                        }
+                    }
+                }
+            }
+        }
+
+        guard let start, let end else { return nil }
+        return SDTPosition(start: start, end: end)
+    }
+
+    /// Glyphs of a text node, `nil` when it has none.
+    private static func glyphs(of node: SDTContent.Node) -> [SpeechDocumentParser.RunDatum]? {
+        guard let textMap = (node["anchor"] as? SDTContent.Node)?["textMap"] as? String else { return nil }
+        let glyphs = SpeechDocumentParser.glyphs(ofTextMap: textMap)
+        return glyphs.isEmpty ? nil : glyphs
+    }
+
+    /// Calls `body` with the UTF-16 offset of every non-whitespace character of `node`'s text and its glyph. Glyphs correspond to those
+    /// characters in order.
+    private static func enumerateGlyphs(_ glyphs: [SpeechDocumentParser.RunDatum], of node: SDTContent.Node, body: (Int, SpeechDocumentParser.RunDatum) -> Void) {
+        guard let text = SDTContent.text(of: node) else { return }
+        var glyphIndex = 0
+        for (offset, unit) in text.enumerated() {
+            guard glyphIndex < glyphs.count else { return }
+            // Whitespace as the PDF `textMap` was built with, which has no glyphs.
+            if unit == 0x20 || unit == 0x0A || unit == 0x09 {
+                continue
+            }
+            body(offset, glyphs[glyphIndex])
+            glyphIndex += 1
+        }
+    }
+
+    /// Port of `_getFallbackPageRects`.
+    private func fallbackPageRects(of span: SDTTextNodeSpan) -> [(pageIndex: Int, rect: Rect)] {
+        let nodeRects = Self.pageRects(of: span.node)
+        if !nodeRects.isEmpty {
+            return nodeRects
+        }
+        guard let text = SDTContent.text(of: span.node), SDTContent.containsNonWhitespace(text) else { return [] }
+        return Self.pageRects(of: span.block)
+    }
+
+    /// The `anchor.pageRects` of a node, entries are `[pageIndex, x1, y1, x2, y2]`.
+    private static func pageRects(of node: SDTContent.Node) -> [(pageIndex: Int, rect: Rect)] {
+        guard let pageRects = (node["anchor"] as? SDTContent.Node)?["pageRects"] as? [Any] else { return [] }
+        return pageRects.compactMap { value in
+            guard let values = value as? [Any], values.count >= 5, let pageIndex = SDTContent.integer(from: values[0]),
+                  let rect = rect(from: Array(values[1..<5]))
+            else { return nil }
+            return (pageIndex, rect)
+        }
+    }
+
+    private static func rects(from value: Any?) -> [Rect]? {
+        guard let values = value as? [Any] else { return nil }
+        var rects: [Rect] = []
+        for value in values {
+            guard let values = value as? [Any], let rect = rect(from: values) else { return nil }
+            rects.append(rect)
+        }
+        return rects
+    }
+
+    private static func rect(from values: [Any]) -> Rect? {
+        guard values.count >= 4 else { return nil }
+        var rect: Rect = []
+        for value in values.prefix(4) {
+            if let number = value as? NSNumber {
+                rect.append(number.doubleValue)
+            } else if let number = value as? CGFloat {
+                rect.append(Double(number))
+            } else {
+                return nil
+            }
+        }
+        return rect
+    }
+
+    private static func rect(from rect: CGRect) -> Rect {
+        return [Double(rect.minX), Double(rect.minY), Double(rect.maxX), Double(rect.maxY)]
+    }
+
+    /// Port of `quickIntersectRect`.
+    private static func intersect(_ lhs: Rect, _ rhs: Rect) -> Bool {
+        return rhs[0] < lhs[2] && rhs[2] > lhs[0] && rhs[1] < lhs[3] && rhs[3] > lhs[1]
+    }
+
+    /// Merges per-character rects into one rect per visual line. Port of `mergeLineRects`.
+    private static func mergeLineRects(_ rects: [Rect]) -> [Rect] {
+        var merged: [Rect] = []
+        for rect in rects {
+            if var current = merged.last, sameLine(current, rect) {
+                current[0] = min(current[0], rect[0])
+                current[1] = min(current[1], rect[1])
+                current[2] = max(current[2], rect[2])
+                current[3] = max(current[3], rect[3])
+                merged[merged.count - 1] = current
+            } else {
+                merged.append(rect)
+            }
+        }
+        return merged
+
+        func sameLine(_ lhs: Rect, _ rhs: Rect) -> Bool {
+            let overlap = min(lhs[3], rhs[3]) - max(lhs[1], rhs[1])
+            let minHeight = max(0.001, min(lhs[3] - lhs[1], rhs[3] - rhs[1]))
+            return overlap / minHeight >= 0.6
         }
     }
 }

@@ -30,10 +30,6 @@ struct ReadAloudHandOff {
     let position: ReadAloudResumePosition
     /// `true` if playback was paused. The receiving reader then continues the session paused, without playing.
     let isPaused: Bool
-
-    func with(position: ReadAloudResumePosition) -> ReadAloudHandOff {
-        return ReadAloudHandOff(position: position, isPaused: isPaused)
-    }
 }
 
 extension ReadAloudResumePosition {
