@@ -25,11 +25,23 @@ enum ReaderSettingsMenu {
         let image = UIImage(systemName: "gearshape")
         let item = UIBarButtonItem(title: title, image: image, menu: createMenu(true))
         item.accessibilityLabel = title
-        let overflowContent = UIDeferredMenuElement.uncached { completion in
-            completion(createMenu(false).children)
+        // The overflow menu isn't disabled with the item, so its options are disabled while the item is.
+        let overflowContent = UIDeferredMenuElement.uncached { [weak item] completion in
+            let children = createMenu(false).children
+            completion(item?.isEnabled == true ? children : children.map(disabled))
         }
         item.menuRepresentation = UIMenu(title: title, image: image, children: [overflowContent])
         return item
+    }
+
+    private static func disabled(_ element: UIMenuElement) -> UIMenuElement {
+        if let menu = element as? UIMenu {
+            return menu.replacingChildren(menu.children.map(disabled))
+        }
+        if let action = element as? UIAction {
+            action.attributes.insert(.disabled)
+        }
+        return element
     }
 
     /// Creates the menu with given settings `sections`, followed by `actions`. If `keepsMenuPresented` is false, `.keepsMenuPresented` is
