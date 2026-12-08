@@ -169,7 +169,7 @@ extension ParentWithSidebarController {
             annotationToolbarHandler?.recalculateConstraints()
         }
 
-        if let button = navigationItem.leftBarButtonItems?.first(where: { $0.tag == sidebarButtonTag }) {
+        if let button = navigationBarLeadingItems.first(where: { $0.tag == sidebarButtonTag }) {
             setupAccessibility(forSidebarButton: button)
         }
 
