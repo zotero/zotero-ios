@@ -19,39 +19,42 @@ enum ReaderSettingsMenu {
         let actions: [UIAction]
     }
 
-    /// - parameter createMenu: Creates the current settings menu, with options that keep it open when picked if `keepsMenuPresented` is true.
-    static func createBarButtonItem(createMenu: @escaping (_ keepsMenuPresented: Bool) -> UIMenu) -> UIBarButtonItem {
+    /// - parameter createMenu: Creates the current settings menu. It's called each time a menu is needed, so it must return new actions.
+    static func createBarButtonItem(createMenu: @escaping () -> UIMenu) -> UIBarButtonItem {
         let title = L10n.Accessibility.Pdf.settings
         let image = UIImage(systemName: "gearshape")
-        let item = UIBarButtonItem(title: title, image: image, menu: createMenu(true))
+        let item = UIBarButtonItem(title: title, image: image, menu: createMenu())
         item.accessibilityLabel = title
-        // The overflow menu isn't disabled with the item, so its options are disabled while the item is.
+        // The overflow menu can't be updated while open, so it closes when an option is picked. It isn't disabled with the item either, so its
+        // options are disabled while the item is.
         let overflowContent = UIDeferredMenuElement.uncached { [weak item] completion in
-            let children = createMenu(false).children
-            completion(item?.isEnabled == true ? children : children.map(disabled))
+            let isEnabled = item?.isEnabled == true
+            let children = createMenu().children.map { element in
+                updatingActions(in: element) { action in
+                    action.attributes.remove(.keepsMenuPresented)
+                    if !isEnabled {
+                        action.attributes.insert(.disabled)
+                    }
+                }
+            }
+            completion(children)
         }
         item.menuRepresentation = UIMenu(title: title, image: image, children: [overflowContent])
         return item
     }
 
-    private static func disabled(_ element: UIMenuElement) -> UIMenuElement {
+    private static func updatingActions(in element: UIMenuElement, update: (UIAction) -> Void) -> UIMenuElement {
         if let menu = element as? UIMenu {
-            return menu.replacingChildren(menu.children.map(disabled))
+            return menu.replacingChildren(menu.children.map { updatingActions(in: $0, update: update) })
         }
         if let action = element as? UIAction {
-            action.attributes.insert(.disabled)
+            update(action)
         }
         return element
     }
 
-    /// Creates the menu with given settings `sections`, followed by `actions`. If `keepsMenuPresented` is false, `.keepsMenuPresented` is
-    /// removed from all actions.
-    static func createMenu(sections: [Section], actions: [UIAction] = [], keepsMenuPresented: Bool = true) -> UIMenu {
-        if !keepsMenuPresented {
-            for action in sections.flatMap(\.actions) + actions {
-                action.attributes.remove(.keepsMenuPresented)
-            }
-        }
+    /// Creates the menu with given settings `sections`, followed by `actions`.
+    static func createMenu(sections: [Section], actions: [UIAction] = []) -> UIMenu {
         // A single setting shows its options right away, several are each a submenu showing the current option.
         let options: UIMenu.Options = sections.count == 1 ? [.displayInline, .singleSelection] : .singleSelection
         var elements: [UIMenuElement] = sections.map({ UIMenu(title: $0.title, image: UIImage(systemName: $0.imageName), options: options, children: $0.actions) })

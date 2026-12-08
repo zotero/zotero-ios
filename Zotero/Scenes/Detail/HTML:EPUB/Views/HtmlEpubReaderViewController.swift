@@ -151,8 +151,8 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         return createToolbarButton()
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        return ReaderSettingsMenu.createBarButtonItem { [weak self] keepsMenuPresented in
-            self?.createSettingsMenu(keepsMenuPresented: keepsMenuPresented) ?? UIMenu()
+        return ReaderSettingsMenu.createBarButtonItem { [weak self] in
+            self?.createSettingsMenu() ?? UIMenu()
         }
     }()
     private lazy var searchButton: UIBarButtonItem = {
@@ -702,7 +702,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         sourceContext?.sidebarVisibilityChanged(isSidebarVisible)
     }
 
-    private func createSettingsMenu(keepsMenuPresented: Bool = true) -> UIMenu {
+    private func createSettingsMenu() -> UIMenu {
         let sections = viewModel.state.settings.createMenuSections { [weak self] settings in
             self?.set(settings: settings)
         }
@@ -713,7 +713,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         let resetZoom = UIAction(title: L10n.Reader.Settings.Zoom.reset, image: UIImage(systemName: "arrow.left.and.right"), attributes: resetZoomAttributes) { [weak self] _ in
             self?.viewModel.process(action: .resetZoom)
         }
-        return ReaderSettingsMenu.createMenu(sections: sections, actions: [resetZoom], keepsMenuPresented: keepsMenuPresented)
+        return ReaderSettingsMenu.createMenu(sections: sections, actions: [resetZoom])
     }
 
     private func set(settings: HtmlEpubSettings) {

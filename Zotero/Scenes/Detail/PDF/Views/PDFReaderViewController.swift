@@ -142,8 +142,8 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         return share
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        let settings = ReaderSettingsMenu.createBarButtonItem { [weak self] keepsMenuPresented in
-            self?.createSettingsMenu(keepsMenuPresented: keepsMenuPresented) ?? UIMenu()
+        let settings = ReaderSettingsMenu.createBarButtonItem { [weak self] in
+            self?.createSettingsMenu() ?? UIMenu()
         }
         settings.isEnabled = !viewModel.state.document.isLocked
         return settings
@@ -728,11 +728,11 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         }
     }
 
-    private func createSettingsMenu(keepsMenuPresented: Bool = true) -> UIMenu {
+    private func createSettingsMenu() -> UIMenu {
         let sections = viewModel.state.settings.createMenuSections { [weak self] settings in
             self?.viewModel.process(action: .setSettings(settings: settings))
         }
-        return ReaderSettingsMenu.createMenu(sections: sections, keepsMenuPresented: keepsMenuPresented)
+        return ReaderSettingsMenu.createMenu(sections: sections)
     }
 
     /// Presents the structured text of this document in its own reader, full screen over this one. This reader is shown again when that one is
