@@ -75,7 +75,14 @@ extension ParentWithSidebarController {
     func applyNavigationBarButtons(windowSize: CGSize) {
         let spacer = UIBarButtonItem(systemItem: .flexibleSpace, primaryAction: nil, menu: nil)
 
-        if windowSize.width < 385 {
+        if #available(iOS 26.0, *) {
+            // When built with Xcode 26, on iOS 26+ an optional group can stay hidden without an overflow menu after a live window resize, so every item gets its own
+            // fixed group, and the system moves the ones that don't fit into the overflow menu.
+            navigationItem.leftBarButtonItems = nil
+            navigationItem.rightBarButtonItems = nil
+            navigationItem.leadingItemGroups = navigationBarLeadingItems.map { $0.creatingFixedGroup() }
+            navigationItem.trailingItemGroups = (navigationBarTrailingFixedItems + navigationBarOverflowItems).map { $0.creatingFixedGroup() }
+        } else if windowSize.width < 385 {
             navigationItem.leftBarButtonItems = nil
             navigationItem.rightBarButtonItems = nil
 
