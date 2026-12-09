@@ -11,8 +11,22 @@ import SwiftUI
 struct GeneralSettingsView: View {
     @EnvironmentObject var viewModel: ViewModel<GeneralSettingsActionHandler>
 
+    weak var coordinatorDelegate: SettingsCoordinatorDelegate?
+
     var body: some View {
         Form {
+            Section(footer: viewModel.state.isLanguageRestartPending ? Text(L10n.Settings.General.languageRestartMessage) : nil) {
+                Button {
+                    coordinatorDelegate?.showLanguageSettings(viewModel: viewModel)
+                } label: {
+                    SettingsListButtonRow(
+                        text: L10n.Settings.General.language,
+                        detailText: viewModel.state.language.flatMap({ AppLanguage.nativeName(for: $0) }) ?? L10n.Settings.General.languageSystemDefault,
+                        enabled: true
+                    )
+                }
+            }
+
             SettingsToggleRow(
                 title: L10n.Settings.General.showSubcollectionsTitle,
                 subtitle: nil,
