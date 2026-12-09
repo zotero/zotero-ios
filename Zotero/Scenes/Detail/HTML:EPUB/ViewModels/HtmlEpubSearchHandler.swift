@@ -41,6 +41,10 @@ extension HtmlEpubSearchHandler: DocumentSearchHandler {
         return viewModel.state.documentSearchResults.count
     }
 
+    var isEmpty: Bool {
+        return viewModel.state.documentSearchResults.isEmpty
+    }
+
     func result(at index: Int) -> DocumentSearchResult? {
         guard index < viewModel.state.documentSearchResults.count else { return nil }
         return viewModel.state.documentSearchResults[index]

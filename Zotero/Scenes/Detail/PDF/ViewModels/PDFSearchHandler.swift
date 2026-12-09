@@ -31,6 +31,10 @@ extension PDFSearchHandler: DocumentSearchHandler {
         return results.count
     }
 
+    var isEmpty: Bool {
+        return results.isEmpty
+    }
+
     func result(at index: Int) -> DocumentSearchResult? {
         guard index >= 0 && index < results.count else { return nil }
         return DocumentSearchResult(pdfResult: results[index])

@@ -169,7 +169,8 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
                 isHighlighterOverlayVisible: readAloudHandler?.isHighlighterOverlayVisible == true,
                 isSpeechActive: speechState?.isSpeaking == true || speechState?.isPaused == true,
                 hasBackActions: intraDocumentNavigationHandler?.hasBackActions == true,
-                hasForwardActions: intraDocumentNavigationHandler?.hasForwardActions == true
+                hasForwardActions: intraDocumentNavigationHandler?.hasForwardActions == true,
+                hasSearchResults: coordinatorDelegate?.hasDocumentSearchResults == true
             )
         )
     }
@@ -795,6 +796,12 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         switch action {
         case .search:
             showSearch(text: nil)
+
+        case .findNext:
+            coordinatorDelegate?.selectDocumentSearchResult(.next)
+
+        case .findPrevious:
+            coordinatorDelegate?.selectDocumentSearchResult(.previous)
 
         case .navigateBack:
             documentController?.performBackAction()

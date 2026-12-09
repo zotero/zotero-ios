@@ -41,6 +41,7 @@ struct DocumentSearchResult {
 protocol DocumentSearchHandler: AnyObject {
     var delegate: DocumentSearchDataSourceDelegate? { get set }
     var count: Int { get }
+    var isEmpty: Bool { get }
 
     func result(at index: Int) -> DocumentSearchResult?
     func search(for string: String)
@@ -49,6 +50,11 @@ protocol DocumentSearchHandler: AnyObject {
 }
 
 final class DocumentSearchViewController: UIViewController {
+    enum Direction {
+        case next
+        case previous
+    }
+
     private static let cellId = "SearchCell"
     private let disposeBag: DisposeBag
 
@@ -56,6 +62,11 @@ final class DocumentSearchViewController: UIViewController {
     private weak var tableView: UITableView!
     private weak var searchBar: UISearchBar!
     private var footerLabel: UILabel!
+    /// Index of the result which was last shown in the document. Reset when results change.
+    private var selectedIndex: Int?
+    var hasResults: Bool {
+        return !handler.isEmpty
+    }
 
     var text: String? {
         didSet {
@@ -70,7 +81,11 @@ final class DocumentSearchViewController: UIViewController {
     }
 
     override var keyCommands: [UIKeyCommand]? {
-        [.init(title: L10n.Pdf.Search.dismiss, action: #selector(dismissSearch), input: UIKeyCommand.inputEscape)]
+        [
+            .init(title: L10n.Pdf.Search.dismiss, action: #selector(dismissSearch), input: UIKeyCommand.inputEscape),
+            .init(title: L10n.Pdf.Search.findNext, action: #selector(selectNextResult), input: "g", modifierFlags: .command),
+            .init(title: L10n.Pdf.Search.findPrevious, action: #selector(selectPreviousResult), input: "g", modifierFlags: [.command, .shift])
+        ]
     }
 
     init(text: String?, handler: DocumentSearchHandler) {
@@ -157,6 +172,9 @@ final class DocumentSearchViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         searchBar.becomeFirstResponder()
+        if let selectedIndex, selectedIndex < tableView.numberOfRows(inSection: 0) {
+            tableView.selectRow(at: IndexPath(row: selectedIndex, section: 0), animated: false, scrollPosition: .middle)
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -172,6 +190,39 @@ final class DocumentSearchViewController: UIViewController {
 
     @objc private func dismissSearch() {
         dismiss(animated: true)
+    }
+
+    @objc private func selectNextResult() {
+        selectResult(.next)
+    }
+
+    @objc private func selectPreviousResult() {
+        selectResult(.previous)
+    }
+
+    /// Shows the next or previous result in the document, wrapping around at either end. Without a selected result, starts from the first or last one.
+    func selectResult(_ direction: Direction) {
+        let count = handler.count
+        guard count > 0 else { return }
+        let index: Int
+        switch (direction, selectedIndex) {
+        case (.next, .some(let selectedIndex)):
+            index = (selectedIndex + 1) % count
+
+        case (.previous, .some(let selectedIndex)):
+            index = (selectedIndex - 1 + count) % count
+
+        case (.next, .none):
+            index = 0
+
+        case (.previous, .none):
+            index = count - 1
+        }
+        selectedIndex = index
+        if isViewLoaded, view.window != nil {
+            tableView.selectRow(at: IndexPath(row: index, section: 0), animated: true, scrollPosition: .middle)
+        }
+        handler.select(index: index)
     }
 }
 
@@ -194,6 +245,7 @@ extension DocumentSearchViewController: UITableViewDataSource, UITableViewDelega
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        selectedIndex = indexPath.row
         dismiss(animated: true) {
             self.handler.select(index: indexPath.row)
         }
@@ -220,6 +272,7 @@ extension DocumentSearchViewController: DocumentSearchDataSourceDelegate {
     }
     
     func dataChanged() {
+        selectedIndex = nil
         tableView.reloadData()
     }
 }

@@ -61,6 +61,8 @@ protocol ReaderCoordinatorDelegate: AnyObject {
         userInterfaceStyle: UIUserInterfaceStyle,
         valueChanged: @escaping (String?, Float?) -> Void
     )
+    var hasDocumentSearchResults: Bool { get }
+    func selectDocumentSearchResult(_ direction: DocumentSearchViewController.Direction)
 }
 
 protocol ReaderSidebarCoordinatorDelegate: AnyObject {
@@ -105,6 +107,14 @@ protocol ReaderCoordinator: Coordinator, ReaderCoordinatorDelegate, ReaderSideba
 }
 
 extension ReaderCoordinator {
+    var hasDocumentSearchResults: Bool {
+        return searchController?.hasResults == true
+    }
+
+    func selectDocumentSearchResult(_ direction: DocumentSearchViewController.Direction) {
+        searchController?.selectResult(direction)
+    }
+
     func showSearch(text: String?, sender: UIBarButtonItem, userInterfaceStyle: UIUserInterfaceStyle, createHandler: @escaping () -> DocumentSearchHandler) {
         DDLogInfo("ReaderCoordinator: show search")
 

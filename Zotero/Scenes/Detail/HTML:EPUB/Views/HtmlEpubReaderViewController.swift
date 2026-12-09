@@ -83,6 +83,13 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     /// again on the view which replaces the current one when reading mode is switched.
     private var readAloudSpotlight: (sdtStart: [Int], sdtEnd: [Int])?
     private weak var speechHighlighterTopConstraint: NSLayoutConstraint?
+    private lazy var keyCommandsHandler: DocumentKeyCommandsHandler = {
+        let handler = DocumentKeyCommandsHandler()
+        handler.onAction = { [weak self] action in
+            self?.performKeyCommandAction(action)
+        }
+        return handler
+    }()
     let disposeBag: DisposeBag
 
     weak var documentController: HtmlEpubDocumentViewController?
@@ -169,18 +176,15 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         }
         search.rx.tap
             .subscribe(onNext: { [weak self] _ in
-                guard let self, let documentController else { return }
-                coordinatorDelegate?.showSearch(
-                    viewModel: viewModel,
-                    documentController: documentController,
-                    text: nil,
-                    sender: searchButton,
-                    userInterfaceStyle: presentedUserInterfaceStyle(for: viewModel.state.settings.appearance)
-                )
+                self?.showSearch()
             })
             .disposed(by: disposeBag)
         return search
     }()
+
+    override var keyCommands: [UIKeyCommand]? {
+        return keyCommandsHandler.searchKeyCommands(hasSearchResults: coordinatorDelegate?.hasDocumentSearchResults == true)
+    }
 
     // MARK: - Lifecycle
 
@@ -722,6 +726,17 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         sourceContext?.appearanceChanged(settings.appearance)
     }
 
+    private func showSearch() {
+        guard let documentController else { return }
+        coordinatorDelegate?.showSearch(
+            viewModel: viewModel,
+            documentController: documentController,
+            text: nil,
+            sender: searchButton,
+            userInterfaceStyle: presentedUserInterfaceStyle(for: viewModel.state.settings.appearance)
+        )
+    }
+
     private func close() {
         guard let sourceContext else {
             navigationController?.presentingViewController?.dismiss(animated: true)
@@ -767,6 +782,29 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     private func updateNavigationBarTrailingItems() {
         navigationBarOverflowItems = [searchButton, settingsButton]
         navigationBarTrailingFixedItems = viewModel.state.library.metadataEditable ? [toolbarButton] : []
+    }
+}
+
+extension HtmlEpubReaderViewController: DocumentKeyCommandResponder {
+    func handleDocumentKeyCommand(_ sender: UIKeyCommand) {
+        keyCommandsHandler.handle(sender)
+    }
+
+    private func performKeyCommandAction(_ action: DocumentKeyCommandsHandler.Action) {
+        switch action {
+        case .search:
+            showSearch()
+
+        case .findNext:
+            coordinatorDelegate?.selectDocumentSearchResult(.next)
+
+        case .findPrevious:
+            coordinatorDelegate?.selectDocumentSearchResult(.previous)
+
+        default:
+            // Only search commands are created for this reader.
+            break
+        }
     }
 }
 
