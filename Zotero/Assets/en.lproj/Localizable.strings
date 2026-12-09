@@ -336,6 +336,11 @@
 "settings.general.open_links_in_external_browser" = "Open Links in External Browser";
 "settings.general.autoempty_title" = "Delete Items in Trash";
 "settings.general.never" = "Never";
+"settings.general.language" = "Language";
+"settings.general.language_system_default" = "System Default";
+"settings.general.language_footer" = "By default, Zotero uses the first supported language from your device’s Language & Region settings. You can choose a different language for Zotero here.";
+"settings.general.language_restart_title" = "Restart Zotero";
+"settings.general.language_restart_message" = "The new language will be used after Zotero is restarted. Open the app switcher, swipe Zotero away, and open it again.";
 "settings.item_count" = "Item count";
 "settings.item_count_subtitle" = "Show item count for all collections.";
 "settings.sync.title" = "Account";
