@@ -233,7 +233,10 @@ struct HtmlEpubReaderState: ViewModelState {
     var currentPage: PageInfo?
     var pagesCount: Int?
     var interfaceStyle: UIUserInterfaceStyle
-    var scale: Double?
+    /// Reader document type (`epub`, `snapshot`) of a loaded document, `nil` in standalone reading mode.
+    var documentType: String?
+    /// Scale shown in the view, so that view state updates which don't change it aren't stored as zooms.
+    var scale: Double
     /// Whether the document is zoomed, as reported by the view.
     var canZoomReset: Bool
 
@@ -294,7 +297,7 @@ struct HtmlEpubReaderState: ViewModelState {
         outlines = []
         outlineSearch = ""
         documentSearchResults = []
-        scale = nil
+        scale = 1
         canZoomReset = false
 
         switch libraryId {
