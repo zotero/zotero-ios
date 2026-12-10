@@ -30,6 +30,10 @@ protocol ItemsTableViewDataSource: UITableViewDataSource {
     var handler: ItemsTableViewHandler? { get set }
 
     func object(at index: Int) -> ItemsTableViewObject?
+    /// Stable identifier of the object at given index, used to find the object again after the table changes.
+    func identifier(at index: Int) -> AnyHashable?
+    /// Current index of the object with given identifier.
+    func index(of identifier: AnyHashable) -> Int?
     func tapAction(for indexPath: IndexPath) -> ItemsTableViewHandler.TapAction?
     func createTrailingCellActions(at index: Int) -> [ItemAction]?
     func createContextMenuActions(at index: Int) -> [ItemAction]
@@ -102,16 +106,30 @@ final class ItemsTableViewHandler: NSObject {
         tableView.reloadData()
     }
 
-    private func createContextMenu(at indexPath: IndexPath) -> UIMenu {
+    /// Resolves the current index path of the object with given identifier, so that actions created earlier apply to the same object even if rows moved in the meantime.
+    private func indexPath(for identifier: AnyHashable) -> IndexPath? {
+        return dataSource.index(of: identifier).flatMap({ IndexPath(row: $0, section: 0) })
+    }
+
+    private func process(action: ItemAction.Kind, for identifier: AnyHashable, contextualActionCompletion: ItemContextualActionCompletion?) {
+        guard let indexPath = indexPath(for: identifier) else {
+            contextualActionCompletion?(false)
+            return
+        }
+        delegate.process(action: action, at: indexPath, contextualActionCompletion: contextualActionCompletion)
+    }
+
+    private func createContextMenu(for identifier: AnyHashable) -> UIMenu? {
+        guard let indexPath = indexPath(for: identifier) else { return nil }
         let actions: [UIAction] = dataSource.createContextMenuActions(at: indexPath.row).map({ action in
             return UIAction(title: action.title, image: action.image, attributes: (action.isDestructive ? .destructive : [])) { [weak self] _ in
-                self?.delegate.process(action: action.type, at: indexPath, contextualActionCompletion: nil)
+                self?.process(action: action.type, for: identifier, contextualActionCompletion: nil)
             }
         })
         return UIMenu(title: "", children: actions)
     }
 
-    private func createSwipeConfiguration(from itemActions: [ItemAction], at indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+    private func createSwipeConfiguration(from itemActions: [ItemAction], for identifier: AnyHashable) -> UISwipeActionsConfiguration? {
         guard !tableView.isEditing && delegate.library.metadataEditable else { return nil }
         let actions = itemActions.map({ action -> UIContextualAction in
             let contextualAction = UIContextualAction(style: (action.isDestructive ? .destructive : .normal), title: action.title, handler: { [weak self] _, _, completion in
@@ -119,7 +137,7 @@ final class ItemsTableViewHandler: NSObject {
                     completion(false)
                     return
                 }
-                delegate.process(action: action.type, at: indexPath, contextualActionCompletion: completion)
+                process(action: action.type, for: identifier, contextualActionCompletion: completion)
             })
             contextualAction.image = action.image
             switch action.type {
@@ -197,6 +215,12 @@ final class ItemsTableViewHandler: NSObject {
         cell.set(subtitle: subtitle)
     }
 
+    func performTapAction(for identifier: AnyHashable) -> Bool {
+        guard let indexPath = indexPath(for: identifier) else { return false }
+        performTapAction(forIndexPath: indexPath)
+        return true
+    }
+
     func performTapAction(forIndexPath indexPath: IndexPath) {
         guard let action = dataSource.tapAction(for: indexPath) else {
             tableView.deselectRow(at: indexPath, animated: true)
@@ -272,14 +296,17 @@ extension ItemsTableViewHandler: UITableViewDelegate {
     }
 
     func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
-        guard !tableView.isEditing else { return nil }
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ -> UIMenu? in
-            return self.createContextMenu(at: indexPath)
+        guard !tableView.isEditing, indexPath.count == 2, let identifier = dataSource.identifier(at: indexPath.row) else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ -> UIMenu? in
+            return self?.createContextMenu(for: identifier)
         }
     }
 
     func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        return dataSource.createTrailingCellActions(at: indexPath.row).flatMap({ createSwipeConfiguration(from: $0, at: indexPath) })
+        // Accessibility can query swipe actions for a cell while batch updates are in progress. UIKit then can't resolve the cell's index path and passes `nil`,
+        // which is bridged to an empty `IndexPath`. Accessing `row` of such index path traps.
+        guard indexPath.count == 2, let identifier = dataSource.identifier(at: indexPath.row) else { return nil }
+        return dataSource.createTrailingCellActions(at: indexPath.row).flatMap({ createSwipeConfiguration(from: $0, for: identifier) })
     }
 }
 
