@@ -205,3 +205,12 @@ extension RLastReadAloudPosition: Deletable {
         }
     }
 }
+
+/// Object which can be moved to trash. `trash` has to be a persisted property, so that it can be used in database queries.
+protocol Trashable: AnyObject {
+    var trash: Bool { get }
+}
+
+extension RItem: Trashable {}
+
+extension RCollection: Trashable {}

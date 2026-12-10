@@ -24,3 +24,19 @@ struct MarkObjectsAsDeletedDbRequest<Obj: DeletableObject&Updatable>: DbRequest 
         }
     }
 }
+
+/// Marks only objects which are still in trash as deleted. Objects restored in the meantime (e.g. by sync while a deletion confirmation was shown) are skipped.
+struct MarkTrashedObjectsAsDeletedDbRequest<Obj: DeletableObject&Updatable&Trashable>: DbRequest {
+    let keys: [String]
+    let libraryId: LibraryIdentifier
+
+    var needsWrite: Bool { return true }
+
+    func process(in database: Realm) throws {
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [.keys(keys, in: libraryId), .isTrash(true), .deleted(false)])
+        for object in database.objects(Obj.self).filter(predicate) {
+            object.deleted = true
+            object.changeType = .user
+        }
+    }
+}
