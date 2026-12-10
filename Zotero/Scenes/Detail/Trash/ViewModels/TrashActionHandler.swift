@@ -435,10 +435,10 @@ final class TrashActionHandler: BaseItemsActionHandler, ViewModelActionHandler {
         let (items, collections) = split(keys: keys)
         var requests: [DbRequest] = []
         if !items.isEmpty {
-            requests.append(MarkObjectsAsDeletedDbRequest<RItem>(keys: items, libraryId: viewModel.state.library.identifier))
+            requests.append(MarkTrashedObjectsAsDeletedDbRequest<RItem>(keys: items, libraryId: viewModel.state.library.identifier))
         }
         if !collections.isEmpty {
-            requests.append(MarkObjectsAsDeletedDbRequest<RCollection>(keys: collections, libraryId: viewModel.state.library.identifier))
+            requests.append(MarkTrashedObjectsAsDeletedDbRequest<RCollection>(keys: collections, libraryId: viewModel.state.library.identifier))
         }
 
         perform(writeRequests: requests) { [weak self, weak viewModel] error in
