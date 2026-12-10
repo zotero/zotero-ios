@@ -22,6 +22,8 @@ protocol HtmlEpubReaderContainerDelegate: AnyObject {
     func documentContentInitialized(didSucceed: Bool)
     func toggleInterfaceVisibility()
     func setReaderBackground(color: UIColor)
+    /// Reports that the position in the document changed, once scrolling settles.
+    func documentPositionChanged()
     /// Starts reading aloud at the text selection the action was invoked on, given as the source position the reader
     /// reported for it. Nil when there is no selection, in which case reading starts where the reader is.
     func startReadAloudFromSelection(sourcePosition: ReaderSourcePosition?)
@@ -93,6 +95,13 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     /// Document fills to the bottom of the screen; its constant lifts it above the read aloud toolbar when shown.
     private var documentBottom: NSLayoutConstraint?
     private var pageIndicatorBottom: NSLayoutConstraint?
+    private var intraDocumentNavigationHandler: IntraDocumentNavigationButtonsHandler?
+    /// The view keeps the locations to go forward to when the user moves away from where back navigation took them, but the PDF reader drops them,
+    /// as a browser does. Forward is hidden after the user moves away, until the navigation history changes again.
+    private var isForwardHiddenAfterManualPositionChange = false
+    /// When something other than the user last moved the document: a change of the navigation history, back or forward navigation requested here,
+    /// or a change of the space available to the document. Position changes shortly after it don't come from the user.
+    private var lastNonUserPositionChangeDate: Date?
     weak var annotationToolbarController: AnnotationToolbarViewController?
     var annotationToolbarHandler: AnnotationToolbarHandler?
     weak var sidebarController: HtmlEpubSidebarViewController?
@@ -358,11 +367,27 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             pageIndicatorLabel.textAlignment = .center
             pageIndicator.addSubview(pageIndicatorLabel)
 
+            let intraDocumentNavigationHandler = IntraDocumentNavigationButtonsHandler(
+                back: { [weak self] in
+                    self?.navigateBack()
+                },
+                forward: { [weak self] in
+                    self?.navigateForward()
+                },
+                delegate: self
+            )
+            intraDocumentNavigationHandler.interfaceIsVisible = statusBarVisible
+            intraDocumentNavigationHandler.set(hasBackActions: false, hasForwardActions: false)
+            let backButton = intraDocumentNavigationHandler.backButton
+            let forwardButton = intraDocumentNavigationHandler.forwardButton
+
             add(controller: documentController)
             add(controller: annotationToolbar)
             view.addSubview(documentController.view)
             view.addSubview(annotationToolbar.view)
             view.addSubview(pageIndicator)
+            view.addSubview(backButton)
+            view.addSubview(forwardButton)
 
             let documentLeftConstraint = documentController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor)
             let documentTopConstraint = documentController.view.topAnchor.constraint(equalTo: view.topAnchor)
@@ -381,7 +406,12 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
                 pageIndicatorLabel.topAnchor.constraint(equalTo: pageIndicator.topAnchor, constant: 6),
                 pageIndicator.bottomAnchor.constraint(equalTo: pageIndicatorLabel.bottomAnchor, constant: 6),
                 pageIndicatorLabel.leadingAnchor.constraint(equalTo: pageIndicator.leadingAnchor, constant: 12),
-                pageIndicator.trailingAnchor.constraint(equalTo: pageIndicatorLabel.trailingAnchor, constant: 12)
+                pageIndicator.trailingAnchor.constraint(equalTo: pageIndicatorLabel.trailingAnchor, constant: 12),
+                backButton.leadingAnchor.constraint(equalTo: documentController.view.leadingAnchor, constant: 20),
+                documentController.view.bottomAnchor.constraint(equalTo: backButton.bottomAnchor, constant: 40),
+                forwardButton.trailingAnchor.constraint(equalTo: documentController.view.trailingAnchor, constant: -20),
+                forwardButton.heightAnchor.constraint(equalTo: backButton.heightAnchor),
+                forwardButton.centerYAnchor.constraint(equalTo: backButton.centerYAnchor)
             ])
 
             self.documentController = documentController
@@ -392,6 +422,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             self.pageIndicatorLabel = pageIndicatorLabel
             self.documentBottom = documentBottom
             self.pageIndicatorBottom = pageIndicatorBottom
+            self.intraDocumentNavigationHandler = intraDocumentNavigationHandler
             annotationToolbarHandler = AnnotationToolbarHandler(controller: annotationToolbar, delegate: self)
             annotationToolbarHandler!.performInitialLayout()
         }
@@ -484,11 +515,13 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         guard viewIfLoaded != nil else { return }
 
         applyNavigationBarButtons(windowSize: size)
+        lastNonUserPositionChangeDate = Date()
 
         coordinator.animate(alongsideTransition: { [weak self] _ in
             guard let self else { return }
             updateStatusBarHeight(allowZero: true)
             annotationToolbarHandler?.viewWillTransitionToNewSize()
+            intraDocumentNavigationHandler?.containerViewWillTransitionToNewSize()
             updateContainerInsets(force: true)
         }, completion: { [weak self] _ in
             guard let self else { return }
@@ -551,6 +584,12 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             if let pageIndex = state.currentPage?.index {
                 sourceContext?.pageChanged(pageIndex)
             }
+        }
+
+        if state.changes.contains(.navigationHistory) {
+            lastNonUserPositionChangeDate = Date()
+            isForwardHiddenAfterManualPositionChange = false
+            updateIntraDocumentNavigationButtons()
         }
 
         if state.changes.contains(.popover) {
@@ -655,6 +694,31 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     }
 
     // MARK: - Actions
+
+    /// For how long after `lastNonUserPositionChangeDate` position changes are not attributed to the user. The view reports position changes once scrolling settles.
+    private static let nonUserPositionChangeInterval: TimeInterval = 1.5
+
+    private func navigateBack() {
+        lastNonUserPositionChangeDate = Date()
+        documentController?.navigateBack()
+        // Going back always leaves a location to go forward to.
+        isForwardHiddenAfterManualPositionChange = false
+        intraDocumentNavigationHandler?.set(hasBackActions: viewModel.state.canNavigateBack, hasForwardActions: true)
+        intraDocumentNavigationHandler?.backActionExecuted()
+    }
+
+    private func navigateForward() {
+        lastNonUserPositionChangeDate = Date()
+        documentController?.navigateForward()
+        intraDocumentNavigationHandler?.forwardActionExecuted()
+    }
+
+    private func updateIntraDocumentNavigationButtons() {
+        intraDocumentNavigationHandler?.set(
+            hasBackActions: viewModel.state.canNavigateBack,
+            hasForwardActions: viewModel.state.canNavigateForward && !isForwardHiddenAfterManualPositionChange
+        )
+    }
 
     private func updateInterface(to settings: HtmlEpubSettings) {
         navigationController?.overrideUserInterfaceStyle = readerUserInterfaceStyle(for: settings.appearance)
@@ -917,6 +981,19 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
         view.backgroundColor = color
     }
 
+    func documentPositionChanged() {
+        if let lastNonUserPositionChangeDate, Date().timeIntervalSince(lastNonUserPositionChangeDate) < Self.nonUserPositionChangeInterval {
+            intraDocumentNavigationHandler?.pageChanged(.programmatic)
+            return
+        }
+        // Following a link or going back or forward changes the history, so other position changes come from the user.
+        if viewModel.state.canNavigateForward && !isForwardHiddenAfterManualPositionChange {
+            isForwardHiddenAfterManualPositionChange = true
+            updateIntraDocumentNavigationButtons()
+        }
+        intraDocumentNavigationHandler?.pageChanged(.manual)
+    }
+
     func toggleInterfaceVisibility() {
         let isHidden = !(navigationController?.navigationBar.isHidden ?? false)
         let shouldChangeNavigationBarVisibility = !toolbarState.visible || toolbarState.position != .pinned
@@ -928,6 +1005,9 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
 
         isChangingInterfaceVisibility = true
         statusBarVisible = !isHidden
+        // Showing or hiding the interface changes the document insets, which moves the document.
+        lastNonUserPositionChangeDate = Date()
+        intraDocumentNavigationHandler?.interfaceIsVisible = !isHidden
         annotationToolbarHandler?.interfaceVisibilityDidChange()
         updateContainerInsets(force: true)
 
@@ -954,6 +1034,12 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
         }
 
         readAloudHandler?.readAloudControlsShouldChange(isNavbarHidden: isHidden)
+    }
+}
+
+extension HtmlEpubReaderViewController: IntraDocumentNavigationButtonsHandlerDelegate {
+    var sidebarView: UIView? {
+        return sidebarController?.view
     }
 }
 
@@ -988,6 +1074,7 @@ extension HtmlEpubReaderViewController: ParentWithSidebarController {
         self.sidebarController = sidebarController
         sidebarControllerLeft = sidebarLeftConstraint
         view.layoutIfNeeded()
+        intraDocumentNavigationHandler?.updateButtonsZPosition()
     }
 }
 
