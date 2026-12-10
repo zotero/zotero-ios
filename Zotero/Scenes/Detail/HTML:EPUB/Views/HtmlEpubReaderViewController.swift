@@ -897,7 +897,7 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
         readingModeHandler?.documentContentInitialized(didSucceed: didSucceed)
         guard didSucceed, let handOff = sourceContext?.readAloudHandOff, let readAloudHandler else { return }
         // The structured text is displayed, so the sentence can be looked up in it and read on from there.
-        readAloudHandler.continueHandedOffSession(handOff, resolvedByReader: true)
+        readAloudHandler.continueHandedOffSession(handOff)
     }
 
     func show(url: URL) {
