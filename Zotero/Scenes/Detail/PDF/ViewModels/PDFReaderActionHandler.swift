@@ -81,13 +81,14 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     }
 
     unowned let dbStorage: DbStorage
-    private unowned let annotationPreviewController: AnnotationPreviewController
+    unowned let annotationPreviewController: AnnotationPreviewController
     unowned let pdfThumbnailController: PDFThumbnailController
     private unowned let htmlAttributedStringConverter: HtmlAttributedStringConverter
     private unowned let schemaController: SchemaController
     private unowned let fileStorage: FileStorage
     private unowned let idleTimerController: IdleTimerController
     private unowned let dateParser: DateParser
+    private unowned let lastReadWatcher: LastReadWatcher
     let backgroundQueue: DispatchQueue
     private let disposeBag: DisposeBag
 
@@ -95,7 +96,13 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     private var pageDebounceDisposeBag: DisposeBag?
     private var freeTextAnnotationRotationDebounceDisposeBagByKey: [String: DisposeBag]
     private var debouncedFreeTextAnnotationAndChangesByKey: [String: ([String], PSPDFKit.FreeTextAnnotation)]
-    weak var delegate: (PDFReaderContainerDelegate & AnnotationBoundingBoxConverter)?
+    weak var delegate: PDFReaderContainerDelegate?
+    private(set) var annotationProvider: PDFReaderAnnotationProvider?
+    /// `true` while reading mode is presented over this reader.
+    private var isReadingModePresented = false
+    /// Number of document changes per annotation key which were not written to the database yet. While an annotation has pending writes, the document
+    /// is ahead of the database, so database changes of that annotation are not applied to the document.
+    private var pendingDocumentWriteCountByKey: [String: Int] = [:]
 
     init(
         dbStorage: DbStorage,
@@ -105,7 +112,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         schemaController: SchemaController,
         fileStorage: FileStorage,
         idleTimerController: IdleTimerController,
-        dateParser: DateParser
+        dateParser: DateParser,
+        lastReadWatcher: LastReadWatcher
     ) {
         self.dbStorage = dbStorage
         self.annotationPreviewController = annotationPreviewController
@@ -115,6 +123,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         self.fileStorage = fileStorage
         self.idleTimerController = idleTimerController
         self.dateParser = dateParser
+        self.lastReadWatcher = lastReadWatcher
         backgroundQueue = DispatchQueue(label: "org.zotero.Zotero.PDFReaderActionHandler.queue", qos: .userInteractive)
         pdfDisposeBag = DisposeBag()
         freeTextAnnotationRotationDebounceDisposeBagByKey = [:]
@@ -128,14 +137,11 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
     func process(action: PDFReaderAction, in viewModel: ViewModel<PDFReaderActionHandler>) {
         switch action {
-        case .loadDocumentData(let boundingBoxConverter):
-            loadDocumentData(boundingBoxConverter: boundingBoxConverter, in: viewModel)
+        case .prepareDocumentProvider:
+            prepareDocumentProvider(in: viewModel)
 
-        case .startObservingAnnotationPreviewChanges:
-            observePreviews(in: viewModel)
-
-        case .searchAnnotations(let term):
-            search(for: term, in: viewModel)
+        case .loadDocumentData:
+            loadDocumentData(in: viewModel)
 
         case .selectAnnotation(let key):
             guard !viewModel.state.sidebarEditingEnabled && key != viewModel.state.selectedAnnotationKey else { return }
@@ -148,24 +154,17 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         case .deselectSelectedAnnotation:
             select(key: nil, didSelectInDocument: false, in: viewModel)
 
-        case .selectAnnotationDuringEditing(let key):
-            selectDuringEditing(key: key, in: viewModel)
-
-        case .deselectAnnotationDuringEditing(let key):
-            deselectDuringEditing(key: key, in: viewModel)
+        case .deselectSelectedAnnotationFromDocument:
+            select(key: nil, didSelectInDocument: true, in: viewModel)
 
         case .removeAnnotation(let key):
-            remove(key: key, in: viewModel)
+            removeAnnotations([key], in: viewModel)
 
-        case .removeSelectedAnnotations:
-            removeSelectedAnnotations(in: viewModel)
+        case .removeAnnotations(let keys):
+            removeAnnotations(keys, in: viewModel)
 
-        case .mergeSelectedAnnotations:
-            guard viewModel.state.sidebarEditingEnabled else { return }
-            mergeSelectedAnnotations(in: viewModel)
-
-        case .requestPreviews(let keys, let notify):
-            loadPreviews(for: keys, notify: notify, in: viewModel)
+        case .mergeAnnotations(let annotations):
+            mergeAnnotations(annotations, in: viewModel)
 
         case .parseAndCacheText(let key, let text, let font):
             updateTextCache(key: key, text: text, font: font, viewModel: viewModel, notifyListeners: false)
@@ -188,23 +187,23 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             set(fontSize: size, key: key, viewModel: viewModel)
 
         case .setCommentActive(let isActive):
-            guard viewModel.state.selectedAnnotationKey != nil else { return }
-            update(viewModel: viewModel) { state in
+            guard viewModel.state.selectedAnnotationKey != nil,
+                  viewModel.state.selectedAnnotationCommentActive != isActive
+            else { return }
+            update(viewModel: viewModel, notifyListeners: false) { state in
                 state.selectedAnnotationCommentActive = isActive
-                state.changes = .activeComment
             }
 
         case .setTags(let key, let tags):
             set(tags: tags, key: key, viewModel: viewModel)
 
-        case .updateAnnotationProperties(let key, let type, let color, let lineWidth, let fontSize, let pageLabel, let updateSubsequentLabels, let highlightText, let highlightFont):
+        case .updateAnnotationProperties(let key, let type, let color, let lineWidth, let fontSize, let pageLabel, let highlightText, let highlightFont):
             set(
                 type: type,
                 color: color,
                 lineWidth: lineWidth,
                 fontSize: fontSize,
                 pageLabel: pageLabel,
-                updateSubsequentLabels: updateSubsequentLabels,
                 highlightText: highlightText,
                 highlightFont: highlightFont,
                 key: key,
@@ -213,9 +212,6 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
         case .userInterfaceStyleChanged(let interfaceStyle):
             userInterfaceChanged(interfaceStyle: interfaceStyle, in: viewModel)
-
-        case .updateAnnotationPreviews:
-            storeAnnotationPreviewsIfNeeded(appearance: .from(appearanceMode: viewModel.state.settings.appearanceMode, interfaceStyle: viewModel.state.interfaceStyle), in: viewModel)
 
         case .setToolOptions(let hex, let size, let tool):
             setToolOptions(hex: hex, size: size, tool: tool, in: viewModel)
@@ -226,11 +222,11 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         case .createNote(let pageIndex, let origin):
             addNote(onPage: pageIndex, origin: origin, in: viewModel)
 
-        case .createHighlight(let pageIndex, let rects):
-            addHighlightOrUnderline(isHighlight: true, onPage: pageIndex, rects: rects, in: viewModel)
+        case .createHighlight(let pageIndex, let rects, let color):
+            addHighlightOrUnderline(isHighlight: true, onPage: pageIndex, rects: rects, explicitColor: color, in: viewModel)
 
-        case .createUnderline(let pageIndex, let rects):
-            addHighlightOrUnderline(isHighlight: false, onPage: pageIndex, rects: rects, in: viewModel)
+        case .createUnderline(let pageIndex, let rects, let color):
+            addHighlightOrUnderline(isHighlight: false, onPage: pageIndex, rects: rects, explicitColor: color, in: viewModel)
 
         case .setVisiblePage(let page, let userActionFromDocument, let fromThumbnailList):
             set(page: page, userActionFromDocument: userActionFromDocument, fromThumbnailList: fromThumbnailList, in: viewModel)
@@ -243,13 +239,6 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         case .export(let includeAnnotations):
             export(includeAnnotations: includeAnnotations, viewModel: viewModel)
 
-        case .clearTmpData:
-            /// Annotations which originate from document and are not synced generate their previews based on annotation UUID, which is in-memory and is not stored in PDF. So these previews are only
-            /// temporary and should be cleared when user closes the document.
-            annotationPreviewController.deleteAll(parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
-            // Clear page thumbnails
-            pdfThumbnailController.deleteAll(forKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
-
         case .setSettings(let settings):
             update(settings: settings, in: viewModel)
 
@@ -259,13 +248,28 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         case .setSidebarEditingEnabled(let enabled):
             setSidebar(editing: enabled, in: viewModel)
 
-        case .changeFilter(let filter):
-            set(filter: filter, in: viewModel)
+        case .filterAnnotations(let searchTerm, let filter):
+            filterAnnotations(with: searchTerm, filter: filter, in: viewModel)
+
+        case .deinitialiseReader:
+            pdfThumbnailController.stop(forKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
+            lastReadWatcher.submit(key: viewModel.state.key, libraryId: viewModel.state.library.identifier, date: Date())
+
+        case .setReadingModePresented(let isPresented):
+            let wasPresented = isReadingModePresented
+            isReadingModePresented = isPresented
+            if wasPresented && !isPresented {
+                // Reading position could change in reading mode, move the document to it.
+                update(viewModel: viewModel) { state in
+                    state.changes = .visiblePageFromReadingMode
+                }
+            }
 
         case .unlock(let password):
             let result = viewModel.state.document.unlock(withPassword: password)
             update(viewModel: viewModel) { state in
                 state.unlockSuccessful = result
+                state.unlockPassword = result ? password : nil
             }
         }
     }
@@ -278,207 +282,32 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             state.interfaceStyle = interfaceStyle
         }
         guard viewModel.state.settings.appearanceMode == .automatic else { return }
-        updateAnnotations(to: .from(appearanceMode: .automatic, interfaceStyle: interfaceStyle), in: viewModel)
+        updateAnnotations(to: viewModel.state.appearance, in: viewModel)
         update(viewModel: viewModel) { state in
             state.changes = .appearance
         }
     }
 
-    private func appearanceChanged(appearanceMode: ReaderSettingsState.Appearance, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        updateAnnotations(to: .from(appearanceMode: appearanceMode, interfaceStyle: viewModel.state.interfaceStyle), in: viewModel)
+    private func appearanceChanged(appearanceMode: ReaderSettings.Appearance, in viewModel: ViewModel<PDFReaderActionHandler>) {
+        updateAnnotations(to: viewModel.state.appearance, in: viewModel)
         update(viewModel: viewModel) { state in
             state.changes = .appearance
         }
     }
 
     private func updateAnnotations(to appearance: Appearance, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        viewModel.state.previewCache.removeAllObjects()
-        for (_, annotations) in viewModel.state.document.allAnnotations(of: AnnotationsConfig.supported) {
-            for annotation in annotations {
-                let baseColor = annotation.baseColor
-                let (color, alpha, blendMode) = AnnotationColorGenerator.color(
-                    from: UIColor(hex: baseColor),
-                    type: annotation.type.annotationType,
-                    appearance: appearance
-                )
-                annotation.color = color
-                annotation.alpha = alpha
-                if let blendMode {
-                    annotation.blendMode = blendMode
-                }
-            }
-        }
-        storeAnnotationPreviewsIfNeeded(appearance: appearance, in: viewModel)
-    }
-
-    private func storeAnnotationPreviewsIfNeeded(appearance: Appearance, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        let libraryId = viewModel.state.library.identifier
-        // Load annotation previews if needed.
-        for (_, annotations) in viewModel.state.document.allAnnotations(of: [.square, .ink, .freeText]) {
-            for annotation in annotations {
-                guard !annotationPreviewController.hasPreview(for: annotation.previewId, parentKey: viewModel.state.key, libraryId: libraryId, appearance: appearance) else { continue }
-                annotationPreviewController.store(for: annotation, parentKey: viewModel.state.key, libraryId: libraryId, appearance: appearance)
-            }
-        }
+        annotationProvider?.update(appearance: appearance)
     }
 
     // MARK: - Reader actions
 
-    private func selectDuringEditing(key: PDFReaderState.AnnotationKey, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard let annotation = viewModel.state.annotation(for: key) else { return }
-
-        let annotationDeletable = annotation.isSyncable && annotation.editability(currentUserId: viewModel.state.userId, library: viewModel.state.library) != .notEditable
-
-        update(viewModel: viewModel) { state in
-            if state.selectedAnnotationsDuringEditing.isEmpty {
-                state.deletionEnabled = annotationDeletable
-            } else {
-                state.deletionEnabled = state.deletionEnabled && annotationDeletable
-            }
-
-            state.selectedAnnotationsDuringEditing.insert(key)
-
-            if state.selectedAnnotationsDuringEditing.count == 1 {
-                state.mergingEnabled = false
-            } else {
-                state.mergingEnabled = selectedAnnotationsMergeable(selected: state.selectedAnnotationsDuringEditing, in: viewModel)
-            }
-
-            state.changes = .sidebarEditingSelection
-        }
-    }
-
-    private func deselectDuringEditing(key: PDFReaderState.AnnotationKey, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        update(viewModel: viewModel) { state in
-            state.selectedAnnotationsDuringEditing.remove(key)
-
-            if state.selectedAnnotationsDuringEditing.isEmpty {
-                if state.deletionEnabled {
-                    state.deletionEnabled = false
-                    state.changes = .sidebarEditingSelection
-                }
-
-                if state.mergingEnabled {
-                    state.mergingEnabled = false
-                    state.changes = .sidebarEditingSelection
-                }
-            } else {
-                // Check whether deletion state changed after removing this annotation
-                let deletionEnabled = selectedAnnotationsDeletable(selected: state.selectedAnnotationsDuringEditing, in: viewModel)
-
-                if state.deletionEnabled != deletionEnabled {
-                    state.deletionEnabled = deletionEnabled
-                    state.changes = .sidebarEditingSelection
-                }
-
-                if state.selectedAnnotationsDuringEditing.count == 1 {
-                    if state.mergingEnabled {
-                        state.mergingEnabled = false
-                        state.changes = .sidebarEditingSelection
-                    }
-                } else {
-                    state.mergingEnabled = selectedAnnotationsMergeable(selected: state.selectedAnnotationsDuringEditing, in: viewModel)
-                    state.changes = .sidebarEditingSelection
-                }
-            }
-        }
-    }
-
-    private func selectedAnnotationsMergeable(selected: Set<PDFReaderState.AnnotationKey>, in viewModel: ViewModel<PDFReaderActionHandler>) -> Bool {
-        var page: Int?
-        var type: AnnotationType?
-        var color: String?
-//        var rects: [CGRect]?
-
-        let hasSameProperties: (PDFAnnotation) -> Bool = { annotation in
-            // Check whether annotations of one type are selected
-            if let type = type {
-                if type != annotation.type {
-                    return false
-                }
-            } else {
-                type = annotation.type
-            }
-            // Check whether annotations of one color are selected
-            if let color = color {
-                if color != annotation.color {
-                    return false
-                }
-            } else {
-                color = annotation.color
-            }
-            return true
-        }
-
-        for key in selected {
-            guard let annotation = viewModel.state.annotation(for: key) else { continue }
-            guard annotation.isSyncable else { return false }
-
-            if let page = page {
-                // Only 1 page can be selected
-                if page != annotation.page {
-                    return false
-                }
-            } else {
-                page = annotation.page
-            }
-
-            switch annotation.type {
-            case .ink:
-                if !hasSameProperties(annotation) {
-                    return false
-                }
-
-            case .highlight:
-                return false
-//                if !hasSameProperties(annotation) {
-//                    return false
-//                }
-//                // Check whether rects are overlapping
-//                if let rects = rects {
-//                    if !rects(rects: rects, hasIntersectionWith: annotation.rects) {
-//                        return false
-//                    }
-//                } else {
-//                    rects = annotation.rects
-//                }
-
-            case .note, .image, .underline, .freeText:
-                return false
-            }
-        }
-
-        return true
-    }
-//
-//    private func rects(rects lRects: [CGRect], hasIntersectionWith rRects: [CGRect]) -> Bool {
-//        for rect in lRects {
-//            if rRects.contains(where: { $0.intersects(rect) }) {
-//                return true
-//            }
-//        }
-//        return false
-//    }
-//
-    private func selectedAnnotationsDeletable(selected: Set<PDFReaderState.AnnotationKey>, in viewModel: ViewModel<PDFReaderActionHandler>) -> Bool {
-        return !selected.contains(where: { key in
-            guard let annotation = viewModel.state.annotation(for: key) else { return false }
-            return !annotation.isSyncable || annotation.editability(currentUserId: viewModel.state.userId, library: viewModel.state.library) == .notEditable
-        })
-    }
-
     private func setSidebar(editing enabled: Bool, in viewModel: ViewModel<PDFReaderActionHandler>) {
+        guard viewModel.state.sidebarEditingEnabled != enabled else { return }
         update(viewModel: viewModel) { state in
             state.sidebarEditingEnabled = enabled
-            state.changes = .sidebarEditing
-
             if enabled {
                 // Deselect selected annotation before editing
                 _select(key: nil, didSelectInDocument: false, state: &state)
-            } else {
-                // Deselect selected annotations during editing
-                state.selectedAnnotationsDuringEditing = []
-                state.deletionEnabled = false
             }
         }
     }
@@ -505,10 +334,18 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     }
 
     private func set(page: Int, userActionFromDocument: Bool, fromThumbnailList: Bool, in viewModel: ViewModel<PDFReaderActionHandler>) {
+        let pageCount = viewModel.state.document.pageCount
+        guard page >= 0, page < pageCount else {
+            // PSPDFKit may set Int.max as the page when zooming on a one page document.
+            DDLogWarn("PDFReaderActionHandler: ignored setting page: \(page) because it is out of bounds \(0)..<\(pageCount)")
+            return
+        }
         guard viewModel.state.visiblePage != page else { return }
+        annotationProvider?.setVisiblePage(PageIndex(page))
 
         update(viewModel: viewModel) { state in
             state.visiblePage = page
+            state.changes = .visiblePage
             if userActionFromDocument {
                 state.changes.insert(.visiblePageFromDocument)
             }
@@ -516,6 +353,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 state.changes.insert(.visiblePageFromThumbnailList)
             }
         }
+
+        lastReadWatcher.submitAfterDelay(key: viewModel.state.key, libraryId: viewModel.state.library.identifier, date: Date())
 
         let disposeBag = DisposeBag()
         pageDebounceDisposeBag = disposeBag
@@ -539,7 +378,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     }
 
     private func export(includeAnnotations: Bool, viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard let boundingBoxConverter = delegate, let url = viewModel.state.document.fileURL else { return }
+        guard let url = viewModel.state.document.fileURL else { return }
+        let boundingBoxConverter = viewModel.state.document
 
         update(viewModel: viewModel) { state in
             state.exportState = .preparing
@@ -658,10 +498,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
     }
 
-    private func mergeSelectedAnnotations(in viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard selectedAnnotationsMergeable(selected: viewModel.state.selectedAnnotationsDuringEditing, in: viewModel) else { return }
-
-        let toMerge = sortedSyncableAnnotationsAndDocumentAnnotations(from: viewModel.state.selectedAnnotationsDuringEditing, state: viewModel.state)
+    private func mergeAnnotations(_ annotations: Set<PDFReaderAnnotationKey>, in viewModel: ViewModel<PDFReaderActionHandler>) {
+        let toMerge = sortedSyncableAnnotationsAndDocumentAnnotations(from: annotations, state: viewModel.state)
 
         guard toMerge.count > 1, let oldest = toMerge.first else { return }
 
@@ -677,26 +515,18 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             default:
                 break
             }
-
-            update(viewModel: viewModel) { state in
-                state.mergingEnabled = false
-                state.deletionEnabled = false
-                state.selectedAnnotationsDuringEditing = []
-                state.changes = .sidebarEditingSelection
-            }
         } catch let error {
             update(viewModel: viewModel) { state in
                 state.error = (error as? PDFReaderState.Error) ?? .unknown
             }
         }
 
-        func sortedSyncableAnnotationsAndDocumentAnnotations(from selected: Set<PDFReaderState.AnnotationKey>, state: PDFReaderState) -> [(PDFAnnotation, PSPDFKit.Annotation)] {
+        func sortedSyncableAnnotationsAndDocumentAnnotations(from selected: Set<PDFReaderAnnotationKey>, state: PDFReaderState) -> [(PDFAnnotation, PSPDFKit.Annotation)] {
             var tuples: [(PDFAnnotation, PSPDFKit.Annotation)] = []
 
             for (page, annotations) in groupedAnnotationsByPage(from: selected, state: state) {
-                let documentAnnotations = state.document.annotations(at: UInt(page))
                 for annotation in annotations {
-                    guard let documentAnnotation = documentAnnotations.first(where: { $0.key == annotation.key }) else { continue }
+                    guard let documentAnnotation = annotationProvider?.annotation(at: PageIndex(page), with: annotation.key) else { continue }
                     tuples.append((annotation, documentAnnotation))
                 }
             }
@@ -705,13 +535,11 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 return (lTuple.1.creationDate ?? Date()).compare(rTuple.1.creationDate ?? Date()) == .orderedAscending
             })
 
-            func groupedAnnotationsByPage(from keys: Set<PDFReaderState.AnnotationKey>, state: PDFReaderState) -> [Int: [PDFAnnotation]] {
+            func groupedAnnotationsByPage(from keys: Set<PDFReaderAnnotationKey>, state: PDFReaderState) -> [Int: [PDFAnnotation]] {
                 var groupedAnnotations: [Int: [PDFAnnotation]] = [:]
                 for key in keys {
                     guard let annotation = state.annotation(for: key) else { continue }
-                    var annotations = groupedAnnotations[annotation.page, default: []]
-                    annotations.append(annotation)
-                    groupedAnnotations[annotation.page] = annotations
+                    groupedAnnotations[annotation.page, default: []].append(annotation)
                 }
                 return groupedAnnotations
             }
@@ -871,7 +699,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 //            }
 //        })
 //
-//        let sortIndex = AnnotationConverter.sortIndex(from: oldestHighlightAnnotation, boundingBoxConverter: boundingBoxConverter)
+//        let sortIndex = AnnotationConverter.sortIndex(from: oldestHighlightAnnotation, boundingBoxConverter: viewModel.state.document)
 //        let updatedAnnotation = oldestAnnotation.copy(tags: tags).copy(comment: comment).copy(rects: rects, sortIndex: sortIndex)
 //        let attributedComment = htmlAttributedStringConverter.convert(text: comment, baseAttributes: [.font: viewModel.state.commentFont])
 //
@@ -902,210 +730,107 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 //        }
 //    }
 
-    private func set(filter: AnnotationsFilter?, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard filter != viewModel.state.filter else { return }
-        filterAnnotations(with: viewModel.state.searchTerm, filter: filter, in: viewModel)
-    }
-
-    private func search(for term: String, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        let trimmedTerm = term.trimmingCharacters(in: .whitespacesAndNewlines)
-        let newTerm = trimmedTerm.isEmpty ? nil : trimmedTerm
-        guard newTerm != viewModel.state.searchTerm else { return }
-        filterAnnotations(with: newTerm, filter: viewModel.state.filter, in: viewModel)
-    }
-
-    /// Filters annotations based on given term and filter parameters.
-    /// - parameter term: Term to filter annotations.
-    /// - parameter viewModel: ViewModel.
     private func filterAnnotations(with term: String?, filter: AnnotationsFilter?, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        if term == nil && filter == nil {
-            guard let snapshot = viewModel.state.snapshotKeys else { return }
-
-            for (_, annotations) in viewModel.state.document.allAnnotations(of: .all) {
-                for annotation in annotations {
-                    if annotation.flags.contains(.hidden) {
-                        annotation.flags.remove(.hidden)
-                        NotificationCenter.default.post(name: .PSPDFAnnotationChanged, object: annotation, userInfo: [PSPDFAnnotationChangedNotificationKeyPathKey: ["flags"]])
-                    }
-                }
-            }
-
-            update(viewModel: viewModel) { state in
-                state.snapshotKeys = nil
-                state.sortedKeys = snapshot
-                state.changes = .annotations
-
-                if state.filter != nil {
-                    state.changes.insert(.filter)
-                }
-
-                state.searchTerm = nil
-                state.filter = nil
-            }
-            return
-        }
-
-        let snapshot = viewModel.state.snapshotKeys ?? viewModel.state.sortedKeys
-        let filteredKeys = filteredKeys(from: snapshot, term: term, filter: filter, state: viewModel.state)
-
-        for (_, annotations) in viewModel.state.document.allAnnotations(of: PSPDFKit.Annotation.Kind.all) {
-            for annotation in annotations {
-                let isHidden = !filteredKeys.contains(where: { $0.key == (annotation.key ?? annotation.uuid) })
-                if isHidden && !annotation.flags.contains(.hidden) {
-                    annotation.flags.update(with: .hidden)
-                    NotificationCenter.default.post(name: .PSPDFAnnotationChanged, object: annotation, userInfo: [PSPDFAnnotationChangedNotificationKeyPathKey: ["flags"]])
-                } else if !isHidden && annotation.flags.contains(.hidden) {
-                    annotation.flags.remove(.hidden)
-                    NotificationCenter.default.post(name: .PSPDFAnnotationChanged, object: annotation, userInfo: [PSPDFAnnotationChangedNotificationKeyPathKey: ["flags"]])
-                }
-            }
-        }
-
+        guard term != viewModel.state.searchTerm || filter != viewModel.state.filter else { return }
+        annotationProvider?.updateFilter(term: term, filter: filter)
         update(viewModel: viewModel) { state in
-            if state.snapshotKeys == nil {
-                state.snapshotKeys = state.sortedKeys
-            }
-            state.sortedKeys = filteredKeys
-            state.changes = .annotations
-
-            if filter != state.filter {
-                state.changes.insert(.filter)
-            }
-
             state.searchTerm = term
             state.filter = filter
         }
     }
 
-    private func filteredKeys(from snapshot: [PDFReaderState.AnnotationKey], term: String?, filter: AnnotationsFilter?, state: PDFReaderState) -> [PDFReaderState.AnnotationKey] {
-        if term == nil && filter == nil {
-            return snapshot
-        }
-        return snapshot.filter({ key in
-            guard let annotation = state.annotation(for: key) else { return false }
-            return self.filter(annotation: annotation, with: term, displayName: state.displayName, username: state.username) && self.filter(annotation: annotation, with: filter)
+    /// Returns document annotations which represent given annotation. An annotation spanning a page break is represented by one document annotation on each page.
+    /// - parameter annotation: Annotation to find.
+    /// - parameter pageCount: Page count of document.
+    /// - returns: Document annotations, the first part first.
+    private func pdfAnnotations(for annotation: PDFAnnotation, pageCount: PageCount) -> [PSPDFKit.Annotation] {
+        return annotation.pages.compactMap({ page -> PSPDFKit.Annotation? in
+            guard page < Int(pageCount), let pdfAnnotation = annotationProvider?.annotation(at: PageIndex(page), with: annotation.key) else { return nil }
+            // A document annotation on the next page with the same key has to be the next page part.
+            guard page == annotation.page || pdfAnnotation.crossPagePart == .next else { return nil }
+            return pdfAnnotation
         })
     }
 
-    private func filter(annotation: PDFAnnotation, with term: String?, displayName: String, username: String) -> Bool {
-        guard let term else { return true }
-        return annotation.key.lowercased() == term.lowercased() ||
-               annotation.author(displayName: displayName, username: username).localizedCaseInsensitiveContains(term) ||
-               annotation.comment.localizedCaseInsensitiveContains(term) ||
-               (annotation.text ?? "").localizedCaseInsensitiveContains(term) ||
-               annotation.tags.contains(where: { $0.name.localizedCaseInsensitiveContains(term) })
+    // MARK: - Pending document writes
+
+    /// Marks annotations changed in the document, whose changes will be written to the database.
+    private func beginDocumentWrites(keys: [String]) {
+        for key in keys {
+            pendingDocumentWriteCountByKey[key, default: 0] += 1
+        }
     }
 
-    private func filter(annotation: PDFAnnotation, with filter: AnnotationsFilter?) -> Bool {
-        guard let filter = filter else { return true }
-        let hasTag = filter.tags.isEmpty ? true : annotation.tags.contains(where: { filter.tags.contains($0.name) })
-        let hasColor = filter.colors.isEmpty ? true : filter.colors.contains(annotation.color)
-        return hasTag && hasColor
+    /// Marks database writes of document changes as done, once they were enqueued. Database requests are performed serially on `backgroundQueue`,
+    /// so they are written once a block enqueued after them runs.
+    private func finishDocumentWrites(keys: [String]) {
+        guard !keys.isEmpty else { return }
+        // Database writes run serially on `backgroundQueue`, so this block runs only after the writes enqueued before it are done. The count is
+        // main thread state, so it's updated back on main.
+        backgroundQueue.async { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                for key in keys {
+                    let count = (pendingDocumentWriteCountByKey[key] ?? 0) - 1
+                    pendingDocumentWriteCountByKey[key] = count > 0 ? count : nil
+                }
+            }
+        }
     }
 
-    /// Set selected annotation. Also sets `focusSidebarIndexPath` or `focusDocumentLocation` if needed.
+    private func hasPendingDocumentWrites(key: String) -> Bool {
+        return pendingDocumentWriteCountByKey[key] != nil
+    }
+
+    /// Finds the other part of an annotation spanning a page break, either in given annotations, or in the document.
+    /// - parameter annotation: Part of an annotation spanning a page break.
+    /// - parameter annotations: Annotations which are searched first.
+    /// - parameter pageCount: Page count of document.
+    /// - returns: The other part, `nil` if `annotation` is not part of an annotation spanning a page break, or the other part can't be found.
+    private func otherCrossPagePart(of annotation: PSPDFKit.Annotation, in annotations: [PSPDFKit.Annotation], pageCount: PageCount) -> PSPDFKit.Annotation? {
+        guard let key = annotation.key, let part = annotation.crossPagePart else { return nil }
+        let otherPart: PSPDFKit.Annotation.CrossPagePart = part == .first ? .next : .first
+        if let found = annotations.first(where: { $0.key == key && $0.crossPagePart == otherPart }) {
+            return found
+        }
+        let otherPageIndex: PageIndex
+        switch otherPart {
+        case .first:
+            guard annotation.pageIndex > 0 else { return nil }
+            otherPageIndex = annotation.pageIndex - 1
+
+        case .next:
+            guard annotation.pageIndex + 1 < pageCount else { return nil }
+            otherPageIndex = annotation.pageIndex + 1
+        }
+        guard let documentAnnotation = annotationProvider?.annotation(at: otherPageIndex, with: key), documentAnnotation.crossPagePart == otherPart else { return nil }
+        return documentAnnotation
+    }
+
+    /// Set selected annotation. Also sets `focusDocumentLocation` if needed.
     /// - parameter key: Annotation key to be selected. Deselects current annotation if `nil`.
     /// - parameter didSelectInDocument: `true` if annotation was selected in document, false if it was selected in sidebar.
     /// - parameter viewModel: ViewModel.
-    private func select(key: PDFReaderState.AnnotationKey?, didSelectInDocument: Bool, in viewModel: ViewModel<PDFReaderActionHandler>) {
+    private func select(key: PDFReaderAnnotationKey?, didSelectInDocument: Bool, in viewModel: ViewModel<PDFReaderActionHandler>) {
         update(viewModel: viewModel) { state in
             _select(key: key, didSelectInDocument: didSelectInDocument, state: &state)
         }
     }
 
-    private func _select(key: PDFReaderState.AnnotationKey?, didSelectInDocument: Bool, state: inout PDFReaderState) {
+    private func _select(key: PDFReaderAnnotationKey?, didSelectInDocument: Bool, state: inout PDFReaderState) {
         guard key != state.selectedAnnotationKey else { return }
 
-        if let existing = state.selectedAnnotationKey {
-            if state.sortedKeys.contains(existing) {
-                var updatedAnnotationKeys = state.updatedAnnotationKeys ?? []
-                updatedAnnotationKeys.append(existing)
-                state.updatedAnnotationKeys = updatedAnnotationKeys
-            }
-
-            if state.selectedAnnotationCommentActive {
-                state.selectedAnnotationCommentActive = false
-                state.changes.insert(.activeComment)
-            }
-        }
-
-        state.changes.insert(.selection)
-
-        guard let key else {
-            state.selectedAnnotationKey = nil
-            return
+        if (state.selectedAnnotationKey != nil) && state.selectedAnnotationCommentActive {
+            state.selectedAnnotationCommentActive = false
         }
 
         state.selectedAnnotationKey = key
+        state.selectionFromDocument = didSelectInDocument
+        state.changes.insert(.selection)
 
-        if !didSelectInDocument {
-            if let boundingBoxConverter = delegate, let annotation = state.annotation(for: key) {
-                state.focusDocumentLocation = (annotation.page, annotation.boundingBox(boundingBoxConverter: boundingBoxConverter))
-            }
-        } else {
-            state.focusSidebarKey = key
-        }
-
-        if state.sortedKeys.contains(key) {
-            var updatedAnnotationKeys = state.updatedAnnotationKeys ?? []
-            updatedAnnotationKeys.append(key)
-            state.updatedAnnotationKeys = updatedAnnotationKeys
-        }
-    }
-
-    // MARK: - Annotation previews
-
-    /// Starts observing preview controller. If new preview is stored, it will be cached immediately.
-    /// - parameter viewModel: ViewModel.
-    private func observePreviews(in viewModel: ViewModel<PDFReaderActionHandler>) {
-        annotationPreviewController
-            .observable
-            .observe(on: MainScheduler.instance)
-            .subscribe(onNext: { [weak self, weak viewModel] annotationKey, parentKey, image in
-                guard let self, let viewModel, viewModel.state.key == parentKey else { return }
-                update(viewModel: viewModel) { state in
-                    state.previewCache.setObject(image, forKey: (annotationKey as NSString))
-                    state.loadedPreviewImageAnnotationKeys = [annotationKey]
-                }
-            })
-            .disposed(by: disposeBag)
-    }
-
-    /// Loads previews for given keys and notifies view about them if needed.
-    /// - parameter keys: Keys that should load previews.
-    /// - parameter notify: If `true`, index paths for loaded images will be found and view will be notified about changes.
-    ///                     If `false`, images are loaded and no notification is sent.
-    /// - parameter viewModel: ViewModel.
-    private func loadPreviews(for keys: [String], notify: Bool, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard !keys.isEmpty else { return }
-
-        let group = DispatchGroup()
-        let appearance = Appearance.from(appearanceMode: viewModel.state.settings.appearanceMode, interfaceStyle: viewModel.state.interfaceStyle)
-        let libraryId = viewModel.state.library.identifier
-
-        var loadedKeys: Set<String> = []
-
-        for key in keys {
-            let nsKey = key as NSString
-            guard viewModel.state.previewCache.object(forKey: nsKey) == nil else { continue }
-
-            group.enter()
-            annotationPreviewController.preview(for: key, parentKey: viewModel.state.key, libraryId: libraryId, appearance: appearance) { [weak viewModel] image in
-                if let image = image {
-                    viewModel?.state.previewCache.setObject(image, forKey: nsKey)
-                    loadedKeys.insert(key)
-                }
-                group.leave()
-            }
-        }
-
-        guard notify else { return }
-
-        group.notify(queue: .main) { [weak self, weak viewModel] in
-            guard !loadedKeys.isEmpty, let self, let viewModel else { return }
-            update(viewModel: viewModel) { state in
-                state.loadedPreviewImageAnnotationKeys = loadedKeys
-            }
+        guard let key else { return }
+        if !didSelectInDocument, let annotation = state.annotation(for: key) {
+            state.focusDocumentLocation = (annotation.page, annotation.boundingBox(boundingBoxConverter: state.document))
         }
     }
 
@@ -1135,8 +860,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
     private func addImage(onPage pageIndex: PageIndex, origin: CGPoint, in viewModel: ViewModel<PDFReaderActionHandler>) {
         guard let activeColor = viewModel.state.toolColors[tool(from: .image)] else { return }
-        let appearance = Appearance.from(appearanceMode: viewModel.state.settings.appearanceMode, interfaceStyle: viewModel.state.interfaceStyle)
-        let color = AnnotationColorGenerator.color(from: activeColor, type: .image, appearance: appearance).color
+        let color = AnnotationColorGenerator.color(from: activeColor, type: .image, appearance: viewModel.state.appearance).color
         let rect = CGRect(origin: origin, size: CGSize(width: 100, height: 100))
 
         let square = SquareAnnotation()
@@ -1152,8 +876,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
     private func addNote(onPage pageIndex: PageIndex, origin: CGPoint, in viewModel: ViewModel<PDFReaderActionHandler>) {
         guard let activeColor = viewModel.state.toolColors[tool(from: .note)] else { return }
-        let appearance = Appearance.from(appearanceMode: viewModel.state.settings.appearanceMode, interfaceStyle: viewModel.state.interfaceStyle)
-        let color = AnnotationColorGenerator.color(from: activeColor, type: .note, appearance: appearance).color
+        let color = AnnotationColorGenerator.color(from: activeColor, type: .note, appearance: viewModel.state.appearance).color
         let rect = CGRect(origin: origin, size: AnnotationsConfig.noteAnnotationSize)
 
         let note = NoteAnnotation(contents: "")
@@ -1167,10 +890,9 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
     }
 
-    private func addHighlightOrUnderline(isHighlight: Bool, onPage pageIndex: PageIndex, rects: [CGRect], in viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard let activeColor = viewModel.state.toolColors[tool(from: isHighlight ? .highlight : .underline)] else { return }
-        let appearance = Appearance.from(appearanceMode: viewModel.state.settings.appearanceMode, interfaceStyle: viewModel.state.interfaceStyle)
-        let (color, alpha, blendMode) = AnnotationColorGenerator.color(from: activeColor, type: isHighlight ? .highlight : .underline, appearance: appearance)
+    private func addHighlightOrUnderline(isHighlight: Bool, onPage pageIndex: PageIndex, rects: [CGRect], explicitColor: String? = nil, in viewModel: ViewModel<PDFReaderActionHandler>) {
+        guard let activeColor = explicitColor.flatMap({ UIColor(hex: $0) }) ?? viewModel.state.toolColors[tool(from: isHighlight ? .highlight : .underline)] else { return }
+        let (color, alpha, blendMode) = AnnotationColorGenerator.color(from: activeColor, type: isHighlight ? .highlight : .underline, appearance: viewModel.state.appearance)
 
         let annotation = isHighlight ? HighlightAnnotation() : UnderlineAnnotation()
         annotation.rects = rects
@@ -1187,64 +909,44 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
     }
 
-    /// Removes Zotero annotation from document.
-    /// - parameter key: Annotation key to remove.
-    /// - parameter viewModel: ViewModel.
-    private func remove(key: PDFReaderState.AnnotationKey, in viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard let annotation = viewModel.state.annotation(for: key),
-              let pdfAnnotation = viewModel.state.document.annotations(at: PageIndex(annotation.page)).first(where: { $0.key == annotation.key })
-        else { return }
-        remove(annotations: [pdfAnnotation], in: viewModel.state.document)
-    }
-
-    private func removeSelectedAnnotations(in viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard !viewModel.state.selectedAnnotationsDuringEditing.isEmpty else { return }
-        let keys = viewModel.state.selectedAnnotationsDuringEditing.filter({ $0.type == .database })
-        let pdfAnnotations = keys.compactMap({ key -> PSPDFKit.Annotation? in
-            guard let annotation = viewModel.state.annotation(for: key),
-                  let pdfAnnotation = viewModel.state.document.annotations(at: PageIndex(annotation.page)).first(where: { $0.key == annotation.key })
-            else { return nil }
-            return pdfAnnotation
+    private func removeAnnotations(_ annotationKeys: Set<PDFReaderAnnotationKey>, in viewModel: ViewModel<PDFReaderActionHandler>) {
+        guard !annotationKeys.isEmpty else { return }
+        let pageCount = viewModel.state.document.pageCount
+        let documentAnnotations = annotationKeys.filter({ $0.type == .database }).flatMap({ key -> [PSPDFKit.Annotation] in
+            guard let annotation = viewModel.state.annotation(for: key) else { return [] }
+            return pdfAnnotations(for: annotation, pageCount: pageCount)
         })
-        remove(annotations: pdfAnnotations, in: viewModel.state.document)
+        remove(annotations: documentAnnotations, in: viewModel.state.document)
 
-        update(viewModel: viewModel) { state in
-            state.mergingEnabled = false
-            state.deletionEnabled = false
-            state.selectedAnnotationsDuringEditing = []
-            state.changes = .sidebarEditingSelection
-        }
-    }
-
-    private func remove(annotations: [PSPDFKit.Annotation], in document: PSPDFKit.Document) {
-        document.undoController.recordCommand(named: nil, removing: annotations) {
-            for annotation in annotations {
-                if annotation.flags.contains(.readOnly) {
-                    annotation.flags.remove(.readOnly)
+        func remove(annotations: [PSPDFKit.Annotation], in document: PSPDFKit.Document) {
+            document.undoController.recordCommand(named: nil, removing: annotations) {
+                for annotation in annotations {
+                    if annotation.flags.contains(.readOnly) {
+                        annotation.flags.remove(.readOnly)
+                    }
                 }
+                document.remove(annotations: annotations, options: nil)
             }
-            document.remove(annotations: annotations, options: nil)
         }
     }
 
     private func set(lineWidth: CGFloat, key: String, viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard let annotation = viewModel.state.annotation(for: PDFReaderState.AnnotationKey(key: key, type: .database)) else { return }
+        guard let annotation = viewModel.state.annotation(for: PDFReaderAnnotationKey(key: key, type: .database)) else { return }
         update(annotation: annotation, lineWidth: lineWidth, in: viewModel)
     }
 
     private func set(fontSize: CGFloat, key: String, viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard let annotation = viewModel.state.annotation(for: PDFReaderState.AnnotationKey(key: key, type: .database)) else { return }
+        guard let annotation = viewModel.state.annotation(for: PDFReaderAnnotationKey(key: key, type: .database)) else { return }
         update(annotation: annotation, fontSize: fontSize, in: viewModel)
     }
 
     private func set(color: String, key: String, viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard let annotation = viewModel.state.annotation(for: PDFReaderState.AnnotationKey(key: key, type: .database)) else { return }
-        let appearance = Appearance.from(appearanceMode: viewModel.state.settings.appearanceMode, interfaceStyle: viewModel.state.interfaceStyle)
-        update(annotation: annotation, color: (color, appearance), in: viewModel)
+        guard let annotation = viewModel.state.annotation(for: PDFReaderAnnotationKey(key: key, type: .database)) else { return }
+        update(annotation: annotation, color: (color, viewModel.state.appearance), in: viewModel)
     }
 
     private func set(comment: NSAttributedString, key: String, viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard let annotation = viewModel.state.annotation(for: PDFReaderState.AnnotationKey(key: key, type: .database)) else { return }
+        guard let annotation = viewModel.state.annotation(for: PDFReaderAnnotationKey(key: key, type: .database)) else { return }
 
         let htmlComment = htmlAttributedStringConverter.convert(attributedString: comment)
 
@@ -1274,16 +976,14 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         lineWidth: CGFloat,
         fontSize: CGFloat,
         pageLabel: String,
-        updateSubsequentLabels: Bool,
         highlightText: NSAttributedString,
         highlightFont: UIFont,
         key: String,
         viewModel: ViewModel<PDFReaderActionHandler>
     ) {
         // `type`, `lineWidth`, `fontSize` and `color` is stored in `Document`, update document, which will trigger a notification wich will update the DB
-        guard let annotation = viewModel.state.annotation(for: PDFReaderState.AnnotationKey(key: key, type: .database)) else { return }
-        let appearance = Appearance.from(appearanceMode: viewModel.state.settings.appearanceMode, interfaceStyle: viewModel.state.interfaceStyle)
-        update(annotation: annotation, type: type, color: (color, appearance), lineWidth: lineWidth, fontSize: fontSize, in: viewModel)
+        guard let annotation = viewModel.state.annotation(for: PDFReaderAnnotationKey(key: key, type: .database)) else { return }
+        update(annotation: annotation, type: type, color: (color, viewModel.state.appearance), lineWidth: lineWidth, fontSize: fontSize, in: viewModel)
 
         // Update remaining values directly
         let text = htmlAttributedStringConverter.convert(attributedString: highlightText)
@@ -1316,54 +1016,69 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         in viewModel: ViewModel<PDFReaderActionHandler>
     ) {
         let document = viewModel.state.document
-        guard let pdfAnnotation = document.annotations(at: PageIndex(annotation.page)).first(where: { $0.key == annotation.key }) else { return }
+        // An annotation spanning a page break is represented by a document annotation on each page, all of them need to be updated.
+        let documentAnnotations = pdfAnnotations(for: annotation, pageCount: document.pageCount)
+        guard !documentAnnotations.isEmpty else { return }
         // If type changed, we need to remove the old annotation and insert a new one with proper types.
         if let type, annotation.type != type {
-            changeType()
+            changeType(to: type)
         } else {
             // Otherwise just update existing annotation
             updateProperties()
         }
 
-        func changeType() {
-            let newAnnotation: PSPDFKit.Annotation
-            switch (type, annotation.type) {
-            case (.highlight, .underline):
-                newAnnotation = HighlightAnnotation()
+        func changeType(to type: AnnotationType) {
+            // Parts of an annotation spanning a page break need to share a key, so that they are stored as one annotation. Otherwise the key is assigned when the annotation is added.
+            let sharedKey: String? = documentAnnotations.count > 1 ? KeyGenerator.newKey : nil
+            var newAnnotations: [PSPDFKit.Annotation] = []
 
-            case (.underline, .highlight):
-                newAnnotation = UnderlineAnnotation()
+            for pdfAnnotation in documentAnnotations {
+                let newAnnotation: PSPDFKit.Annotation
+                switch (type, annotation.type) {
+                case (.highlight, .underline):
+                    newAnnotation = HighlightAnnotation()
 
-            default:
-                return
-            }
+                case (.underline, .highlight):
+                    newAnnotation = UnderlineAnnotation()
 
-            if let (color, appearance) = color, color != annotation.color {
-                let (_color, alpha, blendMode) = AnnotationColorGenerator.color(from: UIColor(hex: color), type: type, appearance: appearance)
-                newAnnotation.color = _color
-                newAnnotation.alpha = alpha
-                if let blendMode {
-                    newAnnotation.blendMode = blendMode
+                default:
+                    return
                 }
-            } else {
-                newAnnotation.color = pdfAnnotation.color
-                newAnnotation.alpha = pdfAnnotation.alpha
-                newAnnotation.blendMode = pdfAnnotation.blendMode
-            }
 
-            newAnnotation.rects = pdfAnnotation.rects
-            newAnnotation.boundingBox = pdfAnnotation.boundingBox
-            newAnnotation.pageIndex = pdfAnnotation.pageIndex
-            newAnnotation.contents = contents ?? pdfAnnotation.contents
-            newAnnotation.user = pdfAnnotation.user
-            newAnnotation.name = pdfAnnotation.name
+                if let (color, appearance) = color, color != annotation.color {
+                    let (_color, alpha, blendMode) = AnnotationColorGenerator.color(from: UIColor(hex: color), type: type, appearance: appearance)
+                    newAnnotation.color = _color
+                    newAnnotation.alpha = alpha
+                    if let blendMode {
+                        newAnnotation.blendMode = blendMode
+                    }
+                    newAnnotation.baseColor = color
+                } else {
+                    newAnnotation.color = pdfAnnotation.color
+                    newAnnotation.alpha = pdfAnnotation.alpha
+                    newAnnotation.blendMode = pdfAnnotation.blendMode
+                    newAnnotation.baseColor = annotation.color
+                }
+
+                newAnnotation.rects = pdfAnnotation.rects
+                newAnnotation.boundingBox = pdfAnnotation.boundingBox
+                newAnnotation.pageIndex = pdfAnnotation.pageIndex
+                newAnnotation.contents = contents ?? pdfAnnotation.contents
+                newAnnotation.user = pdfAnnotation.user
+                newAnnotation.name = pdfAnnotation.name
+                if let sharedKey {
+                    newAnnotation.key = sharedKey
+                    newAnnotation.crossPagePart = pdfAnnotation.crossPagePart
+                }
+                newAnnotations.append(newAnnotation)
+            }
 
             document.undoController.recordCommand(named: nil, in: { recorder in
-                recorder.record(removing: [pdfAnnotation]) {
-                    document.remove(annotations: [pdfAnnotation])
+                recorder.record(removing: documentAnnotations) {
+                    document.remove(annotations: documentAnnotations)
                 }
-                recorder.record(adding: [newAnnotation]) {
-                    document.add(annotations: [newAnnotation])
+                recorder.record(adding: newAnnotations) {
+                    document.add(annotations: newAnnotations)
                 }
             })
         }
@@ -1385,33 +1100,36 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
             guard !changes.isEmpty else { return }
 
-            document.undoController.recordCommand(named: nil, changing: [pdfAnnotation]) {
-                if changes.contains(.lineWidth), let inkAnnotation = pdfAnnotation as? PSPDFKit.InkAnnotation, let lineWidth {
-                    inkAnnotation.lineWidth = lineWidth.rounded(to: 3)
-                }
-
-                if changes.contains(.color), let (color, appearance) = color {
-                    let (_color, alpha, blendMode) = AnnotationColorGenerator.color(from: UIColor(hex: color), type: annotation.type, appearance: appearance)
-                    pdfAnnotation.color = _color
-                    pdfAnnotation.alpha = alpha
-                    if let blendMode {
-                        pdfAnnotation.blendMode = blendMode
+            document.undoController.recordCommand(named: nil, changing: documentAnnotations) {
+                for pdfAnnotation in documentAnnotations {
+                    if changes.contains(.lineWidth), let inkAnnotation = pdfAnnotation as? PSPDFKit.InkAnnotation, let lineWidth {
+                        inkAnnotation.lineWidth = lineWidth.rounded(to: 3)
                     }
-                }
 
-                if changes.contains(.contents), let contents {
-                    pdfAnnotation.contents = contents
-                }
+                    if changes.contains(.color), let (color, appearance) = color {
+                        let (_color, alpha, blendMode) = AnnotationColorGenerator.color(from: UIColor(hex: color), type: annotation.type, appearance: appearance)
+                        pdfAnnotation.color = _color
+                        pdfAnnotation.alpha = alpha
+                        if let blendMode {
+                            pdfAnnotation.blendMode = blendMode
+                        }
+                        pdfAnnotation.baseColor = color
+                    }
 
-                if changes.contains(.fontSize), let textAnnotation = pdfAnnotation as? PSPDFKit.FreeTextAnnotation, let fontSize {
-                    textAnnotation.fontSize = CGFloat(fontSize)
-                }
+                    if changes.contains(.contents), let contents {
+                        pdfAnnotation.contents = contents
+                    }
 
-                NotificationCenter.default.post(
-                    name: NSNotification.Name.PSPDFAnnotationChanged,
-                    object: pdfAnnotation,
-                    userInfo: [PSPDFAnnotationChangedNotificationKeyPathKey: PdfAnnotationChanges.stringValues(from: changes)]
-                )
+                    if changes.contains(.fontSize), let textAnnotation = pdfAnnotation as? PSPDFKit.FreeTextAnnotation, let fontSize {
+                        textAnnotation.fontSize = CGFloat(fontSize)
+                    }
+
+                    NotificationCenter.default.post(
+                        name: NSNotification.Name.PSPDFAnnotationChanged,
+                        object: pdfAnnotation,
+                        userInfo: [PSPDFAnnotationChangedNotificationKeyPathKey: PdfAnnotationChanges.stringValues(from: changes)]
+                    )
+                }
             }
         }
     }
@@ -1422,20 +1140,19 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     /// - parameter annotations: Annotations that were added to the document.
     /// - parameter viewModel: ViewModel.
     private func add(annotations: [PSPDFKit.Annotation], in viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard let boundingBoxConverter = delegate else { return }
+        let boundingBoxConverter = viewModel.state.document
 
         DDLogInfo("PDFReaderActionHandler: annotations added - \(annotations.map({ "\(type(of: $0));key=\($0.key ?? "nil");" }))")
 
         let (keptAsIs, toRemove, toAdd) = transformIfNeeded(annotations: annotations, state: viewModel.state)
-        let finalAnnotations = keptAsIs + toAdd
-        for annotation in finalAnnotations {
-            if annotation.key == nil {
-                // We use the displayName, but if this is empty we use the username, which is what would be presented anyway.
-                // Since a username cannot be empty, we guarantee an non-empty annotation.user field.
-                annotation.user = viewModel.state.displayName.isEmpty ? viewModel.state.username : viewModel.state.displayName
-                annotation.customData = [AnnotationsConfig.keyKey: KeyGenerator.newKey]
-            }
+        for annotation in keptAsIs {
+            guard addUserAndKeyIfNeeded(to: annotation, in: viewModel) else { continue }
+            annotationProvider?.reindex(annotation: annotation, previousKey: annotation.uuid)
         }
+        for annotation in toAdd {
+            _ = addUserAndKeyIfNeeded(to: annotation, in: viewModel)
+        }
+        let finalAnnotations = keptAsIs + toAdd
         if !toRemove.isEmpty || !toAdd.isEmpty {
             let document = viewModel.state.document
             let undoController = document.undoController
@@ -1451,7 +1168,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 // Remove may be superfluous, if those annotations are already removed by the undo.
                 // Annotations are filtered, so only those that still need to are removed, to avoid an edge case where undocumented PSPDFKit expection
                 // "The removed annotation does not belong to the current document" is thrown.
-                let needRemove = toRemove.compactMap { document.annotation(on: Int($0.pageIndex), with: $0.key ?? $0.uuid) }
+                let needRemove = toRemove.compactMap { annotationProvider?.annotation(at: $0.pageIndex, with: $0.key ?? $0.uuid) }
                 if !needRemove.isEmpty {
                     document.remove(annotations: needRemove, options: [.suppressNotifications: true])
                 }
@@ -1462,12 +1179,34 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
 
         guard !finalAnnotations.isEmpty else { return }
-        let appearance = Appearance.from(appearanceMode: viewModel.state.settings.appearanceMode, interfaceStyle: viewModel.state.interfaceStyle)
         let documentAnnotations: [PDFDocumentAnnotation] = finalAnnotations.compactMap { annotation in
+            // Parts of an annotation spanning a page break are stored together as one annotation.
+            let firstPart: PSPDFKit.Annotation
+            let nextPagePart: PSPDFKit.Annotation?
+            switch annotation.crossPagePart {
+            case nil:
+                firstPart = annotation
+                nextPagePart = nil
+
+            case .first:
+                firstPart = annotation
+                nextPagePart = otherCrossPagePart(of: annotation, in: finalAnnotations, pageCount: viewModel.state.document.pageCount)
+
+            case .next:
+                // Processed together with the first part, if it was added as well.
+                guard !finalAnnotations.contains(where: { $0.crossPagePart == .first && $0.key == annotation.key }) else { return nil }
+                guard let _firstPart = otherCrossPagePart(of: annotation, in: finalAnnotations, pageCount: viewModel.state.document.pageCount) else {
+                    DDLogWarn("PDFReaderActionHandler: can't store next page part of \(annotation.key ?? "nil") without first part")
+                    return nil
+                }
+                firstPart = _firstPart
+                nextPagePart = annotation
+            }
+
             let documentAnnotation = AnnotationConverter.annotation(
-                from: annotation,
-                color: annotation.baseColor,
-                library: viewModel.state.library,
+                from: firstPart,
+                nextPagePart: nextPagePart,
+                color: firstPart.baseColor,
                 username: viewModel.state.username,
                 displayName: viewModel.state.displayName,
                 defaultPageLabel: viewModel.state.defaultAnnotationPageLabel,
@@ -1475,11 +1214,17 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             )
             guard let documentAnnotation else { return nil }
             // Only create preview for annotations that will be added in the database.
-            annotationPreviewController.store(for: annotation, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier, appearance: appearance)
+            annotationPreviewController.store(
+                for: firstPart,
+                parentKey: viewModel.state.key,
+                libraryId: viewModel.state.library.identifier,
+                appearance: viewModel.state.appearance,
+                notify: true
+            )
             return documentAnnotation
         }
 
-        let request = CreatePDFAnnotationsDbRequest(
+        let request = CreateOrEditPDFAnnotationsDbRequest(
             attachmentKey: viewModel.state.key,
             libraryId: viewModel.state.library.identifier,
             annotations: documentAnnotations,
@@ -1501,16 +1246,16 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             var keptAsIs: [PSPDFKit.Annotation] = []
             var toRemove: [PSPDFKit.Annotation] = []
             var toAdd: [PSPDFKit.Annotation] = []
-            let appearance = Appearance.from(appearanceMode: state.settings.appearanceMode, interfaceStyle: state.interfaceStyle)
 
             for annotation in annotations {
                 guard let tool = tool(from: annotation), let activeColor = state.toolColors[tool] else { continue }
                 // `AnnotationStateManager` doesn't apply the `blendMode` to created annotations, so it needs to be applied to newly created annotations here.
-                let (_, _, blendMode) = AnnotationColorGenerator.color(from: activeColor, type: annotation.type.annotationType, appearance: appearance)
+                let (_, _, blendMode) = AnnotationColorGenerator.color(from: activeColor, type: annotation.type.annotationType, appearance: viewModel.state.appearance)
                 annotation.blendMode = blendMode ?? .normal
 
-                // Either annotation is new (key not assigned) or the user used undo/redo and we check whether the annotation exists in DB
-                guard annotation.key == nil || state.annotation(for: .init(key: annotation.key!, type: .database)) == nil else {
+                // Either annotation is new (key not assigned) or the user used undo/redo and we check whether the annotation exists in DB.
+                // Parts of an annotation spanning a page break are only added by undo/redo or a type change, they are never transformed.
+                guard annotation.crossPagePart == nil && (annotation.key == nil || state.annotation(for: .init(key: annotation.key!, type: .database)) == nil) else {
                     keptAsIs.append(annotation)
                     continue
                 }
@@ -1545,7 +1290,9 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             // TODO: Remove if issues are fixed in PSPDFKit
             /// Transforms highlight/underline annotation if needed.
             /// (a) Merges rects that are in the same text line.
-            /// (b) Trims different line rects that overlap. (only for highlight annotations)
+            /// (b) Trims different line rects that overlap. This is needed only for highlight annotations.
+            ///     PSPDFKit 26.5.0 fixed the highlight annotation rendering so that overlapping rects don't blend,
+            ///     but rects values are exactly the same as before, so we still need to transform them for our needs.
             /// If not a higlight/underline annotation, or transformations are not needed, it returns nil.
             /// Issue appeared in PSPDFKit 13.5.0
             /// - parameter annotation: Annotation to be transformed if needed
@@ -1678,13 +1425,31 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             }
             return nil
         }
+
+        func addUserAndKeyIfNeeded(to annotation: PSPDFKit.Annotation, in viewModel: ViewModel<PDFReaderActionHandler>) -> Bool {
+            guard annotation.key == nil else { return false }
+            // We use the displayName, but if this is empty we use the username, which is what would be presented anyway.
+            // Since a username cannot be empty, we guarantee an non-empty annotation.user field.
+            annotation.user = viewModel.state.displayName.isEmpty ? viewModel.state.username : viewModel.state.displayName
+            annotation.customData = [
+                AnnotationsConfig.keyKey: KeyGenerator.newKey,
+                AnnotationsConfig.baseColorKey: annotation.baseColor
+            ]
+            return true
+        }
     }
 
     private func change(annotation: PSPDFKit.Annotation, with changes: [String], in viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard !changes.isEmpty, let key = annotation.key, let boundingBoxConverter = delegate else { return }
+        guard !changes.isEmpty, let key = annotation.key else { return }
+        let boundingBoxConverter = viewModel.state.document
 
-        let appearance = Appearance.from(appearanceMode: viewModel.state.settings.appearanceMode, interfaceStyle: viewModel.state.interfaceStyle)
-        annotationPreviewController.store(for: annotation, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier, appearance: appearance)
+        annotationPreviewController.store(
+            for: annotation,
+            parentKey: viewModel.state.key,
+            libraryId: viewModel.state.library.identifier,
+            appearance: viewModel.state.appearance,
+            notify: true
+        )
 
         let hasChanges: (PdfAnnotationChanges) -> Bool = { pdfChanges in
             let rawPdfChanges = PdfAnnotationChanges.stringValues(from: pdfChanges)
@@ -1699,6 +1464,28 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         DDLogInfo("PDFReaderActionHandler: annotation changed - \(key); \(changes)")
 
         var requests: [DbRequest] = []
+
+        if annotation.crossPagePart == .next {
+            // Next page part of an annotation spanning a page break. Its properties are changed together with the first part, which stores them,
+            // only its rects are stored separately.
+            if hasChanges([.boundingBox, .rects]), let rects = AnnotationConverter.rects(from: annotation) {
+                let request = EditAnnotationRectsDbRequest(
+                    key: key,
+                    libraryId: viewModel.state.library.identifier,
+                    rects: rects,
+                    isNextPagePart: true,
+                    boundingBoxConverter: boundingBoxConverter
+                )
+                perform(writeRequests: [request]) { [weak self, weak viewModel] error in
+                    guard let error, let self, let viewModel else { return }
+                    DDLogError("PDFReaderActionHandler: can't update changed annotation next page part - \(error)")
+                    update(viewModel: viewModel) { state in
+                        state.error = .cantUpdateAnnotation
+                    }
+                }
+            }
+            return
+        }
 
         if let inkAnnotation = annotation as? PSPDFKit.InkAnnotation {
             if hasChanges([.paths, .boundingBox]) {
@@ -1758,8 +1545,32 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
     }
 
-    private func remove(annotations: [PSPDFKit.Annotation], in viewModel: ViewModel<PDFReaderActionHandler>) {
-        let keys = annotations.compactMap({ $0.key })
+    /// Updates annotations based on removals from PSPDFKit document.
+    /// - parameter annotations: Annotations that were removed from the document.
+    /// - parameter isUndoOrRedo: `true` if annotations were removed by undo or redo.
+    /// - parameter viewModel: ViewModel.
+    private func remove(annotations: [PSPDFKit.Annotation], isUndoOrRedo: Bool, in viewModel: ViewModel<PDFReaderActionHandler>) {
+        // An annotation spanning a page break is represented by two document annotations, which have to be removed together. PSPDFKit can remove just one of them
+        // (e.g. selected part deleted with keyboard), in that case the other part is removed as well.
+        let document = viewModel.state.document
+        let remainingParts = annotations.compactMap({ annotation -> PSPDFKit.Annotation? in
+            guard let otherPart = otherCrossPagePart(of: annotation, in: annotations, pageCount: document.pageCount),
+                  !annotations.contains(where: { $0 === otherPart })
+            else { return nil }
+            return otherPart
+        })
+        if !remainingParts.isEmpty {
+            removeTogether(removedParts: annotations, remainingParts: remainingParts, isUndoOrRedo: isUndoOrRedo, document: document, viewModel: viewModel)
+            // Database is updated when the removal of all parts is observed.
+            return
+        }
+
+        // Parts of an annotation spanning a page break share the key.
+        var keys: [String] = []
+        for annotation in annotations {
+            guard let key = annotation.key, !keys.contains(key) else { continue }
+            keys.append(key)
+        }
 
         for annotation in annotations {
             annotationPreviewController.delete(for: annotation, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
@@ -1781,24 +1592,125 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
     }
 
+    /// Removes remaining parts of annotations spanning a page break, which were partially removed from the document. If possible, the partial removal is reverted and
+    /// all parts are removed in a single undo command, so that undo restores the whole annotation.
+    /// - parameter removedParts: Annotations removed from the document.
+    /// - parameter remainingParts: Other parts of removed annotations spanning a page break, which are still in the document.
+    /// - parameter isUndoOrRedo: `true` if `removedParts` were removed by undo or redo.
+    private func removeTogether(
+        removedParts: [PSPDFKit.Annotation],
+        remainingParts: [PSPDFKit.Annotation],
+        isUndoOrRedo: Bool,
+        document: PSPDFKit.Document,
+        viewModel: ViewModel<PDFReaderActionHandler>
+    ) {
+        DDLogInfo("PDFReaderActionHandler: removing remaining parts of annotations spanning a page break - \(remainingParts.map({ $0.key ?? "nil" }))")
+        let undoManager = document.undoController.undoManager
+
+        // The partial removal was recorded by PSPDFKit as the last undo command, unless it was performed by undo/redo itself.
+        guard !isUndoOrRedo, undoManager.canUndo else {
+            // Can't be regrouped, just remove remaining parts without recording an undo command.
+            undoManager.disableUndoRegistration()
+            removeAllowingReadOnly(remainingParts)
+            undoManager.enableUndoRegistration()
+            return
+        }
+
+        // Revert the partial removal, without observing it, by performing last undo. This also removes the undo command from the stack.
+        pdfDisposeBag = DisposeBag()
+        undoManager.disableUndoRegistration()
+        undoManager.undo()
+        undoManager.enableUndoRegistration()
+        observeDocument(in: viewModel)
+
+        // Collect removed annotations, as they are in the document after the revert, with all parts of annotations spanning a page break.
+        var toRemove: [PSPDFKit.Annotation] = []
+        var processedKeys: Set<String> = []
+        for annotation in removedParts {
+            let key = annotation.key ?? annotation.uuid
+            guard !processedKeys.contains(key) else { continue }
+            processedKeys.insert(key)
+            if annotation.crossPagePart != nil, let databaseAnnotation = viewModel.state.annotation(for: PDFReaderAnnotationKey(key: key, type: .database)) {
+                toRemove.append(contentsOf: pdfAnnotations(for: databaseAnnotation, pageCount: document.pageCount))
+            } else if let documentAnnotation = annotationProvider?.annotation(at: annotation.pageIndex, with: key) {
+                toRemove.append(documentAnnotation)
+            }
+        }
+        guard !toRemove.isEmpty else {
+            DDLogWarn("PDFReaderActionHandler: can't find reverted annotations to remove together")
+            return
+        }
+
+        // Record removal of all parts as a single undo command. Its notification updates the database.
+        document.undoController.recordCommand(named: nil, removing: toRemove) {
+            removeAllowingReadOnly(toRemove)
+        }
+
+        func removeAllowingReadOnly(_ annotations: [PSPDFKit.Annotation]) {
+            for annotation in annotations where annotation.flags.contains(.readOnly) {
+                annotation.flags.remove(.readOnly)
+            }
+            document.remove(annotations: annotations, options: nil)
+        }
+    }
+
     // MARK: - Initial load
 
-    /// Loads annotations from DB, converts them to Zotero annotations and adds matching PSPDFKit annotations to document.
-    private func loadDocumentData(boundingBoxConverter: AnnotationBoundingBoxConverter, in viewModel: ViewModel<PDFReaderActionHandler>) {
+    private func prepareDocumentProvider(in viewModel: ViewModel<PDFReaderActionHandler>) {
+        let libraryId = viewModel.state.library.identifier
+        let attachmentKey = viewModel.state.key
+        let documentMD5: String?
         do {
-            guard let boundingBoxConverter = delegate, viewModel.state.document.pageCount > 0 else {
-                throw PDFReaderState.Error.documentEmpty
+            let item = try dbStorage.perform(request: ReadItemDbRequest(libraryId: libraryId, key: attachmentKey), on: .main)
+            let changed: Bool?
+            (documentMD5, _, changed) = checkWhetherMd5Changed(forItem: item, andUpdateViewModel: viewModel)
+            if changed == true {
+                DDLogWarn("PDFReaderActionHandler: MD5 has changed, before PDF was loaded")
+                return
             }
+        } catch {
+            DDLogError("PDFReaderActionHandler: failed to load item: \(error)")
+            update(viewModel: viewModel) { state in
+                state.error = (error as? PDFReaderState.Error) ?? .unknownLoading
+            }
+            return
+        }
+
+        guard viewModel.state.documentMD5Changed != true, viewModel.state.error == nil else { return }
+        viewModel.state.document.didCreateDocumentProviderBlock = { [weak self, weak viewModel] documentProvider in
+            guard let self, let viewModel, let fileAnnotationProvider = documentProvider.annotationManager.fileAnnotationProvider else { return }
+            let provider = PDFReaderAnnotationProvider(
+                documentProvider: documentProvider,
+                fileAnnotationProvider: fileAnnotationProvider,
+                dbStorage: dbStorage,
+                dbQueue: backgroundQueue,
+                attachmentKey: viewModel.state.key,
+                libraryId: viewModel.state.library.identifier,
+                userId: viewModel.state.userId,
+                username: viewModel.state.username,
+                documentPageCount: viewModel.state.document.pageCount,
+                metadataEditable: viewModel.state.library.metadataEditable,
+                boundingBoxConverter: viewModel.state.document,
+                appearance: viewModel.state.appearance
+            )
+            provider.pdfReaderAnnotationProviderDelegate = self
+            provider.loadDocumentAnnotationsDatabaseCache(documentMD5: documentMD5)
+            annotationProvider = provider
+            documentProvider.annotationManager.annotationProviders = [provider]
+        }
+    }
+
+    /// Loads annotations from DB, converts them to Zotero annotations and adds matching PSPDFKit annotations to document.
+    private func loadDocumentData(in viewModel: ViewModel<PDFReaderActionHandler>) {
+        guard viewModel.state.documentMD5Changed != true else { return }
+        do {
+            guard viewModel.state.document.pageCount > 0 else { throw PDFReaderState.Error.documentEmpty }
+            let boundingBoxConverter = viewModel.state.document
 
             let startTime = CFAbsoluteTimeGetCurrent()
 
             let key = viewModel.state.key
-            let appearance = Appearance.from(appearanceMode: viewModel.state.settings.appearanceMode, interfaceStyle: viewModel.state.interfaceStyle)
-            let (item, liveAnnotations, storedPage) = try loadItemAnnotationsAndPage(for: key, libraryId: viewModel.state.library.identifier)
-
-            if checkWhetherMd5Changed(forItem: item, andUpdateViewModel: viewModel, handler: self) {
-                return
-            }
+            let (item, liveAnnotations, storedPage, lastReadAloudPosition) = try loadItemAnnotationsAndPage(for: key, libraryId: viewModel.state.library.identifier)
 
             let (library, libraryToken) = try viewModel.state.library.identifier.observe(in: dbStorage, changes: { [weak self, weak viewModel] library in
                 guard let self, let viewModel else { return }
@@ -1807,40 +1719,24 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             let itemToken = observe(item: item, viewModel: viewModel)
             let token = observe(items: liveAnnotations, viewModel: viewModel)
             let databaseAnnotations = liveAnnotations.freeze()
+            let databaseAnnotationCount = databaseAnnotations.count
 
             let loadDocumentAnnotationsStartTime = CFAbsoluteTimeGetCurrent()
-            let documentAnnotations = loadSupportedAndLockUnsupportedAnnotations(
-                from: viewModel.state.document,
-                key: viewModel.state.key,
-                library: library,
-                username: viewModel.state.username,
-                displayName: viewModel.state.displayName,
-                appearance: appearance
-            )
 
-            let convertDbAnnotationsStartTime = CFAbsoluteTimeGetCurrent()
-            let dbToPdfAnnotations = AnnotationConverter.annotations(
-                from: databaseAnnotations,
-                appearance: appearance,
-                currentUserId: viewModel.state.userId,
-                library: library,
-                displayName: viewModel.state.displayName,
-                username: viewModel.state.username,
-                documentPageCount: viewModel.state.document.pageCount,
-                boundingBoxConverter: boundingBoxConverter
-            )
+            let documentAnnotations = annotationProvider?.results
+            let documentAnnotationCount = documentAnnotations?.count ?? 0
 
-            let sortStartTime = CFAbsoluteTimeGetCurrent()
-            let sortedKeys = createSortedKeys(fromDatabaseAnnotations: databaseAnnotations, documentAnnotations: documentAnnotations)
+            let annotationPages = readAnnotationPages(attachmentKey: key, libraryId: viewModel.state.library.identifier, refreshRealm: true)
+
             let defaultAnnotationPageLabelStartTime = CFAbsoluteTimeGetCurrent()
-            let defaultAnnotationPageLabel = defaultAnnotationPageLabel(fromDatabaseAnnotations: databaseAnnotations)
+            let defaultAnnotationPageLabel: DefaultAnnotationPageLabel = .read(attachmentKey: key, libraryId: library.identifier, dbStorage: dbStorage, queue: .main)
+            let preselectedDataStartTime = CFAbsoluteTimeGetCurrent()
             let (page, selectedData) = preselectedData(databaseAnnotations: databaseAnnotations, storedPage: storedPage, boundingBoxConverter: boundingBoxConverter, in: viewModel)
 
-            let updateDocumentStartTime = CFAbsoluteTimeGetCurrent()
-            viewModel.state.document.add(annotations: dbToPdfAnnotations, options: [.suppressNotifications: true])
             let endTime = CFAbsoluteTimeGetCurrent()
 
-            annotationPreviewController.store(annotations: dbToPdfAnnotations, parentKey: key, libraryId: library.identifier, appearance: appearance)
+            pdfThumbnailController.start(forKey: key, libraryId: library.identifier)
+            lastReadWatcher.submit(key: key, libraryId: library.identifier, date: Date())
 
             update(viewModel: viewModel) { state in
                 state.library = library
@@ -1848,39 +1744,45 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 state.databaseAnnotations = databaseAnnotations
                 state.defaultAnnotationPageLabel = defaultAnnotationPageLabel
                 state.documentAnnotations = documentAnnotations
-                state.sortedKeys = sortedKeys
+                state.annotationPages = annotationPages
                 state.visiblePage = page
+                state.lastReadAloudPosition = lastReadAloudPosition
                 state.token = token
                 state.itemToken = itemToken
-                state.changes = [.annotations, .initialDataLoaded]
+                // Since no sidebar annotations view controller has been initialized yet, the annotations changes will result in a no-op.
+                state.changes = [.visiblePage, .annotations, .initialDataLoaded, .lastReadAloudPosition]
                 state.initialPage = nil
 
                 if let (key, location) = selectedData {
                     state.selectedAnnotationKey = key
                     state.focusDocumentLocation = location
-                    state.focusSidebarKey = key
                 }
             }
+            annotationProvider?.setVisiblePage(PageIndex(page))
 
-            DDLogInfo("PDFReaderActionHandler: loaded PDF with \(viewModel.state.document.pageCount) pages, \(documentAnnotations.count) document annotations, \(dbToPdfAnnotations.count) zotero annotations")
+            DDLogInfo("PDFReaderActionHandler: loaded PDF with \(viewModel.state.document.pageCount) pages, \(documentAnnotationCount) document annotations, \(databaseAnnotationCount) zotero annotations")
             var timeLog = "PDFReaderActionHandler: total time \(endTime - startTime)"
             timeLog += ", initial loading: \(loadDocumentAnnotationsStartTime - startTime)"
-            timeLog += ", load document annotations: \(convertDbAnnotationsStartTime - loadDocumentAnnotationsStartTime)"
-            timeLog += ", load zotero annotations: \(sortStartTime - convertDbAnnotationsStartTime)"
-            timeLog += ", sort keys: \(defaultAnnotationPageLabelStartTime - sortStartTime)"
-            timeLog += ", default annotation page label: \(updateDocumentStartTime - defaultAnnotationPageLabelStartTime)"
-            timeLog += ", update document: \(endTime - updateDocumentStartTime)"
+            timeLog += ", load all annotations: \(defaultAnnotationPageLabelStartTime - loadDocumentAnnotationsStartTime)"
+            timeLog += ", default annotation page label: \(preselectedDataStartTime - defaultAnnotationPageLabelStartTime)"
+            timeLog += ", preselected data: \(endTime - preselectedDataStartTime)"
+            timeLog += ", default annotation page label: \(endTime - defaultAnnotationPageLabelStartTime)"
             DDLogInfo(DDLogMessageFormat(stringLiteral: timeLog))
 
             observeDocument(in: viewModel)
         } catch let error {
-            // TODO: - Show error
+            DDLogError("PDFReaderActionHandler: failed to load PDF: \(error)")
+            update(viewModel: viewModel) { state in
+                state.error = (error as? PDFReaderState.Error) ?? .unknownLoading
+            }
         }
 
         func observe(library: Library, viewModel: ViewModel<PDFReaderActionHandler>, handler: PDFReaderActionHandler) {
+            handler.annotationProvider?.update(metadataEditable: library.metadataEditable)
             handler.update(viewModel: viewModel) { state in
                 if state.selectedAnnotationKey != nil {
                     state.selectedAnnotationKey = nil
+                    state.selectionFromDocument = true
                     state.changes = [.selection, .selectionDeletion]
                 }
                 state.library = library
@@ -1889,7 +1791,46 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
 
         func observe(items: Results<RItem>, viewModel: ViewModel<PDFReaderActionHandler>) -> NotificationToken {
-            return items.observe { [weak self, weak viewModel] change in
+            let keyPaths = [
+                "key",
+                "rawType",
+                "annotationType",
+                "annotationSortIndex",
+                "deleted",
+                "syncState",
+                "dateAdded",
+                "dateModified",
+                "createdBy",
+                "createdBy.identifier",
+                "createdBy.name",
+                "createdBy.username",
+                "fields",
+                "fields.key",
+                "fields.value",
+                "tags",
+                "tags.type",
+                "tags.tag",
+                "tags.tag.name",
+                "tags.tag.color",
+                "tags.tag.emojiGroup",
+                "rects",
+                "rects.minX",
+                "rects.minY",
+                "rects.maxX",
+                "rects.maxY",
+                "nextPageRects",
+                "nextPageRects.minX",
+                "nextPageRects.minY",
+                "nextPageRects.maxX",
+                "nextPageRects.maxY",
+                "paths",
+                "paths.sortIndex",
+                "paths.coordinates",
+                "paths.coordinates.value",
+                "paths.coordinates.sortIndex"
+            ]
+
+            return items.observe(keyPaths: keyPaths) { [weak self, weak viewModel] change in
                 guard let self, let viewModel else { return }
                 switch change {
                 case .update(let objects, let deletions, let insertions, let modifications):
@@ -1906,7 +1847,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 guard let self, let viewModel else { return }
                 switch change {
                 case .change(let item, _):
-                    checkWhetherMd5Changed(forItem: item, andUpdateViewModel: viewModel, handler: self)
+                    checkWhetherMd5Changed(forItem: item, andUpdateViewModel: viewModel)
 
                 case .deleted, .error:
                     break
@@ -1914,34 +1855,68 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             }
         }
 
-        @discardableResult
-        func checkWhetherMd5Changed(forItem item: RItem, andUpdateViewModel viewModel: ViewModel<PDFReaderActionHandler>, handler: PDFReaderActionHandler) -> Bool {
-            guard let documentURL = viewModel.state.document.fileURL,
-                    let md5 = cachedMD5(from: documentURL, using: fileStorage.fileManager),
-                    !item.backendMd5.isEmpty, item.backendMd5 != md5
-            else { return false }
-            handler.update(viewModel: viewModel) { state in
-                state.changes = .md5
-            }
-            return true
-        }
-
-        func loadItemAnnotationsAndPage(for key: String, libraryId: LibraryIdentifier) throws -> (RItem, Results<RItem>, Int) {
+        func loadItemAnnotationsAndPage(for key: String, libraryId: LibraryIdentifier) throws -> (RItem, Results<RItem>, Int, ReadAloudResumePosition?) {
             var results: Results<RItem>!
-            var pageStr = "0"
+            var documentData: ReadDocumentDataDbRequest.Response!
             var item: RItem!
 
             try dbStorage.perform(on: .main, with: { coordinator in
                 item = try coordinator.perform(request: ReadItemDbRequest(libraryId: libraryId, key: key))
-                pageStr = try coordinator.perform(request: ReadDocumentDataDbRequest(attachmentKey: key, libraryId: libraryId))
-                results = try coordinator.perform(request: ReadAnnotationsDbRequest(attachmentKey: key, libraryId: libraryId))
+                documentData = try coordinator.perform(request: ReadDocumentDataDbRequest(attachmentKey: key, libraryId: libraryId, defaultPageValue: "0"))
+                results = try coordinator.perform(request: ReadAnnotationsDbRequest(attachmentKey: key, libraryId: libraryId, page: nil))
             })
 
-            guard let page = Int(pageStr) else {
+            guard let page = Int(documentData.page) else {
                 throw PDFReaderState.Error.pageNotInt
             }
 
-            return (item, results, page)
+            return (item, results, page, documentData.lastReadAloudPosition)
+        }
+    }
+
+    @discardableResult
+    private func checkWhetherMd5Changed(forItem item: RItem, andUpdateViewModel viewModel: ViewModel<PDFReaderActionHandler>) -> (documentMD5: String?, backendMD5: String?, changed: Bool?) {
+        var documentMD5: String?
+        if let documentURL = viewModel.state.document.fileURL {
+            documentMD5 = cachedMD5(from: documentURL, using: fileStorage.fileManager)
+        }
+        let backendMD5 = !item.backendMd5.isEmpty ? item.backendMd5 : nil
+        guard let documentMD5, let backendMD5 else {
+            update(viewModel: viewModel) { state in
+                state.documentMD5Changed = nil
+            }
+            return (documentMD5: documentMD5, backendMD5: backendMD5, changed: nil)
+        }
+        guard backendMD5 != documentMD5 else {
+            update(viewModel: viewModel) { state in
+                state.documentMD5Changed = false
+            }
+            return (documentMD5: documentMD5, backendMD5: backendMD5, changed: false)
+        }
+        deleteDocumentAnnotationsCache(for: viewModel.state.key, libraryId: viewModel.state.library.identifier)
+        annotationPreviewController.deleteAll(parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
+        pdfThumbnailController.deleteAll(forKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
+        update(viewModel: viewModel) { state in
+            state.documentMD5Changed = true
+            state.changes = .md5
+        }
+        return (documentMD5: documentMD5, backendMD5: backendMD5, changed: true)
+
+        func deleteDocumentAnnotationsCache(for key: String, libraryId: LibraryIdentifier) {
+            let request = DeleteDocumentAnnotationsCacheDbRequest(attachmentKey: key, libraryId: libraryId)
+            perform(request: request) { error in
+                guard let error else { return }
+                DDLogError("PDFReaderActionHandler: failed to delete document annotations cache - \(error)")
+            }
+        }
+    }
+
+    private func readAnnotationPages(attachmentKey: String, libraryId: LibraryIdentifier, refreshRealm: Bool) -> IndexSet {
+        do {
+            return try dbStorage.perform(request: ReadAnnotationPagesDbRequest(attachmentKey: attachmentKey, libraryId: libraryId), on: .main, refreshRealm: refreshRealm)
+        } catch {
+            DDLogError("PDFReaderActionHandler: failed to read annotation pages - \(error)")
+            return IndexSet()
         }
     }
 
@@ -1950,7 +1925,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         storedPage: Int,
         boundingBoxConverter: AnnotationBoundingBoxConverter,
         in viewModel: ViewModel<PDFReaderActionHandler>
-    ) -> (Int, (PDFReaderState.AnnotationKey, AnnotationDocumentLocation)?) {
+    ) -> (Int, (PDFReaderAnnotationKey, AnnotationDocumentLocation)?) {
         if let key = viewModel.state.selectedAnnotationKey, let item = databaseAnnotations.filter(.key(key.key)).first, let annotation = PDFDatabaseAnnotation(item: item) {
             let page = annotation._page ?? storedPage
             let boundingBox = annotation.boundingBox(boundingBoxConverter: boundingBoxConverter)
@@ -1993,11 +1968,24 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
         func processAnnotationObserving(handler: PDFReaderActionHandler, notification: Notification, viewModel: ViewModel<PDFReaderActionHandler>) {
             guard isNotification(notification, from: viewModel.state.document) else { return }
+            // Notification is observed synchronously, so it's possible to check whether it was caused by undo/redo.
+            let undoManager = viewModel.state.document.undoController.undoManager
+            let isUndoOrRedo = undoManager.isUndoing || undoManager.isRedoing
+            // The document is ahead of the database from now until the change is written, so that database changes don't overwrite it in the meantime.
+            let keys = ((notification.object as? PSPDFKit.Annotation).map({ [$0] }) ?? (notification.object as? [PSPDFKit.Annotation]) ?? []).compactMap({ $0.key })
+            handler.beginDocumentWrites(keys: keys)
 
             // TODO: Improve this if PSPDFKit allows more control for automatic command recording, e.g. by providing a detached recorder
             // Delay handling of notifications until next main run loop iteration, so they have completely recorded their undo command.
             DispatchQueue.main.async { [weak handler, weak viewModel] in
                 guard let handler, let viewModel else { return }
+                // Writes of debounced changes are finished when they are written.
+                var finishWrites = true
+                defer {
+                    if finishWrites {
+                        handler.finishDocumentWrites(keys: keys)
+                    }
+                }
 
                 switch notification.name {
                 case .PSPDFAnnotationChanged:
@@ -2008,6 +1996,11 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                             if changes.contains("rotation") {
                                 // Debounce these notifications because FreeTextAnnotation rotation change spams these annotations in milliseconds
                                 // and it looks bad in sidebar while it's also unnecessary cpu burden.
+                                finishWrites = false
+                                if handler.debouncedFreeTextAnnotationAndChangesByKey[key] != nil {
+                                    // Replaced change is written together with this one.
+                                    handler.finishDocumentWrites(keys: [key])
+                                }
                                 let disposeBag = DisposeBag()
                                 handler.freeTextAnnotationRotationDebounceDisposeBagByKey[key] = disposeBag
                                 handler.debouncedFreeTextAnnotationAndChangesByKey[key] = (changes, freeTextAnnotation)
@@ -2018,6 +2011,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                                         if let (changes, annotation) = handler.debouncedFreeTextAnnotationAndChangesByKey[key] {
                                             handler.debouncedFreeTextAnnotationAndChangesByKey[key] = nil
                                             handler.change(annotation: annotation, with: changes, in: viewModel)
+                                            handler.finishDocumentWrites(keys: [key])
                                         }
                                     })
                                     .disposed(by: disposeBag)
@@ -2026,10 +2020,12 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                                 if let (changes, annotation) = handler.debouncedFreeTextAnnotationAndChangesByKey[key] {
                                     handler.debouncedFreeTextAnnotationAndChangesByKey[key] = nil
                                     handler.change(annotation: annotation, with: changes, in: viewModel)
+                                    handler.finishDocumentWrites(keys: [key])
                                 }
                                 handler.change(annotation: annotation, with: changes, in: viewModel)
                             }
-                        } else {
+                        } else if changes != ["flags"] {
+                            // Changes that only alter annotation flags, e.g. hidden or locked, are ignored, as those shouldn't affect neither database annotations, nor annotation previews.
                             handler.change(annotation: annotation, with: changes, in: viewModel)
                         }
                     } else if annotation is PSPDFKit.InkAnnotation, notification.userInfo?["com.pspdfkit.sourceDrawLayer"] != nil {
@@ -2043,7 +2039,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
                 case .PSPDFAnnotationsRemoved:
                     guard let annotations = notification.object as? [PSPDFKit.Annotation] else { return }
-                    handler.remove(annotations: annotations, in: viewModel)
+                    handler.remove(annotations: annotations, isUndoOrRedo: isUndoOrRedo, in: viewModel)
 
                 default:
                     break
@@ -2061,158 +2057,28 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
     }
 
-    private func createSortedKeys(fromDatabaseAnnotations databaseAnnotations: Results<RItem>, documentAnnotations: [String: PDFDocumentAnnotation]) -> [PDFReaderState.AnnotationKey] {
-        var keys: [(PDFReaderState.AnnotationKey, String)] = []
-        for item in databaseAnnotations {
-            guard let annotation = PDFDatabaseAnnotation(item: item), validate(databaseAnnotation: annotation) else { continue }
-            keys.append((PDFReaderState.AnnotationKey(key: item.key, type: .database), item.annotationSortIndex))
-        }
-        for annotation in documentAnnotations.values {
-            let key = PDFReaderState.AnnotationKey(key: annotation.key, type: .document)
-            let index = keys.index(of: (key, annotation.sortIndex), sortedBy: { lData, rData in
-                return lData.1 < rData.1
-            })
-            keys.insert((key, annotation.sortIndex), at: index)
-        }
-        return keys.map({ $0.0 })
-
-        func validate(databaseAnnotation: PDFDatabaseAnnotation) -> Bool {
-            if databaseAnnotation._page == nil {
-                return false
-            }
-
-            switch databaseAnnotation.type {
-            case .ink:
-                if databaseAnnotation.item.paths.isEmpty {
-                    DDLogInfo("PDFReaderActionHandler: ink annotation \(databaseAnnotation.key) missing paths")
-                    return false
-                }
-
-            case .highlight, .image, .note, .underline:
-                if databaseAnnotation.item.rects.isEmpty {
-                    DDLogInfo("PDFReaderActionHandler: \(databaseAnnotation.type) annotation \(databaseAnnotation.key) missing rects")
-                    return false
-                }
-
-            case .freeText:
-                if databaseAnnotation.item.rects.isEmpty {
-                    DDLogInfo("PDFReaderActionHandler: \(databaseAnnotation.type) annotation \(databaseAnnotation.key) missing rects")
-                    return false
-                }
-                if databaseAnnotation.fontSize == nil {
-                    // Since free text annotations are created in AnnotationConverter using `setBoundingBox(annotation.boundingBox(boundingBoxConverter: boundingBoxConverter), transformSize: true)`
-                    // it's ok even if they are missing `fontSize`, so we just log it and continue validation.
-                    DDLogInfo("PDFReaderActionHandler: \(databaseAnnotation.type) annotation \(databaseAnnotation.key) missing fontSize")
-                }
-                if databaseAnnotation.rotation == nil {
-                    DDLogInfo("PDFReaderActionHandler: \(databaseAnnotation.type) annotation \(databaseAnnotation.key) missing rotation")
-                    return false
-                }
-            }
-
-            // Sort index consists of 3 parts separated by "|":
-            // - 1. page index (5 characters)
-            // - 2. character offset (6 characters)
-            // - 3. y position from top (5 characters)
-            let sortIndex = databaseAnnotation.sortIndex
-            let parts = sortIndex.split(separator: "|")
-            if parts.count != 3 || parts[0].count != 5 || parts[1].count != 6 || parts[2].count != 5 {
-                DDLogInfo("PDFReaderActionHandler: invalid sort index (\(sortIndex)) for \(databaseAnnotation.key)")
-                return false
-            }
-
-            return true
-        }
-    }
-
-    private func defaultAnnotationPageLabel(fromDatabaseAnnotations databaseAnnotations: Results<RItem>) -> PDFReaderState.DefaultAnnotationPageLabel {
-        var uniquePageLabelsCountByPage: [Int: [String: Int]] = [:]
-        for item in databaseAnnotations {
-            guard let annotation = PDFDatabaseAnnotation(item: item), let page = annotation._page, let pageLabel = annotation._pageLabel, !pageLabel.isEmpty, pageLabel != "-" else { continue }
-            var uniquePageLabelsCount = uniquePageLabelsCountByPage[page, default: [:]]
-            uniquePageLabelsCount[pageLabel, default: 0] += 1
-            uniquePageLabelsCountByPage[page] = uniquePageLabelsCount
-        }
-        var defaultPageLabelByPage: [Int: String] = [:]
-        for (page, uniquePageLabelsCount) in uniquePageLabelsCountByPage {
-            if let maxCount = uniquePageLabelsCount.values.max(), let defaultPageLabel = uniquePageLabelsCount.filter({ $0.value == maxCount }).keys.sorted().first {
-                defaultPageLabelByPage[page] = defaultPageLabel
-            }
-        }
-        let uniquePageOffsets = Set(defaultPageLabelByPage.map({ (page, pageLabel) in Int(pageLabel).flatMap({ $0 - page }) }))
-        if uniquePageOffsets.count == 1, let uniquePageOffset = uniquePageOffsets.first, let commonPageOffset = uniquePageOffset {
-            return .commonPageOffset(offset: commonPageOffset)
-        }
-        if !defaultPageLabelByPage.isEmpty {
-            return .labelPerPage(labelsByPage: defaultPageLabelByPage)
-        }
-        return .commonPageOffset(offset: 1)
-    }
-
-    private func loadSupportedAndLockUnsupportedAnnotations(
-        from document: PSPDFKit.Document,
-        key: String,
-        library: Library,
-        username: String,
-        displayName: String,
-        appearance: Appearance
-    ) -> [String: PDFDocumentAnnotation] {
-        let documentAnnotations = document.allAnnotations(of: PSPDFKit.Annotation.Kind.all).values.flatMap({ $0 })
-        annotationPreviewController.store(annotations: documentAnnotations, parentKey: key, libraryId: library.identifier, appearance: appearance)
-
-        var annotations: [String: PDFDocumentAnnotation] = [:]
-        for pdfAnnotation in documentAnnotations {
-            if pdfAnnotation is LinkAnnotation {
-                // Ignored Link Annotation, as they are not editable, and if numerous they can create a noticeable hang the first time the document lazily evaluates dirty annotations.
-                continue
-            }
-            pdfAnnotation.flags.update(with: .locked)
-
-            // Unsupported annotations aren't visible in sidebar
-            if !AnnotationsConfig.supported.contains(pdfAnnotation.type) {
-                continue
-            }
-            // Check whether square annotation was previously created by Zotero. If it's just "normal" square (instead of our image) annotation, don't convert it to Zotero annotation.
-            if let square = pdfAnnotation as? PSPDFKit.SquareAnnotation, !square.isZoteroAnnotation {
-                continue
-            }
-
-            guard let annotation = AnnotationConverter.annotation(
-                from: pdfAnnotation,
-                color: (pdfAnnotation.color?.hexString ?? "#000000"),
-                library: library,
-                username: username,
-                displayName: displayName,
-                defaultPageLabel: nil,
-                boundingBoxConverter: delegate
-            )
-            else { continue }
-
-            annotations[annotation.key] = annotation
-        }
-        return annotations
-    }
-
     // MARK: - Translate sync (db) changes to PDF document
 
     private func update(objects: Results<RItem>, deletions: [Int], insertions: [Int], modifications: [Int], viewModel: ViewModel<PDFReaderActionHandler>) {
-        guard let boundingBoxConverter = delegate else { return }
+        guard let databaseAnnotations = viewModel.state.databaseAnnotations else { return }
+        let boundingBoxConverter = viewModel.state.document
+        let pageCount = viewModel.state.document.pageCount
 
         DDLogInfo("PDFReaderActionHandler: database annotation changed")
 
-        let databaseAnnotations = viewModel.state.databaseAnnotations!
         var texts = viewModel.state.texts
         var comments = viewModel.state.comments
-        var selectKey: PDFReaderState.AnnotationKey?
+        var selectKey: PDFReaderAnnotationKey?
         var selectionDeleted = false
-        let appearance = Appearance.from(appearanceMode: viewModel.state.settings.appearanceMode, interfaceStyle: viewModel.state.interfaceStyle)
         // Update database keys based on realm notification
-        var updatedKeys: [PDFReaderState.AnnotationKey] = []
+        var updatedKeys: [PDFReaderAnnotationKey] = []
         // Collect modified, deleted and inserted annotations to update the `Document`
+        // Document annotations with their database annotation.
         var updatedPdfAnnotations: [(PSPDFKit.Annotation, PDFDatabaseAnnotation)] = []
         var deletedPdfAnnotations: [PSPDFKit.Annotation] = []
         var insertedPdfAnnotations: [PSPDFKit.Annotation] = []
         var shouldRecomputeDefaultAnnotationPageLabel = false
+        var affectedThumbnailPages: Set<Int> = []
 
         // Check which annotations changed and update `Document`
         // Modifications are indexed by the previously observed items
@@ -2222,52 +2088,60 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 continue
             }
 
-            let key = PDFReaderState.AnnotationKey(key: databaseAnnotations[index].key, type: .database)
-            guard let item = objects.filter(.key(key.key)).first, let annotation = PDFDatabaseAnnotation(item: item) else { continue }
+            let oldItem = databaseAnnotations[index]
+            let key = PDFReaderAnnotationKey(key: oldItem.key, type: .database)
+            guard let item = objects.filter(.key(key.key)).first else { continue }
+            let oldAnnotation = PDFDatabaseAnnotation(item: oldItem)
+            if let oldAnnotation {
+                affectedThumbnailPages.formUnion(oldAnnotation.pages)
+            }
+
+            let newPageLabel = item.fields.filter(.key(FieldKeys.Item.Annotation.pageLabel)).first?.value
+            let oldPageLabel = oldItem.fields.filter(.key(FieldKeys.Item.Annotation.pageLabel)).first?.value
+            if newPageLabel != oldPageLabel {
+                shouldRecomputeDefaultAnnotationPageLabel = true
+            }
+
+            guard item.changeType != .syncResponse, let annotation = PDFDatabaseAnnotation(item: item) else { continue }
+            affectedThumbnailPages.formUnion(annotation.pages)
+            // User changes made in this document are written while the document is already ahead of the database, so they are not applied back.
+            // Other user changes (e.g. made in reading mode) are applied, as far as they differ from the document.
+            let isWrittenFromDocument = item.changeType == .user && hasPendingDocumentWrites(key: key.key)
 
             if canUpdate(key: key, item: item, at: index, viewModel: viewModel) {
                 DDLogInfo("PDFReaderActionHandler: update key \(key)")
                 updatedKeys.append(key)
 
-                if item.changeType == .sync {
-                    // Update text and comment if it's remote sync change
-                    DDLogInfo("PDFReaderActionHandler: update text and comment")
-
-                    let textCacheTuple: (String, [UIFont: NSAttributedString])?
-                    let comment: NSAttributedString?
-                    // Annotation text
-                    switch annotation.type {
-                    case .highlight, .underline:
-                        textCacheTuple = annotation.text.flatMap({
-                            ($0, [viewModel.state.textFont: htmlAttributedStringConverter.convert(text: $0, baseAttributes: [.font: viewModel.state.textFont])])
-                        })
-
-                    case .note, .image, .ink, .freeText:
-                        textCacheTuple = nil
-                    }
-                    texts[key.key] = textCacheTuple
-                    // Annotation comment
-                    switch annotation.type {
-                    case .note, .highlight, .image, .underline:
-                        comment = htmlAttributedStringConverter.convert(text: annotation.comment, baseAttributes: [.font: viewModel.state.commentFont])
-
-                    case .ink, .freeText:
-                        comment = nil
-                    }
-                    comments[key.key] = comment
+                if !isWrittenFromDocument {
+                    updateTextAndCommentCacheIfNeeded(annotation: annotation, oldAnnotation: oldAnnotation, isRemoteChange: item.changeType == .sync)
                 }
             }
 
-            let newPageLabel = item.fields.filter(.key(FieldKeys.Item.Annotation.pageLabel)).first?.value
-            let oldPageaLabel = viewModel.state.databaseAnnotations[index].fields.filter(.key(FieldKeys.Item.Annotation.pageLabel)).first?.value
-            if newPageLabel != oldPageaLabel {
-                shouldRecomputeDefaultAnnotationPageLabel = true
+            guard !isWrittenFromDocument else { continue }
+            let oldPages = oldAnnotation?.pages ?? [annotation.page]
+            let partAnnotations = pdfAnnotations(for: oldAnnotation ?? annotation, pageCount: pageCount)
+            if oldPages != annotation.pages || (oldAnnotation.map({ $0.type != annotation.type }) ?? false) {
+                // Annotation moved to different pages, started or stopped spanning a page break, or changed type (e.g. highlight to underline, which
+                // is a different document annotation class). Its document annotations need to be replaced.
+                DDLogInfo("PDFReaderActionHandler: replace PDF annotation")
+                deletedPdfAnnotations.append(contentsOf: partAnnotations)
+                insertedPdfAnnotations.append(contentsOf: AnnotationConverter.annotations(
+                    from: annotation,
+                    type: .zotero,
+                    appearance: viewModel.state.appearance,
+                    currentUserId: viewModel.state.userId,
+                    library: viewModel.state.library,
+                    displayName: viewModel.state.displayName,
+                    username: viewModel.state.username,
+                    documentPageCount: pageCount,
+                    boundingBoxConverter: boundingBoxConverter
+                ))
+                continue
             }
-
-            guard item.changeType == .sync, let pdfAnnotation = viewModel.state.document.annotations(at: PageIndex(annotation.page)).first(where: { $0.key == key.key }) else { continue }
-
             DDLogInfo("PDFReaderActionHandler: update PDF annotation")
-            updatedPdfAnnotations.append((pdfAnnotation, annotation))
+            for pdfAnnotation in partAnnotations {
+                updatedPdfAnnotations.append((pdfAnnotation, annotation))
+            }
         }
 
         var shouldCancelUpdate = false
@@ -2281,7 +2155,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 break
             }
 
-            let key = PDFReaderState.AnnotationKey(key: databaseAnnotations[index].key, type: .database)
+            let key = PDFReaderAnnotationKey(key: databaseAnnotations[index].key, type: .database)
             DDLogInfo("PDFReaderActionHandler: delete key \(key)")
 
             if viewModel.state.selectedAnnotationKey == key {
@@ -2290,12 +2164,14 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             }
 
             shouldRecomputeDefaultAnnotationPageLabel = true
-            
-            guard let oldAnnotation = PDFDatabaseAnnotation(item: databaseAnnotations[index]),
-                  let pdfAnnotation = viewModel.state.document.annotations(at: PageIndex(oldAnnotation.page)).first(where: { $0.key == oldAnnotation.key })
-            else { continue }
+
+            guard let oldAnnotation = PDFDatabaseAnnotation(item: databaseAnnotations[index]) else { continue }
+            affectedThumbnailPages.formUnion(oldAnnotation.pages)
+
+            let partAnnotations = pdfAnnotations(for: oldAnnotation, pageCount: pageCount)
+            guard !partAnnotations.isEmpty else { continue }
             DDLogInfo("PDFReaderActionHandler: delete PDF annotation")
-            deletedPdfAnnotations.append(pdfAnnotation)
+            deletedPdfAnnotations.append(contentsOf: partAnnotations)
         }
 
         if shouldCancelUpdate {
@@ -2319,49 +2195,83 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 shouldCancelUpdate = true
                 break
             }
+            affectedThumbnailPages.formUnion(annotation.pages)
             guard annotation.page < viewModel.state.document.pageCount else {
                 DDLogWarn("PDFReaderActionHandler: tried inserting page (\(annotation.page)) outside of document page count (\(viewModel.state.document.pageCount)); \(annotation.key); \(viewModel.state.key)")
                 continue
             }
 
-            switch item.changeType {
-            case .user:
-                // Select newly created annotation if needed
-                let sidebarVisible = delegate?.isSidebarVisible ?? false
-                let isNote = annotation.type == .note
-                if !viewModel.state.sidebarEditingEnabled && (sidebarVisible || isNote) {
-                    selectKey = PDFReaderState.AnnotationKey(key: item.key, type: .database)
-                    DDLogInfo("PDFReaderActionHandler: select new annotation")
-                }
+            // An annotation which is being written from this document (created, or re-added by undo) is in the document already, or was removed from it
+            // again in the meantime.
+            guard !hasPendingDocumentWrites(key: item.key) else { continue }
 
-            case .sync, .syncResponse:
-                let pdfAnnotation = AnnotationConverter.annotation(
-                    from: annotation,
-                    type: .zotero,
-                    appearance: appearance,
-                    currentUserId: viewModel.state.userId,
-                    library: viewModel.state.library,
-                    displayName: viewModel.state.displayName,
-                    username: viewModel.state.username,
-                    boundingBoxConverter: boundingBoxConverter
-                )
-                insertedPdfAnnotations.append(pdfAnnotation)
-                if annotation.pageLabel != viewModel.state.defaultAnnotationPageLabel.label(for: annotation.page) {
-                    shouldRecomputeDefaultAnnotationPageLabel = true
+            // Annotations created in this document are in it already. Others (remote changes, annotations created in reading mode) are added, also
+            // only the parts which are missing, in case a page loaded them from the database already. Checked before looking the annotation up, which
+            // loads its pages from the database.
+            let wasCreatedInDocument = annotationProvider?.annotationIfLoaded(at: PageIndex(annotation.page), with: item.key) != nil
+            let existingPages = Set(pdfAnnotations(for: annotation, pageCount: pageCount).map({ Int($0.pageIndex) }))
+            if !existingPages.isEmpty {
+                if item.changeType == .user && wasCreatedInDocument {
+                    // Select newly created annotation if needed
+                    let sidebarVisible = delegate?.isSidebarVisible ?? false
+                    let isNote = annotation.type == .note
+                    if !viewModel.state.sidebarEditingEnabled && (sidebarVisible || isNote) {
+                        selectKey = PDFReaderAnnotationKey(key: item.key, type: .database)
+                        DDLogInfo("PDFReaderActionHandler: select new annotation")
+                    }
                 }
-
-                DDLogInfo("PDFReaderActionHandler: insert PDF annotation")
+                if existingPages.count == annotation.pages.filter({ $0 < Int(pageCount) }).count {
+                    continue
+                }
             }
+
+            let partAnnotations = AnnotationConverter.annotations(
+                from: annotation,
+                type: .zotero,
+                appearance: viewModel.state.appearance,
+                currentUserId: viewModel.state.userId,
+                library: viewModel.state.library,
+                displayName: viewModel.state.displayName,
+                username: viewModel.state.username,
+                documentPageCount: pageCount,
+                boundingBoxConverter: boundingBoxConverter
+            )
+            insertedPdfAnnotations.append(contentsOf: partAnnotations.filter({ !existingPages.contains(Int($0.pageIndex)) }))
+            if annotation.pageLabel != viewModel.state.defaultAnnotationPageLabel.label(for: annotation.page) {
+                shouldRecomputeDefaultAnnotationPageLabel = true
+            }
+
+            DDLogInfo("PDFReaderActionHandler: insert PDF annotation")
         }
 
         if shouldCancelUpdate {
             return
         }
 
-        // Create new sorted keys by re-adding document keys
-        let sortedKeys = createSortedKeys(fromDatabaseAnnotations: objects, documentAnnotations: viewModel.state.documentAnnotations)
+        let hasReaderRelevantChanges = !updatedKeys.isEmpty ||
+                                       !deletions.isEmpty ||
+                                       !insertions.isEmpty ||
+                                       !updatedPdfAnnotations.isEmpty ||
+                                       !deletedPdfAnnotations.isEmpty ||
+                                       !insertedPdfAnnotations.isEmpty ||
+                                       shouldRecomputeDefaultAnnotationPageLabel ||
+                                       selectionDeleted ||
+                                       selectKey != nil
+        guard hasReaderRelevantChanges else {
+            update(viewModel: viewModel, notifyListeners: false) { state in
+                state.databaseAnnotations = objects.freeze()
+            }
+            return
+        }
 
-        let defaultAnnotationPageLabel = shouldRecomputeDefaultAnnotationPageLabel ? defaultAnnotationPageLabel(fromDatabaseAnnotations: objects) : nil
+        let annotationPages = readAnnotationPages(attachmentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier, refreshRealm: false)
+
+        let defaultAnnotationPageLabel: DefaultAnnotationPageLabel? = shouldRecomputeDefaultAnnotationPageLabel ? .read(
+            attachmentKey: viewModel.state.key,
+            libraryId: viewModel.state.library.identifier,
+            dbStorage: dbStorage,
+            queue: .main
+        ) : nil
 
         // Temporarily disable PDF notifications, because these changes were made by sync and they don't need to be translated back to the database
         pdfDisposeBag = DisposeBag()
@@ -2372,7 +2282,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 with: annotation,
                 parentKey: viewModel.state.key,
                 libraryId: viewModel.state.library.identifier,
-                appearance: appearance
+                appearance: viewModel.state.appearance,
+                boundingBoxConverter: boundingBoxConverter
             )
         }
         // Remove annotations from `Document`
@@ -2387,13 +2298,23 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
         // Insert new annotations to `Document`
         if !insertedPdfAnnotations.isEmpty {
+            // Mark them like database annotations loaded by the provider, so that annotation filtering applies to them.
+            for annotation in insertedPdfAnnotations {
+                annotation.source = .database
+            }
             viewModel.state.document.add(annotations: insertedPdfAnnotations, options: nil)
             annotationPreviewController.store(
                 annotations: insertedPdfAnnotations,
                 parentKey: viewModel.state.key,
                 libraryId: viewModel.state.library.identifier,
-                appearance: appearance
+                appearance: viewModel.state.appearance,
+                notify: false
             )
+        }
+        let filterAffectedPageIndices = Set(updatedPdfAnnotations.map({ $0.0.pageIndex }) + insertedPdfAnnotations.map({ $0.pageIndex }))
+        annotationProvider?.refreshFilter(on: filterAffectedPageIndices)
+        if !affectedThumbnailPages.isEmpty {
+            pdfThumbnailController.delete(pages: affectedThumbnailPages, forKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
         }
         observeDocument(in: viewModel)
 
@@ -2406,19 +2327,12 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             }
             state.texts = texts
             state.comments = comments
+            // Annotations changes will be observed by sidebar annotations view controller, if in memory.
             state.changes = .annotations
+            state.annotationPages = annotationPages
 
-            // Apply changed keys
-            if state.snapshotKeys != nil {
-                state.snapshotKeys = sortedKeys
-                state.sortedKeys = filteredKeys(from: sortedKeys, term: state.searchTerm, filter: state.filter, state: state)
-            } else {
-                state.sortedKeys = sortedKeys
-            }
-
-            // Filter updated keys to include only keys that are actually available in `sortedKeys`. If filter/search is turned on and an item is edited so that it disappears from the filter/search,
-            // `updatedKeys` will try to update it while the key will be deleted from data source at the same time.
-            state.updatedAnnotationKeys = updatedKeys.filter({ state.sortedKeys.contains($0) })
+            state.changedAnnotationKeys = updatedKeys
+            state.changedAnnotationPages = affectedThumbnailPages
 
             // Update selection
             if let key = selectKey {
@@ -2427,15 +2341,41 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 state.changes.insert(.selectionDeletion)
                 _select(key: nil, didSelectInDocument: true, state: &state)
             }
+        }
 
-            // Disable sidebar editing if there are no results
-            if (state.snapshotKeys ?? state.sortedKeys).isEmpty {
-                state.sidebarEditingEnabled = false
-                state.changes.insert(.sidebarEditing)
+        /// Updates cached text and comment of annotation. Remote changes are always applied. Other changes only when the value changed in the database,
+        /// a change made in this reader has its cache updated already.
+        func updateTextAndCommentCacheIfNeeded(annotation: PDFDatabaseAnnotation, oldAnnotation: PDFDatabaseAnnotation?, isRemoteChange: Bool) {
+            switch annotation.type {
+            case .highlight, .underline:
+                if isRemoteChange || annotation.text != oldAnnotation?.text {
+                    DDLogInfo("PDFReaderActionHandler: update text")
+                    texts[annotation.key] = annotation.text.flatMap({
+                        ($0, [viewModel.state.textFont: htmlAttributedStringConverter.convert(text: $0, baseAttributes: [.font: viewModel.state.textFont])])
+                    })
+                }
+
+            case .note, .image, .ink, .freeText:
+                if isRemoteChange {
+                    texts[annotation.key] = nil
+                }
+            }
+
+            switch annotation.type {
+            case .note, .highlight, .image, .underline:
+                if isRemoteChange || annotation.comment != oldAnnotation?.comment {
+                    DDLogInfo("PDFReaderActionHandler: update comment")
+                    comments[annotation.key] = htmlAttributedStringConverter.convert(text: annotation.comment, baseAttributes: [.font: viewModel.state.commentFont])
+                }
+
+            case .ink, .freeText:
+                if isRemoteChange {
+                    comments[annotation.key] = nil
+                }
             }
         }
 
-        func canUpdate(key: PDFReaderState.AnnotationKey, item: RItem, at index: Int, viewModel: ViewModel<PDFReaderActionHandler>) -> Bool {
+        func canUpdate(key: PDFReaderAnnotationKey, item: RItem, at index: Int, viewModel: ViewModel<PDFReaderActionHandler>) -> Bool {
             // If there was a sync type change, always update item
             switch item.changeType {
             case .sync:
@@ -2459,10 +2399,24 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
     }
 
-    private func update(pdfAnnotation: PSPDFKit.Annotation, with annotation: PDFDatabaseAnnotation, parentKey: String, libraryId: LibraryIdentifier, appearance: Appearance) {
-        guard let boundingBoxConverter = delegate else { return }
-
+    /// Applies properties of database annotation to document annotation, those which differ. Geometry is compared with the same rounding the
+    /// database values are converted with, so that only actual changes (e.g. a resize in reading mode, or a remote change) are applied.
+    /// Not used for changes still being written from this document, the document is ahead of the database for those.
+    private func update(
+        pdfAnnotation: PSPDFKit.Annotation,
+        with annotation: PDFDatabaseAnnotation,
+        parentKey: String,
+        libraryId: LibraryIdentifier,
+        appearance: Appearance,
+        boundingBoxConverter: AnnotationBoundingBoxConverter
+    ) {
         var changes: PdfAnnotationChanges = []
+
+        // Free text annotations show their comment as the text, which is changed in this document only.
+        if annotation.type != .freeText && (pdfAnnotation.contents ?? "") != annotation.comment {
+            pdfAnnotation.contents = annotation.comment
+            changes.insert(.contents)
+        }
 
         if pdfAnnotation.baseColor != annotation.color {
             let hexColor = annotation.color
@@ -2473,20 +2427,22 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             if let blendMode {
                 pdfAnnotation.blendMode = blendMode
             }
+            pdfAnnotation.baseColor = hexColor
 
             changes.insert(.color)
         }
 
         switch annotation.type {
         case .highlight, .underline:
-            let newBoundingBox = annotation.boundingBox(boundingBoxConverter: boundingBoxConverter)
+            // Document annotation can be either part of an annotation spanning a page break.
+            let newRects = pdfAnnotation.crossPagePart == .next ? annotation.nextPageRects(boundingBoxConverter: boundingBoxConverter) : annotation.rects(boundingBoxConverter: boundingBoxConverter)
+            let newBoundingBox = annotation.boundingBox(rects: newRects)
             if newBoundingBox != pdfAnnotation.boundingBox.rounded(to: 3) {
                 pdfAnnotation.boundingBox = newBoundingBox
                 changes.insert(.boundingBox)
-                pdfAnnotation.rects = annotation.rects(boundingBoxConverter: boundingBoxConverter)
+                pdfAnnotation.rects = newRects
                 changes.insert(.rects)
             } else {
-                let newRects = annotation.rects(boundingBoxConverter: boundingBoxConverter)
                 let oldRects = (pdfAnnotation.rects ?? []).map({ $0.rounded(to: 3) })
                 if newRects != oldRects {
                     pdfAnnotation.rects = newRects
@@ -2531,7 +2487,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
         guard !changes.isEmpty else { return }
 
-        annotationPreviewController.store(for: pdfAnnotation, parentKey: parentKey, libraryId: libraryId, appearance: appearance)
+        annotationPreviewController.store(for: pdfAnnotation, parentKey: parentKey, libraryId: libraryId, appearance: appearance, notify: true)
 
         NotificationCenter.default.post(
             name: NSNotification.Name.PSPDFAnnotationChanged,
@@ -2552,8 +2508,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     }
 }
 
-extension PSPDFKit.Annotation {
-    var baseColor: String {
-        return color.flatMap({ AnnotationsConfig.colorVariationMap[$0.hexString] }) ?? AnnotationsConfig.defaultActiveColor
+extension PDFReaderActionHandler: PDFReaderAnnotationProviderDelegate {
+    var displayName: String {
+        return Defaults.shared.displayName
     }
 }

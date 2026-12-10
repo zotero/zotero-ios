@@ -12,9 +12,9 @@ import RealmSwift
 
 struct HtmlEpubReaderState: ViewModelState {
     struct Changes: OptionSet {
-        typealias RawValue = UInt16
+        typealias RawValue = UInt32
 
-        let rawValue: UInt16
+        let rawValue: UInt32
 
         static let activeTool = Changes(rawValue: 1 << 0)
         static let annotations = Changes(rawValue: 1 << 1)
@@ -32,6 +32,51 @@ struct HtmlEpubReaderState: ViewModelState {
         static let outline = Changes(rawValue: 1 << 13)
         static let appearance = Changes(rawValue: 1 << 14)
         static let searchResults = Changes(rawValue: 1 << 15)
+        static let currentOutline = Changes(rawValue: 1 << 16)
+        static let pages = Changes(rawValue: 1 << 17)
+        static let lastReadAloudPosition = Changes(rawValue: 1 << 18)
+        static let zoomReset = Changes(rawValue: 1 << 19)
+        static let canZoomReset = Changes(rawValue: 1 << 20)
+    }
+
+    /// What the reader displays.
+    enum Kind {
+        /// The document file itself - an HTML snapshot or an EPUB. Reading mode, where it's available, is an overlay
+        /// rendered on top of the document inside the same web view.
+        case document
+        /// Only the structured text of a source document which this reader can't display itself, currently a PDF
+        /// (`sourceType`). There is no document file for the web view - the structured document text pack is the
+        /// document - and annotations are still read and written in the source document's format.
+        case standaloneReadingMode(sourceType: String)
+
+        var isStandaloneReadingMode: Bool {
+            switch self {
+            case .document:
+                return false
+
+            case .standaloneReadingMode:
+                return true
+            }
+        }
+
+        /// Indicates whether an annotation of given type can be shown. The structured text can only anchor text
+        /// annotations, so image and ink annotations of a source document are not listed in standalone reading mode.
+        /// They stay untouched in the database and are shown again by the reader of the source document.
+        func supports(annotationType: AnnotationType) -> Bool {
+            switch self {
+            case .document:
+                return true
+
+            case .standaloneReadingMode:
+                switch annotationType {
+                case .note, .highlight, .underline:
+                    return true
+
+                case .image, .ink, .freeText:
+                    return false
+                }
+            }
+        }
     }
 
     struct DocumentData {
@@ -41,9 +86,17 @@ struct HtmlEpubReaderState: ViewModelState {
         }
 
         let type: String
-        let url: URL
+        /// Source document type in standalone reading mode, `nil` otherwise.
+        let sourceType: String?
+        /// Document file for the web view. `nil` in standalone reading mode, where the reader displays the structured
+        /// document text pack instead of a file.
+        let url: URL?
         let annotationsJson: String
         let page: Page?
+        /// Page of the source document to open at in standalone reading mode, `nil` otherwise.
+        let initialPageIndex: Int?
+        let scale: Double
+        let selectedAnnotationKey: String?
     }
 
     struct DocumentUpdate {
@@ -53,9 +106,15 @@ struct HtmlEpubReaderState: ViewModelState {
     }
 
     struct Outline {
+        let id: UUID
         let title: String
         let location: [String: Any]
         let children: [Outline]
+    }
+
+    struct PageInfo: Equatable {
+        let index: Int
+        let label: String
     }
 
     enum Error: ReaderError {
@@ -63,11 +122,14 @@ struct HtmlEpubReaderState: ViewModelState {
         case cantAddAnnotations
         case cantUpdateAnnotation
         case incompatibleDocument
+        case cantEnableReadingMode
+        /// Reading mode is all the reader shows and it couldn't be shown, so there is nothing left to display.
+        case cantShowReadingMode
         case unknown
 
         var title: String {
             switch self {
-            case .cantDeleteAnnotation, .cantAddAnnotations, .cantUpdateAnnotation, .incompatibleDocument, .unknown:
+            case .cantDeleteAnnotation, .cantAddAnnotations, .cantUpdateAnnotation, .incompatibleDocument, .cantEnableReadingMode, .cantShowReadingMode, .unknown:
                 return L10n.error
             }
         }
@@ -86,14 +148,32 @@ struct HtmlEpubReaderState: ViewModelState {
             case .incompatibleDocument:
                 return L10n.Errors.Pdf.incompatibleDocument
 
+            case .cantEnableReadingMode, .cantShowReadingMode:
+                return L10n.Errors.Reader.cantEnableReadingMode
+
             case .unknown:
                 return L10n.Errors.unknown
             }
         }
+        
+        var documentShouldClose: Bool {
+            switch self {
+            case .cantShowReadingMode:
+                // Reading mode is the whole content of the reader, so closing it is the only thing left to do.
+                return true
+
+            case .cantDeleteAnnotation, .cantAddAnnotations, .cantUpdateAnnotation, .incompatibleDocument, .cantEnableReadingMode, .unknown:
+                return false
+            }
+        }
     }
 
+    let readerURL: URL?
+    let kind: Kind
+    /// Page of the source document to open at in standalone reading mode, `nil` otherwise.
+    let initialPageIndex: Int?
     let originalFile: File
-    let readerFile: File
+    let readerDirectory: File
     let documentFile: File
     let key: String
     let parentKey: String?
@@ -103,6 +183,8 @@ struct HtmlEpubReaderState: ViewModelState {
 
     var library: Library
     var documentData: DocumentData?
+    /// Sentence where read-aloud playback of this document left off, as it was stored when the document was opened.
+    var lastReadAloudPosition: ReadAloudResumePosition?
     var settings: HtmlEpubSettings
     var activeTool: AnnotationTool?
     var toolColors: [AnnotationTool: UIColor]
@@ -115,6 +197,13 @@ struct HtmlEpubReaderState: ViewModelState {
     var selectedAnnotationCommentActive: Bool
     /// Selected annotations when annotations are being edited in sidebar
     var selectedAnnotationsDuringEditing: Set<String>
+    /// Keys of annotations whose saves reported by the document are ignored. The document saves annotations with a delay,
+    /// so a save can arrive after the annotation was deleted (which would recreate it), or after a read aloud highlight
+    /// session which created it already ended (the annotation is stored, or discarded, when the session ends).
+    var ignoredAnnotationKeys: Set<String>
+    /// Indicates whether a read aloud highlight session is in progress. While it is, the document renders its annotation,
+    /// but the annotation is stored in the database only when the session ends.
+    var isReadAloudAnnotationSessionActive: Bool
     /// Temporary params of selected text, used to create highlight/underline with UIMenu buttons
     var selectedTextParams: [String: Any]?
     var annotationPopoverKey: String?
@@ -140,14 +229,44 @@ struct HtmlEpubReaderState: ViewModelState {
     var deletionEnabled: Bool
     var outlines: [Outline]
     var outlineSearch: String
+    var currentOutline: Outline?
+    var currentPage: PageInfo?
+    var pagesCount: Int?
     var interfaceStyle: UIUserInterfaceStyle
+    var scale: Double?
+    /// Whether the document is zoomed, as reported by the view.
+    var canZoomReset: Bool
 
-    init(url: URL, key: String, parentKey: String?, title: String?, settings: HtmlEpubSettings, libraryId: LibraryIdentifier, userId: Int, username: String, interfaceStyle: UIUserInterfaceStyle) {
+    var readerFile: File {
+        readerDirectory.copy(withName: "view", ext: "html")
+    }
+
+    init(
+        readerURL: URL?,
+        kind: Kind = .document,
+        initialPageIndex: Int? = nil,
+        url: URL,
+        key: String,
+        parentKey: String?,
+        title: String?,
+        preselectedAnnotationKey: String?,
+        settings: HtmlEpubSettings,
+        libraryId: LibraryIdentifier,
+        userId: Int,
+        username: String,
+        interfaceStyle: UIUserInterfaceStyle
+    ) {
+        self.readerURL = readerURL ?? Bundle.main.url(forResource: "reader", withExtension: nil, subdirectory: "Bundled")
+        self.kind = kind
+        self.initialPageIndex = initialPageIndex
         let originalFile = Files.file(from: url)
-        let temporaryDirectory = Files.tmpReaderDirectory
         self.originalFile = originalFile
-        readerFile = temporaryDirectory.copy(withName: "view", ext: "html")
-        documentFile = temporaryDirectory.appending(relativeComponent: "content").copy(withName: originalFile.name, ext: originalFile.ext)
+        readerDirectory = Files.temporaryDirectory
+        // In standalone reading mode the web view never reads the document, so it isn't copied next to the reader.
+        // Everything which works with the document itself (structured text extraction, read aloud) uses the original.
+        documentFile = kind.isStandaloneReadingMode
+            ? originalFile
+            : readerDirectory.appending(relativeComponent: "content").copy(withName: originalFile.name, ext: originalFile.ext)
         self.key = key
         self.parentKey = parentKey
         self.title = title
@@ -155,6 +274,7 @@ struct HtmlEpubReaderState: ViewModelState {
         self.userId = userId
         self.username = username
         self.interfaceStyle = interfaceStyle
+        selectedAnnotationKey = preselectedAnnotationKey
         sortedKeys = []
         annotations = [:]
         comments = [:]
@@ -169,9 +289,13 @@ struct HtmlEpubReaderState: ViewModelState {
         changes = []
         deletionEnabled = false
         selectedAnnotationsDuringEditing = []
+        ignoredAnnotationKeys = []
+        isReadAloudAnnotationSessionActive = false
         outlines = []
         outlineSearch = ""
         documentSearchResults = []
+        scale = nil
+        canZoomReset = false
 
         switch libraryId {
         case .custom:
@@ -190,10 +314,15 @@ struct HtmlEpubReaderState: ViewModelState {
         focusSidebarKey = nil
         focusDocumentKey = nil
         updatedAnnotationKeys = nil
+        lastReadAloudPosition = nil
     }
 }
 
 extension HtmlEpubReaderState: ReaderState {
+    var allowsPageLabelEditing: Bool {
+        return false
+    }
+
     var selectedReaderAnnotation: ReaderAnnotation? {
         return annotationPopoverKey.flatMap({ annotations[$0] })
     }

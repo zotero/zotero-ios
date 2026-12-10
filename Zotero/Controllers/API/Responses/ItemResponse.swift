@@ -37,7 +37,10 @@ struct ItemResponse {
     let createdBy: UserResponse?
     let lastModifiedBy: UserResponse?
     let rects: [[Double]]?
+    /// Rects on the page following `pageIndex` for annotations which span a page break.
+    let nextPageRects: [[Double]]?
     let paths: [[Double]]?
+    let lastRead: Date?
 
     init(
         rawType: String,
@@ -58,7 +61,9 @@ struct ItemResponse {
         createdBy: UserResponse?,
         lastModifiedBy: UserResponse?,
         rects: [[Double]]?,
-        paths: [[Double]]?
+        nextPageRects: [[Double]]? = nil,
+        paths: [[Double]]?,
+        lastRead: Date?
     ) {
         self.rawType = rawType
         self.key = key
@@ -79,7 +84,9 @@ struct ItemResponse {
         self.createdBy = createdBy
         self.lastModifiedBy = lastModifiedBy
         self.rects = rects
+        self.nextPageRects = nextPageRects
         self.paths = paths
+        self.lastRead = lastRead
     }
 
     init(response: [String: Any], schemaController: SchemaController) throws {
@@ -169,7 +176,9 @@ struct ItemResponse {
         self.createdBy = createdBy
         self.lastModifiedBy = lastModifiedBy
         self.rects = nil
+        self.nextPageRects = nil
         self.paths = nil
+        self.lastRead = (data["lastRead"] as? Int).flatMap({ Date(timeIntervalSince1970: TimeInterval($0)) })
 
         // Attachment with link mode "embedded_image" always needs a parent assigned
         if rawType == ItemTypes.attachment,
@@ -195,7 +204,7 @@ struct ItemResponse {
         let dateModified = data["dateModified"] as? String
         let tags = (data["tags"] as? [[String: Any]]) ?? []
 
-        let (fields, rects, paths) = try ItemResponse.parseFields(from: data, rawType: ItemTypes.annotation, key: key, schemaController: schemaController)
+        let (fields, rects, nextPageRects, paths) = try ItemResponse.parseFields(from: data, rawType: ItemTypes.annotation, key: key, schemaController: schemaController)
 
         self.rawType = ItemTypes.annotation
         self.key = key
@@ -216,7 +225,9 @@ struct ItemResponse {
         self.createdBy = createdBy
         self.lastModifiedBy = lastModifiedBy
         self.rects = rects
+        self.nextPageRects = nextPageRects
         self.paths = paths
+        self.lastRead = nil
     }
 
     init(translatorResponse response: [String: Any], schemaController: SchemaController) throws {
@@ -247,55 +258,89 @@ struct ItemResponse {
         self.createdBy = nil
         self.lastModifiedBy = nil
         self.rects = nil
+        self.nextPageRects = nil
         self.paths = nil
+        self.lastRead = nil
     }
 
     func copy(libraryId: LibraryIdentifier, collectionKeys: Set<String>, tags: [TagResponse]) -> ItemResponse {
         return ItemResponse(
-            rawType: self.rawType,
-            key: self.key,
+            rawType: rawType,
+            key: key,
             library: LibraryResponse(libraryId: libraryId),
-            parentKey: self.parentKey,
+            parentKey: parentKey,
             collectionKeys: collectionKeys,
-            links: self.links,
-            parsedDate: self.parsedDate,
-            isTrash: self.isTrash,
-            version: self.version,
-            dateModified: self.dateModified,
-            dateAdded: self.dateAdded,
-            fields: self.fields,
+            links: links,
+            parsedDate: parsedDate,
+            isTrash: isTrash,
+            version: version,
+            dateModified: dateModified,
+            dateAdded: dateAdded,
+            fields: fields,
             tags: tags,
-            creators: self.creators,
-            relations: self.relations,
-            createdBy: self.createdBy,
-            lastModifiedBy: self.lastModifiedBy,
-            rects: self.rects,
-            paths: self.paths
+            creators: creators,
+            relations: relations,
+            createdBy: createdBy,
+            lastModifiedBy: lastModifiedBy,
+            rects: rects,
+            nextPageRects: nextPageRects,
+            paths: paths,
+            lastRead: lastRead
         )
     }
 
     var copyWithAutomaticTags: ItemResponse {
         return ItemResponse(
-            rawType: self.rawType,
-            key: self.key,
-            library: self.library,
-            parentKey: self.parentKey,
-            collectionKeys: self.collectionKeys,
-            links: self.links,
-            parsedDate: self.parsedDate,
-            isTrash: self.isTrash,
-            version: self.version,
-            dateModified: self.dateModified,
-            dateAdded: self.dateAdded,
-            fields: self.fields,
-            tags: self.tags.map({ $0.automaticCopy }),
-            creators: self.creators,
-            relations: self.relations,
-            createdBy: self.createdBy,
-            lastModifiedBy: self.lastModifiedBy,
-            rects: self.rects,
-            paths: self.paths
+            rawType: rawType,
+            key: key,
+            library: library,
+            parentKey: parentKey,
+            collectionKeys: collectionKeys,
+            links: links,
+            parsedDate: parsedDate,
+            isTrash: isTrash,
+            version: version,
+            dateModified: dateModified,
+            dateAdded: dateAdded,
+            fields: fields,
+            tags: tags.map({ $0.automaticCopy }),
+            creators: creators,
+            relations: relations,
+            createdBy: createdBy,
+            lastModifiedBy: lastModifiedBy,
+            rects: rects,
+            nextPageRects: nextPageRects,
+            paths: paths,
+            lastRead: lastRead
         )
+    }
+
+    /// `true` if this response describes an attachment which can store a file (`imported_file`, `imported_url`, `embedded_image`), but the remote copy of the file is missing.
+    /// The remote file is considered available if the response reports both `md5` and `mtime` (submitted by the client after a WebDAV upload, set by the backend for ZFS uploads),
+    /// or if it contains an `enclosure` link. When syncing to WebDAV the file is always reported as missing, since the response can't say anything about the WebDAV server.
+    var isFileAttachmentWithMissingRemoteFile: Bool {
+        guard rawType == ItemTypes.attachment,
+              let linkMode = fields[KeyBaseKeyPair(key: FieldKeys.Item.Attachment.linkMode, baseKey: nil)].flatMap(LinkMode.init(rawValue:))
+        else { return false }
+        switch linkMode {
+        case .importedFile, .importedUrl, .embeddedImage:
+            break
+
+        case .linkedFile, .linkedUrl:
+            // These attachments never store a file remotely, so there's nothing missing.
+            return false
+        }
+        if library.libraryId == .custom(.myLibrary), Defaults.shared.webDavEnabled {
+            return true
+        }
+        guard links?.enclosure == nil else { return false }
+        return !hasValue(forField: FieldKeys.Item.Attachment.md5) || !hasValue(forField: FieldKeys.Item.Attachment.mtime)
+
+        func hasValue(forField key: String) -> Bool {
+            guard let value = fields[KeyBaseKeyPair(key: key, baseKey: nil)] else { return false }
+            // A `null` value in JSON is parsed as a `"<null>"` string.
+            return !value.isEmpty && value != "<null>"
+        }
     }
 
     /// Parses field values from item data for given type.
@@ -311,10 +356,11 @@ struct ItemResponse {
         key: String,
         schemaController: SchemaController,
         ignoreUnknownFields: Bool = false
-    ) throws -> (fields: [KeyBaseKeyPair: String], rects: [[Double]]?, paths: [[Double]]?) {
+    ) throws -> (fields: [KeyBaseKeyPair: String], rects: [[Double]]?, nextPageRects: [[Double]]?, paths: [[Double]]?) {
         let excludedKeys = FieldKeys.Item.knownNonFieldKeys
         var fields: [KeyBaseKeyPair: String] = [:]
         var rects: [[Double]]?
+        var nextPageRects: [[Double]]?
         var paths: [[Double]]?
 
         guard let schemaFields = schemaController.fields(for: rawType) else { throw SchemaError.missingSchemaFields(itemType: rawType) }
@@ -339,8 +385,9 @@ struct ItemResponse {
             switch object.key {
             case FieldKeys.Item.Annotation.position:
                 // Annotations have `annotationPosition` which is a JSON string, so the string needs to be decoded and stored as proper field values
-                let (_rects, _paths) = try self.parsePositionFields(from: value, key: key, fields: &fields)
+                let (_rects, _nextPageRects, _paths) = try self.parsePositionFields(from: value, key: key, fields: &fields)
                 rects = _rects
+                nextPageRects = _nextPageRects
                 paths = _paths
 
             case FieldKeys.Item.accessDate:
@@ -356,19 +403,20 @@ struct ItemResponse {
 
         try self.validate(fields: fields, itemType: rawType, key: key, hasPaths: (paths != nil), hasRects: (rects != nil))
 
-        return (fields, rects, paths)
+        return (fields, rects, nextPageRects, paths)
     }
 
     private static func parsePositionFields(
         from encoded: String,
         key: String,
         fields: inout [KeyBaseKeyPair: String]
-    ) throws -> (rects: [[Double]]?, paths: [[Double]]?) {
+    ) throws -> (rects: [[Double]]?, nextPageRects: [[Double]]?, paths: [[Double]]?) {
         guard let data = encoded.data(using: .utf8), let json = (try? JSONSerialization.jsonObject(with: data, options: .allowFragments)) as? [String: Any] else {
             throw SchemaError.invalidValue(value: encoded, field: FieldKeys.Item.Annotation.position, key: key)
         }
 
         var rects: [[Double]]?
+        var nextPageRects: [[Double]]?
         var paths: [[Double]]?
 
         for object in json {
@@ -382,6 +430,12 @@ struct ItemResponse {
             case FieldKeys.Item.Annotation.Position.rects:
                 if let parsedRects = object.value as? [[Double]], !parsedRects.isEmpty && !parsedRects.contains(where: { $0.count != 4 }) {
                     rects = parsedRects
+                }
+                continue
+
+            case FieldKeys.Item.Annotation.Position.nextPageRects:
+                if let parsedRects = object.value as? [[Double]], !parsedRects.isEmpty && !parsedRects.contains(where: { $0.count != 4 }) {
+                    nextPageRects = parsedRects
                 }
                 continue
 
@@ -406,7 +460,7 @@ struct ItemResponse {
             fields[KeyBaseKeyPair(key: object.key, baseKey: FieldKeys.Item.Annotation.position)] = value
         }
 
-        return (rects, paths)
+        return (rects, nextPageRects, paths)
     }
 
     private static func validate(fields: [KeyBaseKeyPair: String], itemType: String, key: String, hasPaths: Bool, hasRects: Bool) throws {

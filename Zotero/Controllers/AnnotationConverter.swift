@@ -18,69 +18,39 @@ struct AnnotationConverter {
         case zotero
     }
 
-    // MARK: - Helpers
-
-    /// Creates sort index from annotation and bounding box.
-    /// - parameter annotation: PSPDFKit annotation from which sort index is created
-    /// - parameter boundingBox; Bounding box converted to screen coordinates.
-    /// - returns: Sort index (5 places for page, 6 places for character offset, 5 places for y position)
-    static func sortIndex(from annotation: PSPDFKit.Annotation, boundingBoxConverter: AnnotationBoundingBoxConverter?) -> String {
-        let rect: CGRect
-        if annotation is PSPDFKit.HighlightAnnotation || annotation is PSPDFKit.UnderlineAnnotation {
-            rect = annotation.rects?.first ?? annotation.boundingBox
-        } else {
-            rect = annotation.boundingBox
-        }
-
-        let textOffset = boundingBoxConverter?.textOffset(rect: rect, page: annotation.pageIndex) ?? 0
-        let minY = boundingBoxConverter?.sortIndexMinY(rect: rect, page: annotation.pageIndex).flatMap({ Int(round($0)) }) ?? 0
-        if minY < 0 {
-            DDLogWarn("AnnotationConverter: annotation \(String(describing: annotation.key)) has negative y position \(minY)")
-        }
-        return self.sortIndex(pageIndex: annotation.pageIndex, textOffset: textOffset, minY: minY)
-    }
-
-    static func sortIndex(pageIndex: PageIndex, textOffset: Int, minY: Int) -> String {
-        return String(format: "%05d|%06d|%05d", pageIndex, textOffset, max(0, minY))
-    }
-
     // MARK: - PSPDFKit -> Zotero
 
     /// Create Zotero annotation from existing PSPDFKit annotation.
     /// - parameter annotation: PSPDFKit annotation.
     /// - parameter color: Base color of annotation (can differ from current `PSPDPFKit.Annotation.color`)
-    /// - parameter library: Library where annotation is stored.
     /// - parameter username: Username of current user.
     /// - parameter displayName: Display name of current user.
     /// - parameter boundingBoxConverter: Converts rects from pdf coordinate space.
-    /// - returns: Matching Zotero annotation.
+    /// - parameter nextPagePart: Part on the next page, if `annotation` is the first part of an annotation spanning a page break. If it's not available, the returned annotation
+    ///                           has `nextPageRects` set to `nil`, so that the stored ones are kept.
+    /// - returns: Matching Zotero annotation. `nil` for the next page part of an annotation spanning a page break, which has to be converted together with the first part.
     static func annotation(
         from annotation: PSPDFKit.Annotation,
+        nextPagePart: PSPDFKit.Annotation? = nil,
         color: String,
-        library: Library,
         username: String,
         displayName: String,
-        defaultPageLabel: PDFReaderState.DefaultAnnotationPageLabel?,
+        defaultPageLabel: DefaultAnnotationPageLabel?,
         boundingBoxConverter: AnnotationBoundingBoxConverter?
     ) -> PDFDocumentAnnotation? {
-        guard let document = annotation.document, AnnotationsConfig.supported.contains(annotation.type) else { return nil }
+        guard let document = annotation.document, AnnotationsConfig.supported.contains(annotation.type), annotation.crossPagePart != .next else { return nil }
 
         let key = annotation.key ?? annotation.uuid
         let page = Int(annotation.pageIndex)
         let pageLabel = defaultPageLabel?.label(for: Int(annotation.pageIndex)) ?? document.pageLabelForPage(at: annotation.pageIndex, substituteWithPlainLabel: false) ?? "\(annotation.pageIndex + 1)"
         let isAuthor = annotation.user == displayName || annotation.user == username
         let comment = annotation.contents.flatMap({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) ?? ""
-        let sortIndex = self.sortIndex(from: annotation, boundingBoxConverter: boundingBoxConverter)
+        let sortIndex = sortIndex(from: annotation, boundingBoxConverter: boundingBoxConverter)
         let date = Date()
         let dateAdded = annotation.creationDate ?? date
         let dateModified = annotation.lastModified ?? date
 
-        let author: String
-        if isAuthor {
-            author = self.createName(from: displayName, username: username)
-        } else {
-            author = annotation.user ?? L10n.unknown
-        }
+        let author = isAuthor ? createName(from: displayName, username: username) : (annotation.user ?? L10n.unknown)
 
         let type: AnnotationType
         let rects: [CGRect]
@@ -89,6 +59,7 @@ struct AnnotationConverter {
         var lineWidth: CGFloat?
         var fontSize: CGFloat?
         var rotation: UInt?
+        var nextPageRects: [CGRect]?
 
         if let annotation = annotation as? PSPDFKit.NoteAnnotation {
             type = .note
@@ -99,6 +70,7 @@ struct AnnotationConverter {
             rects = self.rects(fromHighlightAndUnderlineAnnotation: annotation)
             text = TextConverter.convertTextForAnnotation(from: annotation.markedUpString)
             paths = []
+            (nextPageRects, text) = nextPageData(firstPartText: text)
         } else if let annotation = annotation as? PSPDFKit.SquareAnnotation {
             type = .image
             rects = self.rects(fromSquareAnnotation: annotation)
@@ -113,6 +85,7 @@ struct AnnotationConverter {
             rects = self.rects(fromHighlightAndUnderlineAnnotation: annotation)
             text = TextConverter.convertTextForAnnotation(from: annotation.markedUpString)
             paths = []
+            (nextPageRects, text) = nextPageData(firstPartText: text)
         } else if let annotation = annotation as? PSPDFKit.FreeTextAnnotation {
             type = .freeText
             let roundedFontSize = AnnotationsConfig.roundFreeTextAnnotationFontSize(annotation.fontSize)
@@ -141,8 +114,52 @@ struct AnnotationConverter {
             rotation: rotation,
             sortIndex: sortIndex,
             dateAdded: dateAdded,
-            dateModified: dateModified
+            dateModified: dateModified,
+            nextPageRects: nextPageRects
         )
+
+        /// Collects rects and text of the next page part of an annotation spanning a page break.
+        /// - parameter firstPartText: Text of the first part.
+        /// - returns: Rects of the next page part, `nil` if not available, and text of the whole annotation.
+        func nextPageData(firstPartText: String?) -> ([CGRect]?, String?) {
+            guard annotation.crossPagePart == .first,
+                  let nextPagePart = nextPagePart as? PSPDFKit.TextMarkupAnnotation,
+                  nextPagePart.crossPagePart == .next
+            else { return (nil, firstPartText) }
+            let rects = self.rects(fromHighlightAndUnderlineAnnotation: nextPagePart)
+            let nextPartText = TextConverter.convertTextForAnnotation(from: nextPagePart.markedUpString)
+            let text = [firstPartText ?? "", nextPartText].filter({ !$0.isEmpty }).joined(separator: " ")
+            return (rects, text)
+        }
+
+        /// Creates sort index from annotation and bounding box.
+        /// - parameter annotation: PSPDFKit annotation from which sort index is created
+        /// - parameter boundingBox; Bounding box converted to screen coordinates.
+        /// - returns: Sort index (5 places for page, 6 places for character offset, 5 places for y position)
+        func sortIndex(from annotation: PSPDFKit.Annotation, boundingBoxConverter: AnnotationBoundingBoxConverter?) -> String {
+            let rect: CGRect
+            if annotation is PSPDFKit.HighlightAnnotation || annotation is PSPDFKit.UnderlineAnnotation {
+                rect = annotation.rects?.first ?? annotation.boundingBox
+            } else {
+                rect = annotation.boundingBox
+            }
+
+            let textOffset = boundingBoxConverter?.textOffset(rect: rect, page: annotation.pageIndex) ?? 0
+            let minY = boundingBoxConverter?.sortIndexMinY(rect: rect, page: annotation.pageIndex).flatMap({ Int(round($0)) }) ?? 0
+            if minY < 0 {
+                DDLogWarn("AnnotationConverter: annotation \(String(describing: annotation.key)) has negative y position \(minY)")
+            }
+            return String(format: "%05d|%06d|%05d", annotation.pageIndex, textOffset, max(0, minY))
+        }
+
+        func createName(from displayName: String, username: String) -> String {
+            if !displayName.isEmpty {
+                return displayName
+            } else if !username.isEmpty {
+                return username
+            }
+            return L10n.unknown
+        }
     }
 
     static func paths(from annotation: PSPDFKit.InkAnnotation) -> [[CGPoint]] {
@@ -155,16 +172,13 @@ struct AnnotationConverter {
 
     static func rects(from annotation: PSPDFKit.Annotation) -> [CGRect]? {
         if let annotation = annotation as? PSPDFKit.NoteAnnotation {
-            return self.rects(fromNoteAnnotation: annotation)
-        }
-        if annotation is PSPDFKit.HighlightAnnotation || annotation is PSPDFKit.UnderlineAnnotation {
-            return self.rects(fromHighlightAndUnderlineAnnotation: annotation)
-        }
-        if let annotation = annotation as? PSPDFKit.SquareAnnotation {
-            return self.rects(fromSquareAnnotation: annotation)
-        }
-        if let annotation = annotation as? PSPDFKit.FreeTextAnnotation {
-            return self.rects(fromTextAnnotation: annotation)
+            return rects(fromNoteAnnotation: annotation)
+        } else if annotation is PSPDFKit.HighlightAnnotation || annotation is PSPDFKit.UnderlineAnnotation {
+            return rects(fromHighlightAndUnderlineAnnotation: annotation)
+        } else if let annotation = annotation as? PSPDFKit.SquareAnnotation {
+            return rects(fromSquareAnnotation: annotation)
+        } else if let annotation = annotation as? PSPDFKit.FreeTextAnnotation {
+            return rects(fromTextAnnotation: annotation)
         }
         return nil
     }
@@ -190,16 +204,6 @@ struct AnnotationConverter {
         return [boundingBox]
     }
 
-    private static func createName(from displayName: String, username: String) -> String {
-        if !displayName.isEmpty {
-            return displayName
-        }
-        if !username.isEmpty {
-            return username
-        }
-        return L10n.unknown
-    }
-
     // MARK: - Zotero -> PSPDFKit
 
     /// Converts Zotero annotations to actual document (PSPDFKit) annotations with custom flags.
@@ -216,26 +220,59 @@ struct AnnotationConverter {
         documentPageCount: UInt,
         boundingBoxConverter: AnnotationBoundingBoxConverter
     ) -> [PSPDFKit.Annotation] {
-        return items.compactMap({ item in
-            guard let dbAnnotation = PDFDatabaseAnnotation(item: item) else { return nil }
+        return annotations(
+            from: items,
+            type: type,
+            appearance: appearance,
+            currentUserId: currentUserId,
+            libraryId: library.identifier,
+            metadataEditable: library.metadataEditable,
+            displayName: displayName,
+            username: username,
+            documentPageCount: documentPageCount,
+            boundingBoxConverter: boundingBoxConverter
+        )
+    }
+
+    /// Converts Zotero annotations to document (PSPDFKit) annotations. Annotations spanning a page break are converted to two document annotations, one per page.
+    /// - parameter page: If set, only document annotations on this page are returned.
+    static func annotations(
+        from items: Results<RItem>,
+        type: Kind = .zotero,
+        appearance: Appearance,
+        currentUserId: Int,
+        libraryId: LibraryIdentifier,
+        metadataEditable: Bool,
+        displayName: String,
+        username: String,
+        documentPageCount: UInt,
+        page: PageIndex? = nil,
+        boundingBoxConverter: AnnotationBoundingBoxConverter
+    ) -> [PSPDFKit.Annotation] {
+        return items.flatMap({ item -> [PSPDFKit.Annotation] in
+            guard let dbAnnotation = PDFDatabaseAnnotation(item: item) else { return [] }
             guard dbAnnotation.page < documentPageCount else {
                 DDLogWarn("AnnotationConverter: annotation \(item.key) for item \(item.parent?.key ?? ""); \(item.parent?.libraryId ?? .custom(.myLibrary)) has incorrect page index - \(dbAnnotation.page) / \(documentPageCount)")
-                return nil
+                return []
             }
-            return annotation(
+            let converted = AnnotationConverter.annotations(
                 from: dbAnnotation,
                 type: type,
                 appearance: appearance,
                 currentUserId: currentUserId,
-                library: library,
+                libraryId: libraryId,
+                metadataEditable: metadataEditable,
                 displayName: displayName,
                 username: username,
+                documentPageCount: documentPageCount,
                 boundingBoxConverter: boundingBoxConverter
             )
+            guard let page else { return converted }
+            return converted.filter({ $0.pageIndex == page })
         })
     }
 
-    static func annotation(
+    static func annotations(
         from zoteroAnnotation: PDFDatabaseAnnotation,
         type: Kind,
         appearance: Appearance,
@@ -243,33 +280,122 @@ struct AnnotationConverter {
         library: Library,
         displayName: String,
         username: String,
+        documentPageCount: UInt,
+        boundingBoxConverter: AnnotationBoundingBoxConverter
+    ) -> [PSPDFKit.Annotation] {
+        return annotations(
+            from: zoteroAnnotation,
+            type: type,
+            appearance: appearance,
+            currentUserId: currentUserId,
+            libraryId: library.identifier,
+            metadataEditable: library.metadataEditable,
+            displayName: displayName,
+            username: username,
+            documentPageCount: documentPageCount,
+            boundingBoxConverter: boundingBoxConverter
+        )
+    }
+
+    /// Converts Zotero annotation to document (PSPDFKit) annotations. PDF annotations can't span pages, so a highlight or underline spanning a page break is converted to
+    /// two document annotations (`PSPDFKit.Annotation.CrossPagePart`), which share the same key.
+    /// - returns: One document annotation, or two for an annotation spanning a page break.
+    static func annotations(
+        from zoteroAnnotation: PDFDatabaseAnnotation,
+        type: Kind,
+        appearance: Appearance,
+        currentUserId: Int,
+        libraryId: LibraryIdentifier,
+        metadataEditable: Bool,
+        displayName: String,
+        username: String,
+        documentPageCount: UInt,
+        boundingBoxConverter: AnnotationBoundingBoxConverter
+    ) -> [PSPDFKit.Annotation] {
+        guard zoteroAnnotation.hasNextPagePart else {
+            return [
+                annotation(
+                    from: zoteroAnnotation,
+                    part: nil,
+                    type: type,
+                    appearance: appearance,
+                    currentUserId: currentUserId,
+                    libraryId: libraryId,
+                    metadataEditable: metadataEditable,
+                    displayName: displayName,
+                    username: username,
+                    boundingBoxConverter: boundingBoxConverter
+                )
+            ]
+        }
+
+        guard zoteroAnnotation.page + 1 < documentPageCount else {
+            DDLogWarn("AnnotationConverter: annotation \(zoteroAnnotation.key) continues on page \(zoteroAnnotation.page + 1) outside of document page count \(documentPageCount)")
+            return [
+                annotation(
+                    from: zoteroAnnotation,
+                    part: nil,
+                    type: type,
+                    appearance: appearance,
+                    currentUserId: currentUserId,
+                    libraryId: libraryId,
+                    metadataEditable: metadataEditable,
+                    displayName: displayName,
+                    username: username,
+                    boundingBoxConverter: boundingBoxConverter
+                )
+            ]
+        }
+
+        return [PSPDFKit.Annotation.CrossPagePart.first, .next].map({ part in
+            return annotation(
+                from: zoteroAnnotation,
+                part: part,
+                type: type,
+                appearance: appearance,
+                currentUserId: currentUserId,
+                libraryId: libraryId,
+                metadataEditable: metadataEditable,
+                displayName: displayName,
+                username: username,
+                boundingBoxConverter: boundingBoxConverter
+            )
+        })
+    }
+
+    /// Converts Zotero annotation, or given part of Zotero annotation spanning a page break, to document (PSPDFKit) annotation.
+    private static func annotation(
+        from zoteroAnnotation: PDFDatabaseAnnotation,
+        part: PSPDFKit.Annotation.CrossPagePart?,
+        type: Kind,
+        appearance: Appearance,
+        currentUserId: Int,
+        libraryId: LibraryIdentifier,
+        metadataEditable: Bool,
+        displayName: String,
+        username: String,
         boundingBoxConverter: AnnotationBoundingBoxConverter
     ) -> PSPDFKit.Annotation {
-        let (color, alpha, blendMode) = AnnotationColorGenerator.color(
-            from: UIColor(hex: zoteroAnnotation.color),
-            type: zoteroAnnotation.type,
-            appearance: appearance
-        )
+        let (color, alpha, blendMode) = AnnotationColorGenerator.color(from: UIColor(hex: zoteroAnnotation.color), type: zoteroAnnotation.type, appearance: appearance)
         let annotation: PSPDFKit.Annotation
-
         switch zoteroAnnotation.type {
         case .image:
-            annotation = self.areaAnnotation(from: zoteroAnnotation, type: type, color: color, boundingBoxConverter: boundingBoxConverter)
+            annotation = areaAnnotation(from: zoteroAnnotation, type: type, color: color, boundingBoxConverter: boundingBoxConverter)
 
         case .highlight:
-            annotation = self.highlightAnnotation(from: zoteroAnnotation, type: type, color: color, alpha: alpha, boundingBoxConverter: boundingBoxConverter)
+            annotation = highlightAnnotation(from: zoteroAnnotation, type: type, color: color, alpha: alpha, boundingBoxConverter: boundingBoxConverter)
 
         case .note:
-            annotation = self.noteAnnotation(from: zoteroAnnotation, type: type, color: color, boundingBoxConverter: boundingBoxConverter)
+            annotation = noteAnnotation(from: zoteroAnnotation, type: type, color: color, boundingBoxConverter: boundingBoxConverter)
 
         case .ink:
-            annotation = self.inkAnnotation(from: zoteroAnnotation, type: type, color: color, boundingBoxConverter: boundingBoxConverter)
+            annotation = inkAnnotation(from: zoteroAnnotation, type: type, color: color, boundingBoxConverter: boundingBoxConverter)
 
         case .underline:
-            annotation = self.underlineAnnotation(from: zoteroAnnotation, type: type, color: color, alpha: alpha, boundingBoxConverter: boundingBoxConverter)
+            annotation = underlineAnnotation(from: zoteroAnnotation, type: type, color: color, alpha: alpha, boundingBoxConverter: boundingBoxConverter)
 
         case .freeText:
-            annotation = self.freeTextAnnotation(from: zoteroAnnotation, color: color, boundingBoxConverter: boundingBoxConverter)
+            annotation = freeTextAnnotation(from: zoteroAnnotation, color: color, boundingBoxConverter: boundingBoxConverter)
         }
 
         switch type {
@@ -277,9 +403,19 @@ struct AnnotationConverter {
             annotation.customData = nil
 
         case .zotero:
-            annotation.customData = [AnnotationsConfig.keyKey: zoteroAnnotation.key]
+            var customData: [String: Any] = [
+                AnnotationsConfig.keyKey: zoteroAnnotation.key,
+                AnnotationsConfig.baseColorKey: zoteroAnnotation.color
+            ]
+            if let createdByUserId = zoteroAnnotation.createdByUserId {
+                customData[AnnotationsConfig.createdByUserIdKey] = createdByUserId
+            }
+            if let part {
+                customData[AnnotationsConfig.crossPagePartKey] = part.rawValue
+            }
+            annotation.customData = customData
 
-            if zoteroAnnotation.editability(currentUserId: currentUserId, library: library) != .editable {
+            if zoteroAnnotation.editability(currentUserId: currentUserId, libraryId: libraryId, metadataEditable: metadataEditable) != .editable {
                 annotation.flags.update(with: .readOnly)
             }
         }
@@ -288,129 +424,186 @@ struct AnnotationConverter {
             annotation.blendMode = blendMode
         }
 
-        annotation.pageIndex = UInt(zoteroAnnotation.page)
+        annotation.pageIndex = UInt(part == .next ? zoteroAnnotation.page + 1 : zoteroAnnotation.page)
         annotation.contents = zoteroAnnotation.comment
         annotation.user = zoteroAnnotation.author(displayName: displayName, username: username)
         annotation.name = "Zotero-\(zoteroAnnotation.key)"
 
         return annotation
-    }
 
-    /// Creates corresponding `SquareAnnotation`.
-    /// - parameter annotation: Zotero annotation.
-    private static func areaAnnotation(from annotation: PDFAnnotation, type: Kind, color: UIColor, boundingBoxConverter: AnnotationBoundingBoxConverter) -> PSPDFKit.SquareAnnotation {
-        let square: PSPDFKit.SquareAnnotation
-        switch type {
-        case .export:
-            square = PSPDFKit.SquareAnnotation()
+        func markupRects(from annotation: PDFAnnotation, boundingBoxConverter: AnnotationBoundingBoxConverter) -> [CGRect] {
+            switch part {
+            case .next:
+                return annotation.nextPageRects(boundingBoxConverter: boundingBoxConverter)
 
-        case .zotero:
-            square = SquareAnnotation()
+            case .first, nil:
+                return annotation.rects(boundingBoxConverter: boundingBoxConverter)
+            }
         }
 
-        square.boundingBox = annotation.boundingBox(boundingBoxConverter: boundingBoxConverter)
-        square.borderColor = color
-        square.lineWidth = AnnotationsConfig.imageAnnotationLineWidth
+        func areaAnnotation(from annotation: PDFAnnotation, type: Kind, color: UIColor, boundingBoxConverter: AnnotationBoundingBoxConverter) -> PSPDFKit.SquareAnnotation {
+            let square: PSPDFKit.SquareAnnotation
+            switch type {
+            case .export:
+                square = PSPDFKit.SquareAnnotation()
 
-        return square
-    }
+            case .zotero:
+                square = SquareAnnotation()
+            }
 
-    /// Creates corresponding `HighlightAnnotation`.
-    /// - parameter annotation: Zotero annotation.
-    private static func highlightAnnotation(
-        from annotation: PDFAnnotation,
-        type: Kind,
-        color: UIColor,
-        alpha: CGFloat,
-        boundingBoxConverter: AnnotationBoundingBoxConverter
-    ) -> PSPDFKit.HighlightAnnotation {
-        let highlight: PSPDFKit.HighlightAnnotation
-        switch type {
-        case .export:
-            highlight = PSPDFKit.HighlightAnnotation()
+            square.boundingBox = annotation.boundingBox(boundingBoxConverter: boundingBoxConverter)
+            square.borderColor = color
+            square.lineWidth = AnnotationsConfig.imageAnnotationLineWidth
 
-        case .zotero:
-            highlight = HighlightAnnotation()
+            return square
         }
 
-        highlight.rects = annotation.rects(boundingBoxConverter: boundingBoxConverter)
-        highlight.boundingBox = annotation.boundingBox(rects: highlight.rects!)
-        highlight.color = color
-        highlight.alpha = alpha
+        func highlightAnnotation(from annotation: PDFAnnotation, type: Kind, color: UIColor, alpha: CGFloat, boundingBoxConverter: AnnotationBoundingBoxConverter) -> PSPDFKit.HighlightAnnotation {
+            let highlight: PSPDFKit.HighlightAnnotation
+            switch type {
+            case .export:
+                highlight = PSPDFKit.HighlightAnnotation()
 
-        return highlight
-    }
+            case .zotero:
+                highlight = HighlightAnnotation()
+            }
 
-    /// Creates corresponding `NoteAnnotation`.
-    /// - parameter annotation: Zotero annotation.
-    private static func noteAnnotation(from annotation: PDFAnnotation, type: Kind, color: UIColor, boundingBoxConverter: AnnotationBoundingBoxConverter) -> PSPDFKit.NoteAnnotation {
-        let note: PSPDFKit.NoteAnnotation
-        switch type {
-        case .export:
-            note = PSPDFKit.NoteAnnotation(contents: annotation.comment)
+            highlight.rects = markupRects(from: annotation, boundingBoxConverter: boundingBoxConverter)
+            highlight.boundingBox = annotation.boundingBox(rects: highlight.rects!)
+            highlight.color = color
+            highlight.alpha = alpha
 
-        case .zotero:
-            note = NoteAnnotation(contents: annotation.comment)
+            return highlight
         }
 
-        let boundingBox = annotation.boundingBox(boundingBoxConverter: boundingBoxConverter)
-        note.boundingBox = CGRect(origin: boundingBox.origin, size: AnnotationsConfig.noteAnnotationSize)
-        note.borderStyle = .dashed
-        note.color = color
+        func noteAnnotation(from annotation: PDFAnnotation, type: Kind, color: UIColor, boundingBoxConverter: AnnotationBoundingBoxConverter) -> PSPDFKit.NoteAnnotation {
+            let note: PSPDFKit.NoteAnnotation
+            switch type {
+            case .export:
+                note = PSPDFKit.NoteAnnotation(contents: annotation.comment)
 
-        return note
-    }
+            case .zotero:
+                note = NoteAnnotation(contents: annotation.comment)
+            }
 
-    private static func inkAnnotation(from annotation: PDFAnnotation, type: Kind, color: UIColor, boundingBoxConverter: AnnotationBoundingBoxConverter) -> PSPDFKit.InkAnnotation {
-        let lines = annotation.paths(boundingBoxConverter: boundingBoxConverter).map({ group in
-            return group.map({ DrawingPoint(cgPoint: $0) })
-        })
-        let ink = PSPDFKit.InkAnnotation(lines: lines)
-        ink.color = color
-        ink.lineWidth = annotation.lineWidth ?? 1
-        return ink
-    }
+            let boundingBox = annotation.boundingBox(boundingBoxConverter: boundingBoxConverter)
+            note.boundingBox = CGRect(origin: boundingBox.origin, size: AnnotationsConfig.noteAnnotationSize)
+            note.borderStyle = .dashed
+            note.color = color
 
-    private static func underlineAnnotation(
-        from annotation: PDFAnnotation,
-        type: Kind,
-        color: UIColor,
-        alpha: CGFloat,
-        boundingBoxConverter: AnnotationBoundingBoxConverter
-    ) -> PSPDFKit.UnderlineAnnotation {
-        let underline: PSPDFKit.UnderlineAnnotation
-        switch type {
-        case .export:
-            underline = PSPDFKit.UnderlineAnnotation()
-
-        case .zotero:
-            underline = UnderlineAnnotation()
+            return note
         }
 
-        underline.rects = annotation.rects(boundingBoxConverter: boundingBoxConverter)
-        underline.boundingBox = annotation.boundingBox(rects: underline.rects!)
-        underline.color = color
-        underline.alpha = alpha
-
-        return underline
-    }
-
-    private static func freeTextAnnotation(from annotation: PDFAnnotation, color: UIColor, boundingBoxConverter: AnnotationBoundingBoxConverter) -> PSPDFKit.FreeTextAnnotation {
-        let text = PSPDFKit.FreeTextAnnotation(contents: annotation.comment)
-        text.color = color
-        text.fontSize = CGFloat(annotation.fontSize ?? 0)
-        text.setBoundingBox(annotation.boundingBox(boundingBoxConverter: boundingBoxConverter), transformSize: true)
-        text.setRotation(annotation.rotation ?? 0, updateBoundingBox: true)
-        return text
-    }
-}
-
-extension RItem {
-    fileprivate func fieldValue(for key: String) -> String? {
-        let value = self.fields.filter(.key(key)).first?.value
-        if value == nil {
-            DDLogError("Annotation: missing value for `\(key)`")
+        func inkAnnotation(from annotation: PDFAnnotation, type: Kind, color: UIColor, boundingBoxConverter: AnnotationBoundingBoxConverter) -> PSPDFKit.InkAnnotation {
+            let lines = annotation.paths(boundingBoxConverter: boundingBoxConverter).map({ group in
+                return group.map({ DrawingPoint(cgPoint: $0) })
+            })
+            let ink = PSPDFKit.InkAnnotation(lines: lines)
+            ink.color = color
+            ink.lineWidth = annotation.lineWidth ?? 1
+            return ink
         }
-        return value
+
+        func underlineAnnotation(from annotation: PDFAnnotation, type: Kind, color: UIColor, alpha: CGFloat, boundingBoxConverter: AnnotationBoundingBoxConverter) -> PSPDFKit.UnderlineAnnotation {
+            let underline: PSPDFKit.UnderlineAnnotation
+            switch type {
+            case .export:
+                underline = PSPDFKit.UnderlineAnnotation()
+
+            case .zotero:
+                underline = UnderlineAnnotation()
+            }
+
+            underline.rects = markupRects(from: annotation, boundingBoxConverter: boundingBoxConverter)
+            underline.boundingBox = annotation.boundingBox(rects: underline.rects!)
+            underline.color = color
+            underline.alpha = alpha
+
+            return underline
+        }
+
+        func freeTextAnnotation(from annotation: PDFAnnotation, color: UIColor, boundingBoxConverter: AnnotationBoundingBoxConverter) -> PSPDFKit.FreeTextAnnotation {
+            let text = PSPDFKit.FreeTextAnnotation(contents: annotation.comment)
+            text.color = color
+            text.fontSize = CGFloat(annotation.fontSize ?? 0)
+            text.setBoundingBox(annotation.boundingBox(boundingBoxConverter: boundingBoxConverter), transformSize: true)
+            text.setRotation(annotation.rotation ?? 0, updateBoundingBox: true)
+            return text
+        }
+    }
+
+    static func annotation(
+        from documentAnnotation: PDFDocumentAnnotation,
+        appearance: Appearance,
+        displayName: String,
+        username: String
+    ) -> PSPDFKit.Annotation {
+        let (color, alpha, blendMode) = AnnotationColorGenerator.color(from: UIColor(hex: documentAnnotation.color), type: documentAnnotation.type, appearance: appearance)
+        let annotation: PSPDFKit.Annotation
+
+        switch documentAnnotation.type {
+        case .image:
+            let square = SquareAnnotation()
+            square.boundingBox = documentAnnotation.boundingBox(rects: documentAnnotation.rects)
+            square.borderColor = color
+            square.lineWidth = AnnotationsConfig.imageAnnotationLineWidth
+            annotation = square
+
+        case .highlight:
+            let highlight = HighlightAnnotation()
+            highlight.rects = documentAnnotation.rects
+            highlight.boundingBox = documentAnnotation.boundingBox(rects: documentAnnotation.rects)
+            highlight.color = color
+            highlight.alpha = alpha
+            annotation = highlight
+
+        case .note:
+            let note = NoteAnnotation(contents: documentAnnotation.comment)
+            let boundingBox = documentAnnotation.boundingBox(rects: documentAnnotation.rects)
+            note.boundingBox = CGRect(origin: boundingBox.origin, size: AnnotationsConfig.noteAnnotationSize)
+            note.borderStyle = .dashed
+            note.color = color
+            annotation = note
+
+        case .ink:
+            let lines = documentAnnotation.paths.map({ group in
+                return group.map({ DrawingPoint(cgPoint: $0) })
+            })
+            let ink = PSPDFKit.InkAnnotation(lines: lines)
+            ink.color = color
+            ink.lineWidth = documentAnnotation.lineWidth ?? 1
+            annotation = ink
+
+        case .underline:
+            let underline = UnderlineAnnotation()
+            underline.rects = documentAnnotation.rects
+            underline.boundingBox = documentAnnotation.boundingBox(rects: documentAnnotation.rects)
+            underline.color = color
+            underline.alpha = alpha
+            annotation = underline
+
+        case .freeText:
+            let text = PSPDFKit.FreeTextAnnotation(contents: documentAnnotation.comment)
+            text.color = color
+            text.fontSize = CGFloat(documentAnnotation.fontSize ?? 0)
+            text.setBoundingBox(documentAnnotation.boundingBox(rects: documentAnnotation.rects), transformSize: true)
+            text.setRotation(documentAnnotation.rotation ?? 0, updateBoundingBox: true)
+            annotation = text
+        }
+
+        if let blendMode {
+            annotation.blendMode = blendMode
+        }
+
+        annotation.pageIndex = UInt(documentAnnotation.page)
+        annotation.contents = documentAnnotation.comment
+        annotation.user = documentAnnotation.author(displayName: displayName, username: username)
+        annotation.customData = [
+            AnnotationsConfig.keyKey: documentAnnotation.key,
+            AnnotationsConfig.baseColorKey: documentAnnotation.color
+        ]
+        annotation.name = "Zotero-\(documentAnnotation.key)"
+
+        return annotation
     }
 }

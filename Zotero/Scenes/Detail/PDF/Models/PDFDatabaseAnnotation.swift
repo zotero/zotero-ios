@@ -136,15 +136,21 @@ struct PDFDatabaseAnnotation {
         return item.tags.map({ Tag(tag: $0) })
     }
 
+    var createdByUserId: Int? {
+        return item.createdBy?.identifier
+    }
+
     func editability(currentUserId: Int, library: Library) -> AnnotationEditability {
-        switch library.identifier {
+        return editability(currentUserId: currentUserId, libraryId: library.identifier, metadataEditable: library.metadataEditable)
+    }
+
+    func editability(currentUserId: Int, libraryId: LibraryIdentifier, metadataEditable: Bool) -> AnnotationEditability {
+        guard metadataEditable else { return .notEditable }
+        switch libraryId {
         case .custom:
-            return library.metadataEditable ? .editable : .notEditable
+            return .editable
 
         case .group:
-            if !library.metadataEditable {
-                return .notEditable
-            }
             return isAuthor(currentUserId: currentUserId) ? .editable : .notEditable
         }
     }
@@ -154,6 +160,23 @@ struct PDFDatabaseAnnotation {
         return item.rects
             .map({ CGRect(x: $0.minX, y: $0.minY, width: ($0.maxX - $0.minX), height: ($0.maxY - $0.minY)) })
             .compactMap({ boundingBoxConverter.convertFromDb(rect: $0, page: PageIndex(page))?.rounded(to: 3) })
+    }
+
+    var hasNextPagePart: Bool {
+        switch type {
+        case .highlight, .underline:
+            return !item.nextPageRects.isEmpty
+
+        case .note, .image, .ink, .freeText:
+            return false
+        }
+    }
+
+    func nextPageRects(boundingBoxConverter: AnnotationBoundingBoxConverter) -> [CGRect] {
+        guard hasNextPagePart, let page = _page else { return [] }
+        return item.nextPageRects
+            .map({ CGRect(x: $0.minX, y: $0.minY, width: ($0.maxX - $0.minX), height: ($0.maxY - $0.minY)) })
+            .compactMap({ boundingBoxConverter.convertFromDb(rect: $0, page: PageIndex(page + 1))?.rounded(to: 3) })
     }
 
     func paths(boundingBoxConverter: AnnotationBoundingBoxConverter) -> [[CGPoint]] {
@@ -174,7 +197,7 @@ struct PDFDatabaseAnnotation {
 }
 
 extension PDFDatabaseAnnotation: PDFAnnotation {
-    var readerKey: PDFReaderState.AnnotationKey {
+    var readerKey: PDFReaderAnnotationKey {
         return .init(key: key, type: .database)
     }
 

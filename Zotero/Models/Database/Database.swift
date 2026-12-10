@@ -13,7 +13,7 @@ import RealmSwift
 import Network
 
 struct Database {
-    private static let schemaVersion: UInt64 = 49
+    private static let schemaVersion: UInt64 = 56
 
     static func mainConfiguration(url: URL, fileStorage: FileStorage) -> Realm.Configuration {
         var config = Realm.Configuration(
@@ -29,6 +29,7 @@ struct Database {
             RGroup.self,
             RItem.self,
             RItemField.self,
+            RLastReadAloudPosition.self,
             RLink.self,
             RPageIndex.self,
             RPath.self,
@@ -43,7 +44,10 @@ struct Database {
             RWebDavDeletion.self,
             RVersions.self,
             RObjectChange.self,
-            RDownload.self
+            RDownload.self,
+            RLastReadDate.self,
+            RDocumentAnnotation.self,
+            RDocumentAnnotationsCacheInfo.self
         ]
         return config
     }
@@ -97,6 +101,34 @@ struct Database {
                 migrateTagNames(migration: migration)
                 migrateItemSortTitle(migration: migration)
             }
+            if schemaVersion < 56 {
+                extractAnnotationNextPageRects(migration: migration)
+            }
+        }
+    }
+
+    /// `nextPageRects` of annotations spanning a page break used to be stored as an `annotationPosition` sub-field with JSON value. Move them
+    /// to `RItem.nextPageRects`, next to `RItem.rects`.
+    private static func extractAnnotationNextPageRects(migration: Migration) {
+        migration.enumerateObjects(ofType: RItem.className()) { oldObject, newObject in
+            guard let oldObject,
+                  let newObject,
+                  oldObject["rawType"] as? String == ItemTypes.annotation,
+                  let fields = newObject["fields"] as? List<MigrationObject>,
+                  let index = fields.firstIndex(where: {
+                      $0["key"] as? String == FieldKeys.Item.Annotation.Position.nextPageRects && $0["baseKey"] as? String == FieldKeys.Item.Annotation.position
+                  })
+            else { return }
+
+            let rawValue = fields[index]["value"] as? String
+            fields.remove(at: index)
+
+            guard let data = rawValue?.data(using: .utf8),
+                  let rects = (try? JSONSerialization.jsonObject(with: data)) as? [[Double]],
+                  !rects.contains(where: { $0.count != 4 })
+            else { return }
+            let rectData: [[String: Any]] = rects.map({ ["minX": $0[0], "minY": $0[1], "maxX": $0[2], "maxY": $0[3]] })
+            newObject.setValue(rectData, forKey: "nextPageRects")
         }
     }
 
@@ -150,7 +182,7 @@ struct Database {
             let itemChange = RItemChanges.fields
             let newChanges = List<RObjectChange>()
             newChanges.append(RObjectChange.create(changes: itemChange))
-            if let oldChanges = oldObject["changes"] as? List<MigrationObject> {
+            if oldObject.objectSchema.properties.contains(where: { $0.name == "changes" }), let oldChanges = oldObject["changes"] as? List<MigrationObject> {
                 for oldChange in oldChanges {
                     if let oldIdentifier = oldChange["identifier"] as? String, let oldRawChanges = oldChange["rawChanges"] as? Int16, oldRawChanges != itemChange.rawValue {
                         let existingChange = RObjectChange()
@@ -212,7 +244,7 @@ struct Database {
             let itemChange = RItemChanges.fields
             let newChanges = List<RObjectChange>()
             newChanges.append(RObjectChange.create(changes: itemChange))
-            if let oldChanges = oldObject["changes"] as? List<MigrationObject> {
+            if oldObject.objectSchema.properties.contains(where: { $0.name == "changes" }), let oldChanges = oldObject["changes"] as? List<MigrationObject> {
                 for oldChange in oldChanges {
                     if let oldIdentifier = oldChange["identifier"] as? String, let oldRawChanges = oldChange["rawChanges"] as? Int16, oldRawChanges != itemChange.rawValue {
                         let existingChange = RObjectChange()

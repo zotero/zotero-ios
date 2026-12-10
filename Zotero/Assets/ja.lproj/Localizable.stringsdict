@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items.collections_selected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@collections_selected@</string>
+		<key>collections_selected</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d 件のコレクションが選択済み</string>
+		</dict>
+	</dict>
+	<key>items.delete_question</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@delete_question@</string>
+		<key>delete_question</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>選択項目を削除してもよろしいですか？</string>
+		</dict>
+	</dict>
+	<key>items.remove_from_collection_question</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@remove_from_collection_question@</string>
+		<key>remove_from_collection_question</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>このコレクションから選択した項目を削除してもよろしいですか？</string>
+		</dict>
+	</dict>
+	<key>items.toolbar_filter</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@toolbar_filter@</string>
+		<key>toolbar_filter</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>フィルター : %d 項目</string>
+		</dict>
+	</dict>
+	<key>pdf.search.matches</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@matches@</string>
+		<key>matches</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d 件の一致が見つかりました</string>
+		</dict>
+	</dict>
+	<key>settings.storage.files_size_and_unit</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@files@ (%.2f %@)</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d ファイル</string>
+		</dict>
+	</dict>
+	<key>errors.sync_toolbar.errors</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@errors@</string>
+		<key>errors</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d 件の問題</string>
+		</dict>
+	</dict>
+	<key>tag_picker.tags_selected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@tags_selected@</string>
+		<key>tags_selected</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d 個のタグが選択済み</string>
+		</dict>
+	</dict>
+	<key>tag_picker.confirm_deletion</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@confirm_deletion@</string>
+		<key>confirm_deletion</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>このライブラリ内の %d 個の自動タグを削除してもよろしいですか？
+
+この操作は元に戻せません。</string>
+		</dict>
+	</dict>
+	<key>settings.lines_logged</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@lines_logged@</string>
+		<key>lines_logged</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d 行が記録されました</string>
+		</dict>
+	</dict>
+	<key>settings.lines</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@lines@</string>
+		<key>lines</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d 行</string>
+		</dict>
+	</dict>
+	<key>errors.sync_toolbar.webdav_error2</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@webdav_error2@</string>
+		<key>webdav_error2</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>WebDAVサーバーから %d 個のファイルを削除できませんでした</string>
+		</dict>
+	</dict>
+	<key>settings.general.after_x_days</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@after_x_days@</string>
+		<key>after_x_days</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d 日後</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

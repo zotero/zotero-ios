@@ -1,0 +1,274 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items.collections_selected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@collections_selected@</string>
+		<key>collections_selected</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>1 Коллекция выбрана</string>
+			<key>few</key>
+			<string>%d Коллекций выбрано</string>
+			<key>many</key>
+			<string>%d  Коллекций выбрано</string>
+			<key>other</key>
+			<string>%d Коллекций выбрано</string>
+		</dict>
+	</dict>
+	<key>items.delete_question</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@delete_question@</string>
+		<key>delete_question</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Вы уверены, что хотите удалить выбранный элемент?</string>
+			<key>few</key>
+			<string>Вы уверены, что хотите удалить выбранные элементы?</string>
+			<key>many</key>
+			<string>Вы уверены, что хотите удалить выбранные элементы?</string>
+			<key>other</key>
+			<string>Вы уверены, что хотите удалить выбранные элементы?</string>
+		</dict>
+	</dict>
+	<key>items.remove_from_collection_question</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@remove_from_collection_question@</string>
+		<key>remove_from_collection_question</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Вы уверены, что хотите удалить выбранный элемент из этой коллекции?</string>
+			<key>few</key>
+			<string>Вы уверены, что хотите удалить выбранные элементы из этой коллекции?</string>
+			<key>many</key>
+			<string>Вы уверены, что хотите удалить выбранные элементы из этой коллекции?</string>
+			<key>other</key>
+			<string>Вы уверены, что хотите удалить выбранные элементы из этой коллекции?</string>
+		</dict>
+	</dict>
+	<key>items.toolbar_filter</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@toolbar_filter@</string>
+		<key>toolbar_filter</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Фильтр: 1 элемент</string>
+			<key>few</key>
+			<string>Фильтр: %d элементов</string>
+			<key>many</key>
+			<string>Фильтр: %d элементов</string>
+			<key>other</key>
+			<string>Фильтр: %d элементов</string>
+		</dict>
+	</dict>
+	<key>pdf.search.matches</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@matches@</string>
+		<key>matches</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Найдено 1 совпадение</string>
+			<key>few</key>
+			<string>Найдено %d совпадения</string>
+			<key>many</key>
+			<string>Найдено %d совпадений</string>
+			<key>other</key>
+			<string>Найдено %d совпадений</string>
+		</dict>
+	</dict>
+	<key>settings.storage.files_size_and_unit</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@files@ (%.2f %@)</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>1 файл</string>
+			<key>few</key>
+			<string>%d файла</string>
+			<key>many</key>
+			<string>%d файлов</string>
+			<key>other</key>
+			<string>%d файлов</string>
+		</dict>
+	</dict>
+	<key>errors.sync_toolbar.errors</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@errors@</string>
+		<key>errors</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>1 проблема</string>
+			<key>few</key>
+			<string>%d проблемы</string>
+			<key>many</key>
+			<string>%d проблем</string>
+			<key>other</key>
+			<string>%d проблем</string>
+		</dict>
+	</dict>
+	<key>tag_picker.tags_selected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@tags_selected@</string>
+		<key>tags_selected</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Выбран 1 тег</string>
+			<key>few</key>
+			<string>Выбрано %d тега</string>
+			<key>many</key>
+			<string>Выбрано %d тегов</string>
+			<key>other</key>
+			<string>Выбрано %d тегов</string>
+		</dict>
+	</dict>
+	<key>tag_picker.confirm_deletion</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@confirm_deletion@</string>
+		<key>confirm_deletion</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Вы уверены, что хотите удалить 1 автоматический тег в этой библиотеке?
+
+Это действие нельзя отменить.</string>
+			<key>few</key>
+			<string>Вы уверены, что хотите удалить %d автоматических тегов в этой библиотеке?
+
+Это действие нельзя отменить.</string>
+			<key>many</key>
+			<string>Вы уверены, что хотите удалить %d автоматических тегов в этой библиотеке?
+
+Это действие нельзя отменить.</string>
+			<key>other</key>
+			<string>Вы уверены, что хотите удалить %d автоматических тегов в этой библиотеке?
+
+Это действие нельзя отменить.</string>
+		</dict>
+	</dict>
+	<key>settings.lines_logged</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@lines_logged@</string>
+		<key>lines_logged</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>1 строка залогирована</string>
+			<key>few</key>
+			<string>%d строк залогировано</string>
+			<key>many</key>
+			<string>%d строк залогировано</string>
+			<key>other</key>
+			<string>%d строк залогировано</string>
+		</dict>
+	</dict>
+	<key>settings.lines</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@lines@</string>
+		<key>lines</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>1 строка</string>
+			<key>few</key>
+			<string>%d строки</string>
+			<key>many</key>
+			<string>%d строк</string>
+			<key>other</key>
+			<string>%d строк</string>
+		</dict>
+	</dict>
+	<key>errors.sync_toolbar.webdav_error2</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@webdav_error2@</string>
+		<key>webdav_error2</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Не удалось удалить 1 файл с вашего сервера WebDAV.</string>
+			<key>few</key>
+			<string>Не удалось удалить %d файла с вашего сервера WebDAV</string>
+			<key>many</key>
+			<string>Не удалось удалить %d файлов с вашего сервера WebDAV</string>
+			<key>other</key>
+			<string>Не удалось удалить %d файлов с вашего сервера WebDAV</string>
+		</dict>
+	</dict>
+	<key>settings.general.after_x_days</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@after_x_days@</string>
+		<key>after_x_days</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Через 1 день</string>
+			<key>few</key>
+			<string>Через %d дней</string>
+			<key>many</key>
+			<string>Через %d дней</string>
+			<key>other</key>
+			<string>Через %d дней</string>
+		</dict>
+	</dict>
+</dict>
+</plist>
