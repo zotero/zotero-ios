@@ -2893,6 +2893,105 @@ final class SyncControllerSpec: QuickSpec {
                             syncController.start(type: .normal, libraries: .all, retryAttempt: 0)
                         }
                     }
+
+                    it("Asks to create missing zotero directory only once if user cancels") {
+                        let libraryId = userLibraryId
+                        let keys = ["AAAAAAAA", "BBBBBBBB"]
+                        let filename = "test.txt"
+                        let data = "test string".data(using: .utf8)!
+                        let webDavUrl = URL(string: "http://test.com/zotero/")!
+                        var promptCount = 0
+                        var didCreateZoteroDirectory = false
+
+                        syncController.set(coordinator: TestConflictCoordinator(createZoteroDirectory: false, onAskToCreateZoteroDirectory: { promptCount += 1 }))
+
+                        createStub(for: KeyRequest(), baseUrl: baseUrl, url: Bundle(for: Self.self).url(forResource: "test_keys", withExtension: "json")!)
+                        createStub(for: GroupVersionsRequest(userId: userId), baseUrl: baseUrl, headers: nil, statusCode: 200, jsonResponse: [:] as [String: Any])
+                        createStub(for: SettingsRequest(libraryId: libraryId, userId: userId, version: 0), baseUrl: baseUrl, statusCode: 304, jsonResponse: [:] as [String: Any])
+                        createStub(for: WebDavCheckRequest(url: webDavUrl), baseUrl: webDavUrl, headers: ["dav": "1"], statusCode: 200, jsonResponse: [:] as [String: Any])
+                        createStub(for: WebDavPropfindRequest(url: webDavUrl), ignoreBody: true, baseUrl: webDavUrl, headers: nil, statusCode: 404, jsonResponse: [:] as [String: Any])
+                        createStub(for: WebDavPropfindRequest(url: webDavUrl.deletingLastPathComponent()), baseUrl: webDavUrl, headers: nil, statusCode: 207, jsonResponse: [:] as [String: Any])
+                        createStub(
+                            for: WebDavCreateZoteroDirectoryRequest(url: webDavUrl),
+                            baseUrl: webDavUrl,
+                            headers: nil,
+                            statusCode: 200,
+                            jsonResponse: [:] as [String: Any],
+                            responseAction: {
+                                didCreateZoteroDirectory = true
+                            }
+                        )
+
+                        webDavController.sessionStorage.isEnabled = true
+                        webDavController.sessionStorage.scheme = .http
+                        webDavController.sessionStorage.url = "test.com"
+                        webDavController.sessionStorage.isVerified = false
+                        webDavController.sessionStorage.username = "user"
+                        webDavController.sessionStorage.password = "password"
+
+                        var files: [File] = []
+                        try! realm.write {
+                            for key in keys {
+                                let file = Files.attachmentFile(in: libraryId, key: key, filename: filename, contentType: "text/plain")
+                                try! FileStorageController().write(data, to: file, options: .atomicWrite)
+                                files.append(file)
+
+                                let item = RItem()
+                                item.key = key
+                                item.rawType = "attachment"
+                                item.customLibraryKey = .myLibrary
+                                item.attachmentNeedsSync = true
+
+                                let fields: [(String, String)] = [
+                                    (FieldKeys.Item.Attachment.contentType, "text/plain"),
+                                    (FieldKeys.Item.Attachment.md5, md5(from: file.createUrl())!),
+                                    (FieldKeys.Item.Attachment.mtime, "1000"),
+                                    (FieldKeys.Item.Attachment.filename, filename),
+                                    (FieldKeys.Item.Attachment.linkMode, LinkMode.importedFile.rawValue)
+                                ]
+                                for (key, value) in fields {
+                                    let field = RItemField()
+                                    field.key = key
+                                    field.value = value
+                                    item.fields.append(field)
+                                }
+
+                                realm.add(item)
+                            }
+                        }
+
+                        waitUntil(timeout: .seconds(60)) { doneAction in
+                            syncController.reportFinish = { result in
+                                switch result {
+                                case .success(let data):
+                                    let uploadCount = data.0.filter({ action in
+                                        if case .uploadAttachment = action { return true }
+                                        return false
+                                    }).count
+                                    let zoteroDirNotFoundCount = data.1.filter({ error in
+                                        guard let error = error as? SyncError.NonFatal,
+                                              case .webDavVerification(let verificationError) = error,
+                                              case .zoteroDirNotFound = verificationError
+                                        else { return false }
+                                        return true
+                                    }).count
+                                    expect(uploadCount).to(equal(keys.count))
+                                    expect(zoteroDirNotFoundCount).to(equal(keys.count))
+                                    expect(promptCount).to(equal(1))
+                                    expect(didCreateZoteroDirectory).to(beFalse())
+
+                                case .failure(let error):
+                                    fail("Failure: \(error)")
+                                }
+
+                                files.forEach({ try? FileStorageController().remove($0) })
+
+                                doneAction()
+                            }
+
+                            syncController.start(type: .normal, libraries: .all, retryAttempt: 0)
+                        }
+                    }
                 }
             }
         }
@@ -2950,8 +3049,10 @@ extension InputStream {
 
 struct TestConflictCoordinator: ConflictReceiver & SyncRequestReceiver {
     let createZoteroDirectory: Bool
+    var onAskToCreateZoteroDirectory: (() -> Void)?
 
     func askToCreateZoteroDirectory(url: String, create: @escaping () -> Void, cancel: @escaping () -> Void) {
+        onAskToCreateZoteroDirectory?()
         if self.createZoteroDirectory {
             create()
         } else {
