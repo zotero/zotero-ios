@@ -57,6 +57,15 @@ extension TrashTableViewDataSource {
         return trashObject(at: index)
     }
 
+    func identifier(at index: Int) -> AnyHashable? {
+        return key(at: index)
+    }
+
+    func index(of identifier: AnyHashable) -> Int? {
+        guard let key = identifier as? TrashKey else { return nil }
+        return snapshot?.sortedKeys.firstIndex(of: key)
+    }
+
     private func trashObject(at index: Int) -> TrashObject? {
         return snapshot?.key(for: index).flatMap({ snapshot?.object(for: $0) })
     }
@@ -150,9 +159,7 @@ extension TrashTableViewDataSource {
             cell.set(item: model)
 
             let openInfoAction = UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openItem, actionHandler: { [weak self] _ in
-                guard let self else { return false }
-                handler?.performTapAction(forIndexPath: indexPath)
-                return true
+                return self?.handler?.performTapAction(for: key) ?? false
             })
             cell.accessibilityCustomActions = [openInfoAction]
         }

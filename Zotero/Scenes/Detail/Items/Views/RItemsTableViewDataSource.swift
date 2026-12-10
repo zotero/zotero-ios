@@ -89,6 +89,15 @@ extension RItemsTableViewDataSource: ItemsTableViewDataSource {
         return item(at: index)
     }
 
+    func identifier(at index: Int) -> AnyHashable? {
+        return item(at: index)?.key
+    }
+
+    func index(of identifier: AnyHashable) -> Int? {
+        guard let key = identifier as? String else { return nil }
+        return snapshot?.index(matching: .key(key))
+    }
+
     private func item(at index: Int) -> RItem? {
         guard index >= 0, index < count else { return nil }
         return snapshot?[index]
@@ -231,10 +240,9 @@ extension RItemsTableViewDataSource {
         if let model = model(for: item), let cell = cell as? ItemCell {
             cell.set(item: model)
 
+            let key = item.key
             let openInfoAction = UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openItem, actionHandler: { [weak self] _ in
-                guard let self else { return false }
-                handler?.performTapAction(forIndexPath: indexPath)
-                return true
+                return self?.handler?.performTapAction(for: key) ?? false
             })
             cell.accessibilityCustomActions = [openInfoAction]
         }
