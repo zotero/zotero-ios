@@ -102,6 +102,13 @@ enum WebDavError {
                     case NSURLErrorAppTransportSecurityRequiresSecureConnection:
                         return L10n.Errors.Settings.Webdav.ats
 
+                    case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateHasBadDate,
+                         NSURLErrorServerCertificateNotYetValid:
+                        return L10n.Errors.Settings.Webdav.untrustedCertificate
+
+                    case NSURLErrorSecureConnectionFailed:
+                        return L10n.Errors.Settings.Webdav.secureConnectionFailed
+
                     default: break
                     }
                 }
