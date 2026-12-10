@@ -10,7 +10,8 @@ import UIKit
 
 /// Settings menu of the readers. Each setting is a section with its options, of which the current one is checked. The menu stays
 /// open when an option is picked, so that more changes can be made. Readers replace the menu when their settings change, which
-/// updates it while it's open.
+/// updates it while it's open. That doesn't reach the system overflow ("•••") menu, so there the item is represented by its own
+/// menu, which closes when an option is picked and is rebuilt every time it's opened.
 enum ReaderSettingsMenu {
     struct Section {
         let title: String
@@ -18,10 +19,38 @@ enum ReaderSettingsMenu {
         let actions: [UIAction]
     }
 
-    static func createBarButtonItem(menu: UIMenu) -> UIBarButtonItem {
-        let item = UIBarButtonItem(title: L10n.Accessibility.Pdf.settings, image: UIImage(systemName: "gearshape"), menu: menu)
-        item.accessibilityLabel = L10n.Accessibility.Pdf.settings
+    /// - parameter createMenu: Creates the current settings menu. It's called each time a menu is needed, so it must return new actions.
+    static func createBarButtonItem(createMenu: @escaping () -> UIMenu) -> UIBarButtonItem {
+        let title = L10n.Accessibility.Pdf.settings
+        let image = UIImage(systemName: "gearshape")
+        let item = UIBarButtonItem(title: title, image: image, menu: createMenu())
+        item.accessibilityLabel = title
+        // The overflow menu can't be updated while open, so it closes when an option is picked. It isn't disabled with the item either, so its
+        // options are disabled while the item is.
+        let overflowContent = UIDeferredMenuElement.uncached { [weak item] completion in
+            let isEnabled = item?.isEnabled == true
+            let children = createMenu().children.map { element in
+                updatingActions(in: element) { action in
+                    action.attributes.remove(.keepsMenuPresented)
+                    if !isEnabled {
+                        action.attributes.insert(.disabled)
+                    }
+                }
+            }
+            completion(children)
+        }
+        item.menuRepresentation = UIMenu(title: title, image: image, children: [overflowContent])
         return item
+    }
+
+    private static func updatingActions(in element: UIMenuElement, update: (UIAction) -> Void) -> UIMenuElement {
+        if let menu = element as? UIMenu {
+            return menu.replacingChildren(menu.children.map { updatingActions(in: $0, update: update) })
+        }
+        if let action = element as? UIAction {
+            update(action)
+        }
+        return element
     }
 
     /// Creates the menu with given settings `sections`, followed by `actions`.

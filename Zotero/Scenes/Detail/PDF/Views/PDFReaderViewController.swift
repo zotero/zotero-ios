@@ -142,7 +142,9 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         return share
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        let settings = ReaderSettingsMenu.createBarButtonItem(menu: createSettingsMenu())
+        let settings = ReaderSettingsMenu.createBarButtonItem { [weak self] in
+            self?.createSettingsMenu() ?? UIMenu()
+        }
         settings.isEnabled = !viewModel.state.document.isLocked
         return settings
     }()

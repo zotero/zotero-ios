@@ -151,7 +151,9 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         return createToolbarButton()
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        return ReaderSettingsMenu.createBarButtonItem(menu: createSettingsMenu())
+        return ReaderSettingsMenu.createBarButtonItem { [weak self] in
+            self?.createSettingsMenu() ?? UIMenu()
+        }
     }()
     private lazy var searchButton: UIBarButtonItem = {
         let search = UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), style: .plain, target: nil, action: nil)
