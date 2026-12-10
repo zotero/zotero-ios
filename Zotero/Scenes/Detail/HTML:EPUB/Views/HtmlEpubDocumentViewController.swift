@@ -175,6 +175,14 @@ class HtmlEpubDocumentViewController: UIViewController {
         webViewHandler.call(javascript: "navigate({ location: \(WebViewEncoder.encodeAsJSONForJavascript(location)) });").subscribe().disposed(by: disposeBag)
     }
 
+    func navigateBack() {
+        webViewHandler.call(javascript: "window._view.navigateBack();").subscribe().disposed(by: disposeBag)
+    }
+
+    func navigateForward() {
+        webViewHandler.call(javascript: "window._view.navigateForward();").subscribe().disposed(by: disposeBag)
+    }
+
     func selectSearchResult(index: Int) {
         webViewHandler.call(javascript: "window._view.find({ index: \(index) });").subscribe().disposed(by: disposeBag)
     }
@@ -758,6 +766,7 @@ class HtmlEpubDocumentViewController: UIViewController {
                     return
                 }
                 viewModel.process(action: .setViewState(params))
+                parentDelegate?.documentPositionChanged()
 
             case "onChangeViewStats":
                 guard let params = data["params"] as? [String: Any], let stats = params["stats"] as? [String: Any] else {

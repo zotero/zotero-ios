@@ -270,7 +270,11 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         let canZoomReset = stats["canZoomReset"] as? Bool
         let canZoomResetChanged = canZoomReset != nil && canZoomReset != viewModel.state.canZoomReset
 
-        guard outlineChanged || pageChanged || canZoomResetChanged else { return }
+        let canNavigateBack = stats["canNavigateBack"] as? Bool ?? viewModel.state.canNavigateBack
+        let canNavigateForward = stats["canNavigateForward"] as? Bool ?? viewModel.state.canNavigateForward
+        let navigationHistoryChanged = canNavigateBack != viewModel.state.canNavigateBack || canNavigateForward != viewModel.state.canNavigateForward
+
+        guard outlineChanged || pageChanged || canZoomResetChanged || navigationHistoryChanged else { return }
 
         update(viewModel: viewModel) { state in
             var changes: HtmlEpubReaderState.Changes = []
@@ -286,6 +290,11 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             if let canZoomReset, canZoomResetChanged {
                 state.canZoomReset = canZoomReset
                 changes.insert(.canZoomReset)
+            }
+            if navigationHistoryChanged {
+                state.canNavigateBack = canNavigateBack
+                state.canNavigateForward = canNavigateForward
+                changes.insert(.navigationHistory)
             }
             state.changes = changes
         }
