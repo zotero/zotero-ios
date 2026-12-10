@@ -272,13 +272,16 @@ extension ItemsTableViewHandler: UITableViewDelegate {
     }
 
     func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
-        guard !tableView.isEditing else { return nil }
+        guard !tableView.isEditing, indexPath.count == 2 else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ -> UIMenu? in
             return self.createContextMenu(at: indexPath)
         }
     }
 
     func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        // Accessibility can query swipe actions for a cell while batch updates are in progress. UIKit then can't resolve the cell's index path and passes `nil`,
+        // which is bridged to an empty `IndexPath`. Accessing `row` of such index path traps.
+        guard indexPath.count == 2 else { return nil }
         return dataSource.createTrailingCellActions(at: indexPath.row).flatMap({ createSwipeConfiguration(from: $0, at: indexPath) })
     }
 }

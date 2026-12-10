@@ -90,7 +90,7 @@ extension RItemsTableViewDataSource: ItemsTableViewDataSource {
     }
 
     private func item(at index: Int) -> RItem? {
-        guard index < count else { return nil }
+        guard index >= 0, index < count else { return nil }
         return snapshot?[index]
     }
 
