@@ -217,14 +217,14 @@ final class ItemsTableViewHandler: NSObject {
 
     func performTapAction(for identifier: AnyHashable) -> Bool {
         guard let indexPath = indexPath(for: identifier) else { return false }
-        performTapAction(forIndexPath: indexPath)
-        return true
+        return performTapAction(forIndexPath: indexPath)
     }
 
-    func performTapAction(forIndexPath indexPath: IndexPath) {
+    @discardableResult
+    func performTapAction(forIndexPath indexPath: IndexPath) -> Bool {
         guard let action = dataSource.tapAction(for: indexPath) else {
             tableView.deselectRow(at: indexPath, animated: true)
-            return
+            return false
         }
         switch action {
         case .attachment, .doi, .metadata, .note, .url:
@@ -235,9 +235,10 @@ final class ItemsTableViewHandler: NSObject {
 
         case .deselectItem: // this should never happen
             DDLogError("ItemsTableViewHandler: deselect item action called in didSelectRowAt")
-            return
+            return false
         }
         delegate.process(tapAction: action)
+        return true
     }
 
     func selectAll() {
