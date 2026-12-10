@@ -512,6 +512,8 @@
 "errors.settings.webdav.internet_connection" = "Unable to connect to the network. Please try again.";
 "errors.settings.webdav.host_not_found" = "Could not connect to WebDAV server";
 "errors.settings.webdav.ats" = "Due to iOS restrictions, you must use HTTPS to connect to a non-local WebDAV server.";
+"errors.settings.webdav.untrusted_certificate" = "This device doesn’t trust the WebDAV server’s certificate.\n\nIf your server uses a self-signed certificate or one from your own certificate authority, install that certificate on this device and turn it on in Settings → General → About → Certificate Trust Settings. iOS also rejects server certificates that are valid for more than 825 days or that don’t list the server’s hostname or IP address.";
+"errors.settings.webdav.secure_connection_failed" = "A secure connection to the WebDAV server couldn’t be established. Make sure the server supports TLS 1.2 or later and has a valid certificate.";
 "errors.shareext.logged_out" = "Please log into the app before using this extension.";
 "errors.shareext.cant_load_data" = "Failed to load data. Please try again.";
 "errors.shareext.unknown" = "An unknown error occurred.";
