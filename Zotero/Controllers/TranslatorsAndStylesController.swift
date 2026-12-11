@@ -324,7 +324,8 @@ final class TranslatorsAndStylesController {
             var styles: [Style] = []
             try dbQueue.sync {
                 let rStyles = try self.dbStorage.perform(request: ReadStylesDbRequest(), on: self.dbQueue)
-                styles = Array(rStyles.compactMap(Style.init))
+                // Custom styles are not in the Zotero style repository, so they are not sent for updates.
+                styles = rStyles.filter("isCustom = false").compactMap(Style.init)
                 rStyles.first?.realm?.invalidate()
             }
             return styles

@@ -21,6 +21,8 @@ final class RStyle: Object {
     @Persisted var supportsBibliography: Bool
     @Persisted var isNoteStyle: Bool
     @Persisted var defaultLocale: String
+    /// Style was imported by user from a CSL file, or it's a parent of such style downloaded from outside of the Zotero style repository.
+    @Persisted var isCustom: Bool
     @Persisted(originProperty: "dependency") var dependent: LinkingObjects<RStyle>
 }
 

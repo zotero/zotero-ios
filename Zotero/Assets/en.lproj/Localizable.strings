@@ -396,6 +396,8 @@
 "settings.cite.title" = "Cite";
 "settings.cite.styles_title" = "Citation Styles";
 "settings.cite.get_more_styles" = "Get additional styles";
+"settings.cite.add_custom_style" = "Add Custom Style…";
+"settings.cite.custom_style" = "Custom";
 "settings.cite_search.search_title" = "Search styles";
 "settings.export.title" = "Quick Copy";
 "settings.export.default_format" = "Default Format";
@@ -540,6 +542,13 @@
 "errors.styles.addition" = "Could not add style “%@”";
 "errors.styles.deletion" = "Could not delete style “%@”";
 "errors.styles.loading" = "Could not load styles";
+"errors.styles.invalid_custom_style" = "“%@” is not a valid CSL style.";
+"errors.styles.custom_style_id_in_use" = "Could not add “%@” because a style from the Zotero Style Repository already uses the same ID. Change the style ID to add it as a custom style.";
+"errors.styles.custom_parent_style_dependent" = "Could not add “%@” because other styles use it as their parent style, and this version depends on another style.";
+"errors.styles.invalid_parent_style" = "“%1$@” references an invalid or non-existent CSL file at %2$@ as its parent style.";
+"errors.styles.insecure_parent_style" = "Could not add “%1$@” because its parent style at %2$@ doesn't use HTTPS. Only parent styles available over HTTPS can be downloaded.";
+"errors.styles.parent_style_download" = "Could not add “%1$@” because its parent style could not be downloaded from %2$@. Check your internet connection and try again.";
+"errors.styles.repository_style_id_in_use" = "Could not add “%1$@” because your custom style “%2$@” has the same ID. Remove the custom style to add it.";
 "errors.styles_search.loading" = "Could not load styles. Try again?";
 "errors.citation.generate_citation" = "Could not generate citation";
 "errors.citation.generate_bibliography" = "Could not generate bibliography";
