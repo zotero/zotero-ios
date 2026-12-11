@@ -56,8 +56,11 @@ final class StyleParserDelegate: NSObject, XMLParserDelegate {
                         self.href = URL(string: href)
                     }
                     
-                case "independent-parent":
-                    self.dependencyHref = attributeDict["href"]
+                case "independent-parent", "source":
+                    // Same as desktop, the first of these links is the parent.
+                    if self.dependencyHref == nil {
+                        self.dependencyHref = attributeDict["href"]
+                    }
 
                 default: break
                 }
@@ -114,8 +117,14 @@ final class StyleParserDelegate: NSObject, XMLParserDelegate {
             DDLogError("Style \"\(self.identifier ?? "unknown id")\"; \"\(self.filename ?? self.href?.lastPathComponent ?? "unknown filename")\" doesn't support citation")
             return
         }
-        guard let identifier = self.identifier, let title = self.title, let updated = self.updated, let href = self.href else { return }
-        self.style = Style(identifier: identifier, dependencyId: self.dependencyHref, title: title, updated: updated, href: href, filename: (self.filename ?? href.lastPathComponent),
-                           supportsBibliography: self.supportsBibliography, isNoteStyle: self.isNoteStyle, defaultLocale: self.defaultLocale)
+        guard let identifier = self.identifier, !identifier.isEmpty, let title = self.title, !title.isEmpty else { return }
+        // Repository styles always have a self link and an updated date, custom styles may be missing them. Fall back to the identifier, same as desktop.
+        guard let href = self.href ?? URL(string: identifier) else {
+            DDLogError("Style \"\(identifier)\" doesn't have a valid self link or identifier")
+            return
+        }
+        self.style = Style(identifier: identifier, dependencyId: self.dependencyHref, title: title, updated: (self.updated ?? Date(timeIntervalSince1970: 0)), href: href,
+                           filename: (self.filename ?? href.lastPathComponent), supportsBibliography: self.supportsBibliography, isNoteStyle: self.isNoteStyle,
+                           defaultLocale: self.defaultLocale)
     }
 }

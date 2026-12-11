@@ -17,7 +17,7 @@ struct RemoteStyle: Identifiable, Hashable, Equatable {
     let href: URL
 
     var id: String {
-        return "http://zotero.org/styles/\(self.name)"
+        return "http://www.zotero.org/styles/\(self.name)"
     }
 }
 

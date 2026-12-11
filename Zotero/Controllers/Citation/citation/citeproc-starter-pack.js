@@ -59,8 +59,10 @@ function getBibliography(itemsCSL, styleXML, localeXML, lang, format) { //eslint
  another (parent) style and if style matches a few hardcoded APA-like styles that need extra
  treatment.*/
 function getStyleId(styleURL) {
-	const matches = styleURL.match(/https?:\/\/www\.zotero\.org\/styles\/([\w-]*)/i);
-	return matches[0];
+	// Short id is the last path component, same as in desktop. Custom styles don't have to use Zotero style repository ids.
+	// https://github.com/zotero/zotero/blob/acc574bdd/chrome/content/zotero/xpcom/style.js#L761
+	const matches = styleURL.match(/\/?([^/]+)$/);
+	return matches ? matches[1] : styleURL;
 }
 
 // Sentence-case styles that capitalize subtitles like APA
