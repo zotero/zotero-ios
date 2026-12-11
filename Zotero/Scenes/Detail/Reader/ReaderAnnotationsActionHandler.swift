@@ -25,6 +25,9 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
 
         case .setAnnotations(let changedAnnotationKeys, let selectedAnnotationKey, let selectionFromDocument, let databaseAnnotations, let annotationPages):
             update(viewModel: viewModel) { state in
+                // The sidebar can be created before the document is loaded (e.g. reading mode opened with the sidebar visible), when the selection it
+                // was created with can't be focused yet. It's focused once the annotations are listed.
+                let isInitialLoad = state.databaseAnnotations == nil && databaseAnnotations != nil
                 state.annotationPages = annotationPages
                 state.databaseAnnotations = databaseAnnotations
                 updateSortedKeys(in: &state)
@@ -39,6 +42,9 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
                     )
                 } else {
                     removeSelectionIfNeeded(state: &state, selectionFromDocument: selectionFromDocument)
+                }
+                if isInitialLoad, state.selectedAnnotationKey != nil {
+                    state.focusOnSelectionIfNeeded = true
                 }
                 updateEditingSelectionIfNeeded(state: &state)
 
