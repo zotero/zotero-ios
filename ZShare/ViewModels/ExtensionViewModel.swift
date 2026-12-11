@@ -998,12 +998,8 @@ final class ExtensionViewModel {
     /// - parameter schemaController: SchemaController which is used for validating item type and field types
     /// - returns: `ItemResponse` of parsed item, optional PDF attachment dictionary with title and url and link attachment dictionaries.
     private func parse(_ data: [[String: Any]], schemaController: SchemaController) throws -> (ItemResponse, [String: Any]?, [[String: Any]]) {
-        // Sort items so that the first item will have a PDF attachment (if available)
-        let sortedData = data.sorted { left, right -> Bool in
-            return pdfAttachment(in: left) != nil || pdfAttachment(in: right) == nil
-        }
-
-        guard let itemData = sortedData.first else {
+        // Prefer the first item with a PDF attachment (if available)
+        guard let itemData = data.first(where: { pdfAttachment(in: $0) != nil }) ?? data.first else {
             throw State.AttachmentState.Error.itemsNotFound
         }
 
@@ -1270,28 +1266,9 @@ final class ExtensionViewModel {
     ) {
         create(items: [item] + linkAttachments, libraryId: libraryId, schemaController: schemaController, dateParser: dateParser, queue: backgroundQueue)
             .subscribe(on: backgroundScheduler)
-            .flatMap { [weak self] parameters, changeUuids -> Single<(Int, Error?)> in
+            .flatMap { [weak self] parameters, changeUuids -> Single<()> in
                 guard let self else { return Single.error(State.AttachmentState.Error.expired) }
-                return SubmitUpdateSyncAction(
-                    parameters: parameters,
-                    changeUuids: changeUuids,
-                    sinceVersion: nil,
-                    object: .item,
-                    libraryId: libraryId,
-                    userId: userId,
-                    updateLibraryVersion: false,
-                    apiClient: apiClient,
-                    dbStorage: dbStorage,
-                    fileStorage: fileStorage,
-                    schemaController: schemaController,
-                    dateParser: dateParser,
-                    queue: backgroundQueue,
-                    scheduler: backgroundScheduler
-                ).result
-                .flatMap { version, error in
-                    guard let error else { return Single.just((version, error)) }
-                    return Single.error(error)
-                }
+                return submitInBatches(parameters: parameters, changeUuids: changeUuids, libraryId: libraryId, userId: userId, apiClient: apiClient, dbStorage: dbStorage, fileStorage: fileStorage)
             }
             .observe(on: MainScheduler.instance)
             .subscribe(onSuccess: { [weak self] _ in
@@ -1637,6 +1614,52 @@ final class ExtensionViewModel {
         }
     }
 
+    /// Submits new items to Zotero API. The API accepts at most `WriteBatch.maxCount` objects per request, so parameters are split into batches, which are submitted in order,
+    /// so that parent items are created before their children.
+    /// - parameter parameters: Update parameters of new items. Parent items have to precede their children.
+    /// - parameter changeUuids: Change uuids of new items keyed by item key.
+    private func submitInBatches(
+        parameters: [[String: Any]],
+        changeUuids: [String: [String]],
+        libraryId: LibraryIdentifier,
+        userId: Int,
+        apiClient: ApiClient,
+        dbStorage: DbStorage,
+        fileStorage: FileStorage
+    ) -> Single<()> {
+        let batches = parameters.chunked(into: WriteBatch.maxCount)
+        if batches.count > 1 {
+            DDLogInfo("ExtensionViewModel: submit \(parameters.count) items in \(batches.count) batches")
+        }
+        return batches.reduce(Single.just(())) { result, batch in
+            return result.flatMap { [weak self] in
+                guard let self else { return Single.error(State.AttachmentState.Error.expired) }
+                let keys = Set(batch.compactMap({ $0["key"] as? String }))
+                return SubmitUpdateSyncAction(
+                    parameters: batch,
+                    changeUuids: changeUuids.filter({ keys.contains($0.key) }),
+                    sinceVersion: nil,
+                    object: .item,
+                    libraryId: libraryId,
+                    userId: userId,
+                    updateLibraryVersion: false,
+                    apiClient: apiClient,
+                    dbStorage: dbStorage,
+                    fileStorage: fileStorage,
+                    schemaController: schemaController,
+                    dateParser: dateParser,
+                    queue: backgroundQueue,
+                    scheduler: backgroundScheduler
+                )
+                .result
+                .flatMap { _, error in
+                    guard let error else { return Single.just(()) }
+                    return Single.error(error)
+                }
+            }
+        }
+    }
+
     private func handleSubmission(error: State.AttachmentState.Error, parentKey: String, libraryId: LibraryIdentifier) {
         switch error {
         case .apiFailure, .quotaLimit:
@@ -1756,27 +1779,8 @@ final class ExtensionViewModel {
             }
             .flatMap { [weak self] parameters, changeUuids, data -> Single<SubmissionData> in
                 guard let self else { return Single.error(State.AttachmentState.Error.expired) }
-                return SubmitUpdateSyncAction(
-                    parameters: parameters,
-                    changeUuids: changeUuids,
-                    sinceVersion: nil,
-                    object: .item,
-                    libraryId: libraryId,
-                    userId: userId,
-                    updateLibraryVersion: false,
-                    apiClient: apiClient,
-                    dbStorage: dbStorage,
-                    fileStorage: fileStorage,
-                    schemaController: schemaController,
-                    dateParser: dateParser,
-                    queue: backgroundQueue,
-                    scheduler: backgroundScheduler
-                )
-                .result
-                .flatMap { _, error in
-                    guard let error else { return Single.just(data) }
-                    return Single.error(error)
-                }
+                return submitInBatches(parameters: parameters, changeUuids: changeUuids, libraryId: libraryId, userId: userId, apiClient: apiClient, dbStorage: dbStorage, fileStorage: fileStorage)
+                    .map({ data })
             }
     }
 
