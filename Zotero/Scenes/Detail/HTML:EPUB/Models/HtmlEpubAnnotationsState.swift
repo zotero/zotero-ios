@@ -80,7 +80,7 @@ struct HtmlEpubAnnotationsState: ViewModelState {
         selectionFromSidebar = false
         self.selectedAnnotationCommentActive = selectedAnnotationCommentActive
         selectedAnnotationsDuringEditing = []
-        focusOnSelectionIfNeeded = true
+        focusOnSelectionIfNeeded = false
         self.sidebarEditingEnabled = sidebarEditingEnabled
         deletionEnabled = false
         mergingEnabled = false

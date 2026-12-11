@@ -20,6 +20,9 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
             update(viewModel: viewModel) { state in
                 updateSortedKeys(in: &state)
                 applyFilter(to: &state)
+                // The selection the sidebar is created with, e.g. an annotation kept selected in the document after its popover was dismissed, is
+                // focused when the sidebar appears.
+                state.focusOnSelectionIfNeeded = state.selectedAnnotationKey != nil
                 state.changes = .annotations
             }
 

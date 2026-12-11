@@ -92,7 +92,7 @@ struct PDFAnnotationsState: ViewModelState {
         isFilterAvailable = false
         self.changes = changes
         self.outgoingAction = nil
-        focusOnSelectionIfNeeded = true
+        focusOnSelectionIfNeeded = false
     }
 
     mutating func cleanup() {
