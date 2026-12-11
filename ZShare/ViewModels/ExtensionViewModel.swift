@@ -1268,7 +1268,16 @@ final class ExtensionViewModel {
             .subscribe(on: backgroundScheduler)
             .flatMap { [weak self] parameters, changeUuids -> Single<()> in
                 guard let self else { return Single.error(State.AttachmentState.Error.expired) }
-                return submitInBatches(parameters: parameters, changeUuids: changeUuids, libraryId: libraryId, userId: userId, apiClient: apiClient, dbStorage: dbStorage, fileStorage: fileStorage)
+                return submitItems(
+                    parameters: parameters,
+                    changeUuids: changeUuids,
+                    linkAttachmentKeys: Set(linkAttachments.map({ $0.key })),
+                    libraryId: libraryId,
+                    userId: userId,
+                    apiClient: apiClient,
+                    dbStorage: dbStorage,
+                    fileStorage: fileStorage
+                )
             }
             .observe(on: MainScheduler.instance)
             .subscribe(onSuccess: { [weak self] _ in
@@ -1614,6 +1623,43 @@ final class ExtensionViewModel {
         }
     }
 
+    /// Submits new items to Zotero API. Parent item (and its file attachment) are submitted first and their failure fails the submission. Link attachments are submitted afterwards
+    /// and their failure is only logged, so that they don't block file upload or report an error for already saved parent. Link attachments which failed to submit stay in DB
+    /// and are submitted by sync in the main app.
+    /// - parameter parameters: Update parameters of new items. Parent items have to precede their children.
+    /// - parameter changeUuids: Change uuids of new items keyed by item key.
+    /// - parameter linkAttachmentKeys: Keys of link attachments in `parameters`.
+    private func submitItems(
+        parameters: [[String: Any]],
+        changeUuids: [String: [String]],
+        linkAttachmentKeys: Set<String>,
+        libraryId: LibraryIdentifier,
+        userId: Int,
+        apiClient: ApiClient,
+        dbStorage: DbStorage,
+        fileStorage: FileStorage
+    ) -> Single<()> {
+        var itemParameters: [[String: Any]] = []
+        var linkParameters: [[String: Any]] = []
+        for params in parameters {
+            if let key = params["key"] as? String, linkAttachmentKeys.contains(key) {
+                linkParameters.append(params)
+            } else {
+                itemParameters.append(params)
+            }
+        }
+
+        return submitInBatches(parameters: itemParameters, changeUuids: changeUuids, libraryId: libraryId, userId: userId, apiClient: apiClient, dbStorage: dbStorage, fileStorage: fileStorage)
+            .flatMap { [weak self] in
+                guard let self, !linkParameters.isEmpty else { return Single.just(()) }
+                return submitInBatches(parameters: linkParameters, changeUuids: changeUuids, libraryId: libraryId, userId: userId, apiClient: apiClient, dbStorage: dbStorage, fileStorage: fileStorage)
+                    .catch { error in
+                        DDLogError("ExtensionViewModel: could not submit link attachments - \(error)")
+                        return Single.just(())
+                    }
+            }
+    }
+
     /// Submits new items to Zotero API. The API accepts at most `WriteBatch.maxCount` objects per request, so parameters are split into batches, which are submitted in order,
     /// so that parent items are created before their children.
     /// - parameter parameters: Update parameters of new items. Parent items have to precede their children.
@@ -1779,8 +1825,17 @@ final class ExtensionViewModel {
             }
             .flatMap { [weak self] parameters, changeUuids, data -> Single<SubmissionData> in
                 guard let self else { return Single.error(State.AttachmentState.Error.expired) }
-                return submitInBatches(parameters: parameters, changeUuids: changeUuids, libraryId: libraryId, userId: userId, apiClient: apiClient, dbStorage: dbStorage, fileStorage: fileStorage)
-                    .map({ data })
+                return submitItems(
+                    parameters: parameters,
+                    changeUuids: changeUuids,
+                    linkAttachmentKeys: Set(linkAttachments.map({ $0.key })),
+                    libraryId: libraryId,
+                    userId: userId,
+                    apiClient: apiClient,
+                    dbStorage: dbStorage,
+                    fileStorage: fileStorage
+                )
+                .map({ data })
             }
     }
 
