@@ -22,6 +22,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
     private weak var deleteBarButton: UIBarButtonItem?
     private var dataSource: TableViewDiffableDataSource<Int, String>!
     private var searchController: UISearchController!
+    private var didAppear = false
     weak var coordinatorDelegate: ReaderSidebarCoordinatorDelegate?
     weak var parentDelegate: (HtmlEpubReaderContainerDelegate & ReaderAnnotationsDelegate)?
 
@@ -51,10 +52,6 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             editingEnabled: viewModel.state.sidebarEditingEnabled,
             deletionEnabled: viewModel.state.deletionEnabled
         )
-
-        if !viewModel.state.unfilteredKeys.isEmpty {
-            updateUI(state: viewModel.state, animatedDifferences: false)
-        }
 
         func setupObserving() {
             viewModel.stateObservable
@@ -147,6 +144,20 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                 guard let self, !viewModel.state.sidebarEditingEnabled && editingStyle == .delete, let key = dataSource.itemIdentifier(for: indexPath) else { return }
                 viewModel.process(action: .send(.removeAnnotation(key)))
             }
+        }
+    }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+
+        guard !didAppear else { return }
+        didAppear = true
+        guard !viewModel.state.unfilteredKeys.isEmpty else { return }
+        // Annotations are first listed once the table view is laid out, so that the selection the sidebar was created with can be scrolled to.
+        let focusedKey = viewModel.state.focusOnSelectionIfNeeded ? viewModel.state.selectedAnnotationKey : nil
+        updateUI(state: viewModel.state, animatedDifferences: false) { [weak self] in
+            guard let self, let focusedKey, viewModel.state.selectedAnnotationKey == focusedKey, let indexPath = dataSource.indexPath(for: focusedKey) else { return }
+            tableView.selectRow(at: indexPath, animated: false, scrollPosition: .middle)
         }
     }
 
