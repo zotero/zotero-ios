@@ -154,6 +154,11 @@ final class Defaults {
     @CodableUserDefault(key: "HtmlEpubReaderSettings", defaultValue: HtmlEpubSettings.default, encoder: Defaults.jsonEncoder, decoder: Defaults.jsonDecoder, defaults: .standard)
     var htmlEpubSettings: HtmlEpubSettings
 
+    /// Last scale the user zoomed to, keyed by reader document type (`epub`, `snapshot`). Used for documents that
+    /// don't have their own scale stored yet.
+    @UserDefault(key: "HtmlEpubReaderDefaultScales", defaultValue: [:])
+    var htmlEpubDefaultScales: [String: Double]
+
     @CodableUserDefault(
         key: "HtmlEpubReaderAnnotationTools",
         defaultValue: [AnnotationToolButton(type: .highlight, isVisible: true), AnnotationToolButton(type: .underline, isVisible: true), AnnotationToolButton(type: .note, isVisible: true)],
