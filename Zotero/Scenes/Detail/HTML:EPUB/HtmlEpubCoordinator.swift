@@ -110,7 +110,7 @@ final class HtmlEpubCoordinator: ReaderCoordinator {
             key: key,
             parentKey: parentKey,
             title: try? dbStorage.perform(request: ReadFilenameDbRequest(libraryId: libraryId, key: key), on: .main),
-            preselectedAnnotationKey: preselectedAnnotationKey,
+            preselectedAnnotationKey: preselectedAnnotationKey ?? sourceContext?.selectedAnnotationKey,
             settings: settings,
             libraryId: libraryId,
             userId: userId,

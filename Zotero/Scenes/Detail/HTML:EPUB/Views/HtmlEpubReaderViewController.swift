@@ -35,6 +35,9 @@ struct ReadingModeSourceContext {
     /// Page of the source document the reader which opened reading mode was showing, so that reading mode starts at
     /// roughly the same place in the text.
     let initialPageIndex: Int?
+    /// Annotation selected in the reader which opened reading mode, so that it stays selected and reading mode scrolls to it from
+    /// `initialPageIndex`, unless read aloud is handed over. Ignored when reading mode can't show it.
+    let selectedAnnotationKey: String?
     /// Password which unlocked the source document, `nil` if it's not encrypted. Reading mode opens the document again to extract its text.
     let documentPassword: String?
     /// Appearance of the reader which opened reading mode. Reading mode shows the same document, so it shares the setting instead of using its own.
@@ -895,9 +898,16 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
 
     func documentContentInitialized(didSucceed: Bool) {
         readingModeHandler?.documentContentInitialized(didSucceed: didSucceed)
-        guard didSucceed, let handOff = sourceContext?.readAloudHandOff, let readAloudHandler else { return }
-        // The structured text is displayed, so the sentence can be looked up in it and read on from there.
-        readAloudHandler.continueHandedOffSession(handOff, resolvedByReader: true)
+        guard didSucceed, let sourceContext else { return }
+        guard let handOff = sourceContext.readAloudHandOff else {
+            // Standalone reading mode opens at the page of the source reader. The selected annotation is scrolled to from there, so that the page
+            // stays when the annotation isn't in the structured text.
+            viewModel.process(action: .focusSelectedAnnotationInDocument)
+            return
+        }
+        // The structured text is displayed, so the sentence can be looked up in it and read on from there. The view stays at the page of the source
+        // reader, which follows read aloud, instead of moving to the selected annotation, because read aloud continues where it was.
+        readAloudHandler?.continueHandedOffSession(handOff, resolvedByReader: true)
     }
 
     func show(url: URL) {
