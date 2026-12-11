@@ -58,6 +58,7 @@ struct AnnotationsFilterAvailability {
     /// - parameter colors: Colors of listed annotations which are known in advance, e.g. of annotations which are not stored in the database.
     init(colors: [String] = []) {
         self.colors = Set(colors)
+        self.colors.remove("")
         hasTags = false
     }
 
@@ -65,7 +66,10 @@ struct AnnotationsFilterAvailability {
         // Colors and tags are read only until one tag or two colors are found.
         guard !hasTags && colors.count < 2 else { return }
         hasTags = !annotation.tags.isEmpty
-        colors.insert(annotation.color)
+        // Annotations without a color have an empty one, which isn't offered for filtering.
+        if !annotation.color.isEmpty {
+            colors.insert(annotation.color)
+        }
     }
 
     func isAvailable(annotationCount: Int) -> Bool {
