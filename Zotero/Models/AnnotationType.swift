@@ -16,6 +16,17 @@ enum AnnotationType: String, CaseIterable {
     case underline
     case freeText = "text"
 
+    /// Whether annotations of this type show a rendered preview image instead of their text.
+    var hasPreview: Bool {
+        switch self {
+        case .image, .ink, .freeText:
+            return true
+
+        case .note, .highlight, .underline:
+            return false
+        }
+    }
+
     #if MAINAPP
     var colors: [String] {
         return AnnotationsConfig.colors(for: self)
