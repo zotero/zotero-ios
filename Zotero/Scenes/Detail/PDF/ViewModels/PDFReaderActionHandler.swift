@@ -2265,7 +2265,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         }
         // Insert new annotations to `Document`
         if !insertedPdfAnnotations.isEmpty {
-            // Mark them like database annotations loaded by the provider, so that annotation filtering applies to them.
+            // Mark them like database annotations loaded by the provider, so that the search and filter apply to them once they change. Until then they are
+            // shown, and changed annotations keep their visibility, as in the sidebar.
             for annotation in insertedPdfAnnotations {
                 annotation.source = .database
             }
@@ -2278,8 +2279,6 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 notify: false
             )
         }
-        let filterAffectedPageIndices = Set(updatedPdfAnnotations.map({ $0.0.pageIndex }) + insertedPdfAnnotations.map({ $0.pageIndex }))
-        annotationProvider?.refreshFilter(on: filterAffectedPageIndices)
         if !affectedThumbnailPages.isEmpty {
             pdfThumbnailController.delete(pages: affectedThumbnailPages, forKey: viewModel.state.key, libraryId: viewModel.state.library.identifier)
         }
