@@ -216,7 +216,7 @@ final class PDFAnnotationsViewController: UIViewController {
             refreshVisibleAndPrefetchPreviews()
         }
         if state.changes.contains(.annotations) {
-            tableView.isHidden = state.unfilteredKeys.isEmpty
+            tableView.isHidden = state.allKeys.isEmpty
             toolbarContainer.isHidden = tableView.isHidden
             emptyLabel.isHidden = !tableView.isHidden
         }
@@ -420,7 +420,7 @@ final class PDFAnnotationsViewController: UIViewController {
         var colors: Set<String> = []
         var tags: Set<Tag> = []
         if let databaseAnnotations = state.databaseAnnotations {
-            let listedKeys = Set(state.unfilteredKeys.filter({ $0.type == .database }).map({ $0.key }))
+            let listedKeys = Set(state.allKeys.filter({ $0.type == .database }).map({ $0.key }))
             for item in databaseAnnotations where listedKeys.contains(item.key) {
                 guard let annotation = PDFDatabaseAnnotation(item: item) else { continue }
                 colors.insert(annotation.color)

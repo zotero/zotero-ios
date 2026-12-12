@@ -19,7 +19,7 @@ struct HtmlEpubAnnotationsSource: ReaderAnnotationsSource {
         return databaseAnnotations?.filter(.key(key)).first.flatMap({ HtmlEpubDatabaseAnnotation(item: $0) })
     }
 
-    func sortedKeys(databaseAnnotations: Results<RItem>?) -> (keys: OrderedSet<String>, isFilterAvailable: Bool) {
+    func allKeys(databaseAnnotations: Results<RItem>?) -> (keys: OrderedSet<String>, isFilterAvailable: Bool) {
         var keys: OrderedSet<String> = []
         var filterAvailability = AnnotationsFilterAvailability()
         if let databaseAnnotations {

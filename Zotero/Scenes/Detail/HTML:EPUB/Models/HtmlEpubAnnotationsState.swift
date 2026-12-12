@@ -24,10 +24,9 @@ struct HtmlEpubAnnotationsState: ViewModelState {
     var library: Library
     var appearance: ReaderSettings.Appearance
     var interfaceStyle: UIUserInterfaceStyle
-    /// Keys of annotations listed in the sidebar, filtered by `searchTerm` and `filter`.
     var sortedKeys: OrderedSet<String>
-    /// Keys of all annotations listed in the sidebar while a search or filter is active, `nil` otherwise.
-    var snapshotKeys: OrderedSet<String>?
+    var allKeys: OrderedSet<String>
+    var hiddenKeys: Set<String>
     /// `true` if the listed annotations are at least two and have tags or differ in color, so that filtering them makes sense.
     var isFilterAvailable: Bool
     var updatedAnnotationKeys: [String]?
@@ -73,7 +72,8 @@ struct HtmlEpubAnnotationsState: ViewModelState {
         self.appearance = appearance
         self.interfaceStyle = interfaceStyle
         sortedKeys = []
-        snapshotKeys = nil
+        allKeys = []
+        hiddenKeys = []
         isFilterAvailable = false
         updatedAnnotationKeys = nil
         self.selectedAnnotationKey = selectedAnnotationKey

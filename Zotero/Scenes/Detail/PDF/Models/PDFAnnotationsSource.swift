@@ -40,7 +40,7 @@ struct PDFAnnotationsSource: ReaderAnnotationsSource {
         return annotation(for: key, databaseAnnotations: databaseAnnotations)
     }
 
-    func sortedKeys(databaseAnnotations: Results<RItem>?) -> (keys: OrderedSet<PDFReaderAnnotationKey>, isFilterAvailable: Bool) {
+    func allKeys(databaseAnnotations: Results<RItem>?) -> (keys: OrderedSet<PDFReaderAnnotationKey>, isFilterAvailable: Bool) {
         var keys: OrderedSet<PDFReaderAnnotationKey> = []
         var filterAvailability = AnnotationsFilterAvailability(colors: documentAnnotationUniqueBaseColors)
         if let databaseAnnotations {
