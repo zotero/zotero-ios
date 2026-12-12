@@ -54,24 +54,15 @@ extension HtmlEpubAnnotation: ReaderAnnotation {
         return 12
     }
 
+    var isSyncable: Bool {
+        return true
+    }
+
     func author(displayName: String, username: String) -> String {
         return author
     }
 
     func isAuthor(currentUserId: Int) -> Bool {
         return isAuthor
-    }
-
-    func editability(currentUserId: Int, library: Library) -> AnnotationEditability {
-        switch library.identifier {
-        case .custom:
-            return library.metadataEditable ? .editable : .notEditable
-
-        case .group:
-            if !library.metadataEditable {
-                return .notEditable
-            }
-            return isAuthor ? .editable : .deletable
-        }
     }
 }

@@ -89,15 +89,14 @@ final class AnnotationCell: UITableViewCell {
     }
 
     func setup(
-        with annotation: HtmlEpubAnnotation,
+        with annotation: HtmlEpubDatabaseAnnotation,
         text: NSAttributedString?,
         comment: AnnotationView.Comment?,
         selected: Bool,
         availableWidth: CGFloat,
         library: Library,
         isEditing: Bool,
-        currentUserId: Int,
-        state: HtmlEpubReaderState
+        currentUserId: Int
     ) {
         if !selected {
             annotationView.resignFirstResponder()
@@ -122,7 +121,7 @@ final class AnnotationCell: UITableViewCell {
         // Otherwise, reconfigured cells do not have their prepareForReuse method called, so observing is already set up.
 
         setupAccessibility(
-            isAuthor: annotation.isAuthor,
+            isAuthor: annotation.isAuthor(currentUserId: currentUserId),
             authorName: annotation.author,
             type: annotation.type,
             pageLabel: annotation.pageLabel,

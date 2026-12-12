@@ -55,7 +55,7 @@ protocol DetailItemsCoordinatorDelegate: AnyObject {
 
 protocol DetailItemDetailCoordinatorDelegate: AnyObject {
     func showAttachmentPicker(save: @escaping ([URL]) -> Void)
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, picked: @escaping ([Tag]) -> Void)
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, picked: @escaping ([Tag]) -> Void)
     func showTypePicker(selected: String, picked: @escaping (String) -> Void)
     func show(url: URL)
     func show(doi: String)
@@ -308,11 +308,11 @@ final class DetailCoordinator: Coordinator {
         }
     }
 
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, picked: @escaping ([Tag]) -> Void) {
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, picked: @escaping ([Tag]) -> Void) {
         self.showTagPicker(libraryId: libraryId, selected: selected, userInterfaceStyle: nil, navigationController: self.navigationController, picked: picked)
     }
 
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, userInterfaceStyle: UIUserInterfaceStyle?, navigationController: UINavigationController?, picked: @escaping ([Tag]) -> Void) {
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, userInterfaceStyle: UIUserInterfaceStyle?, navigationController: UINavigationController?, picked: @escaping ([Tag]) -> Void) {
         guard let navigationController, let dbStorage = self.controllers.userControllers?.dbStorage else { return }
 
         DDLogInfo("DetailCoordinator: show tag picker for \(libraryId)")
