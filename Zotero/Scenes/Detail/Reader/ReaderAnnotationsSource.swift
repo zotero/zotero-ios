@@ -22,8 +22,8 @@ protocol ReaderAnnotationsSource {
 
     func annotation(for key: Key, databaseAnnotations: Results<RItem>?) -> Annotation?
     func readerAnnotation(for key: Key, databaseAnnotations: Results<RItem>?) -> ReaderAnnotation?
-    /// Returns the keys of annotations listed in the sidebar, in the order they are listed, and whether filtering them makes sense.
-    func sortedKeys(databaseAnnotations: Results<RItem>?) -> (keys: OrderedSet<Key>, isFilterAvailable: Bool)
+    /// Returns the keys of all annotations which can be listed in the sidebar, in the order they are listed, and whether filtering them makes sense.
+    func allKeys(databaseAnnotations: Results<RItem>?) -> (keys: OrderedSet<Key>, isFilterAvailable: Bool)
     /// Indicates whether given annotations can be merged. Only used if merging is enabled in the sidebar configuration.
     func canMerge(keys: Set<Key>, databaseAnnotations: Results<RItem>?) -> Bool
 }

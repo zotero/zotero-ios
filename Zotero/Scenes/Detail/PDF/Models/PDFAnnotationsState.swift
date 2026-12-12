@@ -28,8 +28,9 @@ struct PDFAnnotationsState: ViewModelState {
     var appearance: ReaderSettings.Appearance
     var interfaceStyle: UIUserInterfaceStyle
     var sortedKeys: OrderedSet<PDFReaderAnnotationKey>
+    var allKeys: OrderedSet<PDFReaderAnnotationKey>
+    var hiddenKeys: Set<PDFReaderAnnotationKey>
     var annotationPages: IndexSet
-    var snapshotKeys: OrderedSet<PDFReaderAnnotationKey>?
     /// `true` if the listed annotations are at least two and have tags or differ in color, so that filtering them makes sense.
     var isFilterAvailable: Bool
     var updatedAnnotationKeys: [PDFReaderAnnotationKey]?
@@ -88,7 +89,8 @@ struct PDFAnnotationsState: ViewModelState {
         self.filter = filter
         self.databaseAnnotations = databaseAnnotations
         self.sortedKeys = []
-        self.snapshotKeys = nil
+        allKeys = []
+        hiddenKeys = []
         isFilterAvailable = false
         self.changes = changes
         self.outgoingAction = nil

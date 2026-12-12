@@ -81,10 +81,12 @@ protocol ReaderAnnotationsState: ViewModelState, ReaderState {
     var interfaceStyle: UIUserInterfaceStyle { get set }
     /// Frozen annotations of the document, sorted by sort index. `nil` until the document is loaded.
     var databaseAnnotations: Results<RItem>? { get set }
-    /// Keys of annotations listed in the sidebar, filtered by `searchTerm` and `filter`.
+    /// Keys of annotations shown in the sidebar, `allKeys` without `hiddenKeys`.
     var sortedKeys: OrderedSet<Key> { get set }
-    /// Keys of all annotations listed in the sidebar while a search or filter is active, `nil` otherwise.
-    var snapshotKeys: OrderedSet<Key>? { get set }
+    /// Keys of all annotations which can be listed in the sidebar, ignoring `searchTerm` and `filter`.
+    var allKeys: OrderedSet<Key> { get set }
+    /// Keys of annotations hidden by `searchTerm` and `filter`, decided only when one of them changes.
+    var hiddenKeys: Set<Key> { get set }
     /// `true` if the listed annotations are at least two and have tags or differ in color, so that filtering them makes sense.
     var isFilterAvailable: Bool { get set }
     var updatedAnnotationKeys: [Key]? { get set }
@@ -107,11 +109,6 @@ protocol ReaderAnnotationsState: ViewModelState, ReaderState {
 }
 
 extension ReaderAnnotationsState {
-    /// Keys of all annotations listed in the sidebar, ignoring `searchTerm` and `filter`.
-    var unfilteredKeys: OrderedSet<Key> {
-        return snapshotKeys ?? sortedKeys
-    }
-
     func annotation(for key: Key) -> Source.Annotation? {
         return source.annotation(for: key, databaseAnnotations: databaseAnnotations)
     }

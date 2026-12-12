@@ -18,8 +18,9 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
         switch action {
         case .initializeSortedKeys:
             update(viewModel: viewModel) { state in
-                updateSortedKeys(in: &state)
+                updateAllKeys(in: &state)
                 applyFilter(to: &state)
+                updateSortedKeys(in: &state)
                 // The selection the sidebar is created with, e.g. an annotation kept selected in the document after its popover was dismissed, is
                 // focused when the sidebar appears.
                 state.focusOnSelectionIfNeeded = state.selectedAnnotationKey != nil
@@ -33,8 +34,9 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
                 let isInitialLoad = state.databaseAnnotations == nil && databaseAnnotations != nil
                 state.annotationPages = annotationPages
                 state.databaseAnnotations = databaseAnnotations
-                updateSortedKeys(in: &state)
-                applyFilter(to: &state)
+                if updateAllKeys(in: &state) {
+                    updateSortedKeys(in: &state)
+                }
                 state.updatedAnnotationKeys = changedAnnotationKeys?.filter({ state.sortedKeys.contains($0) })
                 state.changes = .annotations
                 if selectionFromDocument, state.selectedAnnotationKey != selectedAnnotationKey {
@@ -52,7 +54,7 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
                 updateEditingSelectionIfNeeded(state: &state)
 
                 // If sidebar editing is enabled and there are no results, disable it.
-                if state.sidebarEditingEnabled, state.unfilteredKeys.isEmpty {
+                if state.sidebarEditingEnabled, state.allKeys.isEmpty {
                     state.sidebarEditingEnabled = false
                     state.selectedAnnotationsDuringEditing = []
                     state.deletionEnabled = false
@@ -127,7 +129,9 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
             guard normalizedTerm != viewModel.state.searchTerm else { return }
             update(viewModel: viewModel) { state in
                 state.searchTerm = normalizedTerm
-                applyFilter(to: &state)
+                if applyFilter(to: &state) {
+                    updateSortedKeys(in: &state)
+                }
                 state.changes = [.annotations, .filter]
                 removeSelectionIfNeeded(state: &state, selectionFromDocument: false)
                 updateEditingSelectionIfNeeded(state: &state)
@@ -137,7 +141,9 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
             guard filter != viewModel.state.filter else { return }
             update(viewModel: viewModel) { state in
                 state.filter = filter
-                applyFilter(to: &state)
+                if applyFilter(to: &state) {
+                    updateSortedKeys(in: &state)
+                }
                 state.changes = [.annotations, .filter]
                 removeSelectionIfNeeded(state: &state, selectionFromDocument: false)
                 updateEditingSelectionIfNeeded(state: &state)
@@ -168,37 +174,46 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
         }
     }
 
-    /// Rebuilds the sidebar keys. If they changed, the current search and filter have to be applied to them again.
-    private func updateSortedKeys(in state: inout State) {
-        let (sortedKeys, isFilterAvailable) = state.source.sortedKeys(databaseAnnotations: state.databaseAnnotations)
+    /// Rebuilds all keys from the annotations. Hidden keys are decided only by `applyFilter`, so changed annotations keep their visibility and new
+    /// annotations are shown, as on desktop.
+    /// - returns: `true` if the keys changed.
+    @discardableResult
+    private func updateAllKeys(in state: inout State) -> Bool {
+        let (allKeys, isFilterAvailable) = state.source.allKeys(databaseAnnotations: state.databaseAnnotations)
         state.isFilterAvailable = isFilterAvailable
-        if sortedKeys != state.unfilteredKeys {
-            state.sortedKeys = sortedKeys
-            state.snapshotKeys = nil
+        guard allKeys != state.allKeys else { return false }
+        state.allKeys = allKeys
+        if !state.hiddenKeys.isEmpty {
+            // Removed annotations are dropped, so that an annotation added again with the same key is shown. Filtering walks only the hidden keys,
+            // while `formIntersection(allKeys)` would walk all of them, since `allKeys` isn't a `Set`.
+            state.hiddenKeys = state.hiddenKeys.filter({ allKeys.contains($0) })
         }
+        return true
     }
 
-    private func applyFilter(to state: inout State) {
-        guard state.searchTerm != nil || state.filter != nil else {
-            if let snapshotKeys = state.snapshotKeys {
-                state.sortedKeys = snapshotKeys
-                state.snapshotKeys = nil
-            }
-            return
+    /// Hides annotations which don't match the search and filter. Called when one of them changes, and when the sidebar is created.
+    /// - returns: `true` if the hidden keys changed.
+    @discardableResult
+    private func applyFilter(to state: inout State) -> Bool {
+        let hiddenKeys: Set<State.Key>
+        if state.searchTerm == nil && state.filter == nil {
+            hiddenKeys = []
+        } else {
+            hiddenKeys = Set(state.allKeys.filter({ key in
+                guard let annotation = state.readerAnnotation(for: key) else { return true }
+                return !annotation.matches(term: state.searchTerm, filter: state.filter, displayName: state.displayName, username: state.username)
+            }))
         }
+        guard hiddenKeys != state.hiddenKeys else { return false }
+        state.hiddenKeys = hiddenKeys
+        return true
+    }
 
-        let snapshotKeys = state.unfilteredKeys
-        if state.snapshotKeys == nil {
-            state.snapshotKeys = snapshotKeys
-        }
-        state.sortedKeys = filteredKeys(from: snapshotKeys, state: state)
-
-        func filteredKeys(from snapshotKeys: OrderedSet<State.Key>, state: State) -> OrderedSet<State.Key> {
-            return snapshotKeys.filter({ key in
-                guard let annotation = state.readerAnnotation(for: key) else { return false }
-                return annotation.matches(term: state.searchTerm, filter: state.filter, displayName: state.displayName, username: state.username)
-            })
-        }
+    /// Shows all keys except the hidden ones.
+    private func updateSortedKeys(in state: inout State) {
+        // Read once, instead of through the generic getter for every key.
+        let hiddenKeys = state.hiddenKeys
+        state.sortedKeys = hiddenKeys.isEmpty ? state.allKeys : state.allKeys.filter({ !hiddenKeys.contains($0) })
     }
 
     private func updateSelection(to selectedAnnotationKey: State.Key?, selectionFromDocument: Bool, state: inout State) {

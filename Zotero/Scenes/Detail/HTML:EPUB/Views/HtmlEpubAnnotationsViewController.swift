@@ -152,7 +152,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
 
         guard !didAppear else { return }
         didAppear = true
-        guard !viewModel.state.unfilteredKeys.isEmpty else { return }
+        guard !viewModel.state.allKeys.isEmpty else { return }
         // Annotations are first listed once the table view is laid out, so that the selection the sidebar was created with can be scrolled to.
         let focusedKey = viewModel.state.focusOnSelectionIfNeeded ? viewModel.state.selectedAnnotationKey : nil
         updateUI(state: viewModel.state, animatedDifferences: false) { [weak self] in
@@ -428,7 +428,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         var tags: Set<Tag> = []
 
         if let databaseAnnotations = state.databaseAnnotations {
-            let listedKeys = Set(state.unfilteredKeys)
+            let listedKeys = Set(state.allKeys)
             for item in databaseAnnotations where listedKeys.contains(item.key) {
                 guard let annotation = HtmlEpubDatabaseAnnotation(item: item) else { continue }
                 colors.insert(annotation.color)
