@@ -23,9 +23,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     private unowned let idleTimerController: IdleTimerController
     private unowned let lastReadWatcher: LastReadWatcher
     let backgroundQueue: DispatchQueue
-    /// Number of document saves per annotation key which were not written to the database yet. While an annotation has pending writes, the document
-    /// is ahead of the database, so database changes of that annotation are not sent back to the document.
-    private var pendingDocumentWriteCountByKey: [String: Int] = [:]
+    /// `dateModified` of document saves per annotation key, whose database changes weren't received yet. A received change with one of these dates
+    /// is the document's own save, which isn't sent back to it. Matched by content instead of by timing, since Realm delivers changes asynchronously and
+    /// may combine several writes in one change.
+    private var documentSaveDatesByKey: [String: [Date]] = [:]
 
     init(
         dbStorage: DbStorage,
@@ -707,8 +708,9 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     }
 
     private func createDatabaseAnnotations(annotations: [HtmlEpubAnnotation], in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        let keys = annotations.map({ $0.key })
-        beginDocumentWrites(keys: keys)
+        for annotation in annotations {
+            documentSaveDatesByKey[annotation.key, default: []].append(annotation.dateModified)
+        }
         let request = CreateOrEditHtmlEpubAnnotationsDbRequest(
             attachmentKey: viewModel.state.key,
             libraryId: viewModel.state.library.identifier,
@@ -725,37 +727,26 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 state.error = .cantAddAnnotations
             }
         }
-        finishDocumentWrites(keys: keys)
     }
 
-    // MARK: - Pending document writes
+    // MARK: - Document saves
 
-    /// Marks annotations saved by the document, whose changes will be written to the database.
-    private func beginDocumentWrites(keys: [String]) {
-        for key in keys {
-            pendingDocumentWriteCountByKey[key, default: 0] += 1
+    /// Checks whether a received database change of an annotation is a document save, by its `dateModified`. The matched save and earlier ones are
+    /// forgotten, as their changes were received too (in this change, or before it).
+    /// - returns: `true` if the change is a document save.
+    @discardableResult
+    private func consumeDocumentSave(key: String, dateModified: Date) -> Bool {
+        guard let dates = documentSaveDatesByKey[key] else { return false }
+        let dateModifiedMilliseconds = milliseconds(of: dateModified)
+        guard let index = dates.firstIndex(where: { milliseconds(of: $0) == dateModifiedMilliseconds }) else { return false }
+        let remainingDates = dates.dropFirst(index + 1)
+        documentSaveDatesByKey[key] = remainingDates.isEmpty ? nil : Array(remainingDates)
+        return true
+
+        /// Dates are sent by the document in milliseconds, and are compared the same, as they may lose precision in the database.
+        func milliseconds(of date: Date) -> Int64 {
+            return Int64((date.timeIntervalSince1970 * 1000).rounded())
         }
-    }
-
-    /// Marks database writes of document saves as done, once they were enqueued. Database requests are performed serially on `backgroundQueue`,
-    /// so they are written once a block enqueued after them runs.
-    private func finishDocumentWrites(keys: [String]) {
-        guard !keys.isEmpty else { return }
-        // Database writes run serially on `backgroundQueue`, so this block runs only after the writes enqueued before it are done. The count is
-        // main thread state, so it's updated back on main.
-        backgroundQueue.async { [weak self] in
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                for key in keys {
-                    let count = (pendingDocumentWriteCountByKey[key] ?? 0) - 1
-                    pendingDocumentWriteCountByKey[key] = count > 0 ? count : nil
-                }
-            }
-        }
-    }
-
-    private func hasPendingDocumentWrites(key: String) -> Bool {
-        return pendingDocumentWriteCountByKey[key] != nil
     }
 
     /// Parses annotations saved by the document. An annotation which already exists keeps its author, any other one was just created by the current user.
@@ -1061,9 +1052,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             let key = oldItem.key
             // Responses to local changes being synced don't change what the document shows.
             guard let item = objects.filter(.key(key)).first, item.changeType != .syncResponse, let annotation = HtmlEpubDatabaseAnnotation(item: item) else { continue }
-            // User changes saved by the document are written while the document is already ahead of the database, so they are not sent back to it.
-            // Other user changes (e.g. made in the sidebar or the annotation popover) are written directly to the database, so they are sent.
-            let isWrittenFromDocument = item.changeType == .user && hasPendingDocumentWrites(key: key)
+            // User changes saved by the document are recognized by their `dateModified`. The document shows them already, so they are not sent back to it.
+            // Other user changes (e.g. made in the sidebar or the annotation popover) have their own date, so they are sent, even if Realm reports them
+            // together with a document save.
+            let isWrittenFromDocument = item.changeType == .user && consumeDocumentSave(key: key, dateModified: item.dateModified)
 
             if canUpdate(key: key, item: item, oldItem: oldItem, viewModel: viewModel) {
                 updatedKeys.append(key)
@@ -1125,8 +1117,11 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             }
 
             // Annotations saved by the document (created in it, or stored when a read aloud session ended) are in it already. Only the document creates
-            // annotations as user changes, which also covers a database change which arrives after its pending write was finished.
-            guard item.changeType != .user, !hasPendingDocumentWrites(key: item.key) else { continue }
+            // annotations as user changes.
+            guard item.changeType != .user else {
+                consumeDocumentSave(key: item.key, dateModified: item.dateModified)
+                continue
+            }
             insertedPdfAnnotations.append(json)
         }
 
