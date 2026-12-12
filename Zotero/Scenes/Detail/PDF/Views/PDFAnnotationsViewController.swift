@@ -418,25 +418,29 @@ final class PDFAnnotationsViewController: UIViewController {
     private func showFilterPopup(from barButton: UIBarButtonItem) {
         let state = viewModel.state
         var colors: Set<String> = []
-        var tags: Set<Tag> = []
+        // Tags are collected by name, as on desktop, so that a tag which is manual on one annotation and automatic on another is offered once.
+        var tagsById: [Tag.ID: Tag] = [:]
         if let databaseAnnotations = state.databaseAnnotations {
             let listedKeys = Set(state.allKeys.filter({ $0.type == .database }).map({ $0.key }))
             for item in databaseAnnotations where listedKeys.contains(item.key) {
                 guard let annotation = PDFDatabaseAnnotation(item: item) else { continue }
                 colors.insert(annotation.color)
-                tags.formUnion(annotation.tags)
+                for tag in annotation.tags where tagsById[tag.id] == nil {
+                    tagsById[tag.id] = tag
+                }
             }
         }
         // Selected colors and tags are offered until they are deselected, even if no annotation has them anymore.
         if let filter = state.filter {
             colors.formUnion(filter.colors)
-            let ids = Set(tags.map({ $0.id }))
-            tags.formUnion(filter.tags.filter({ !ids.contains($0.id) }))
+            for tag in filter.tags where tagsById[tag.id] == nil {
+                tagsById[tag.id] = tag
+            }
         }
         // We can safely ignore document annotation tags, as they are empty, so we just use their unique base colors.
         let documentAnnotationColors = Set(state.source.extraFilterColors)
 
-        let sortedTags = tags.sorted(by: { lTag, rTag -> Bool in
+        let sortedTags = tagsById.values.sorted(by: { lTag, rTag -> Bool in
             if lTag.color.isEmpty == rTag.color.isEmpty {
                 return lTag.name.localizedCaseInsensitiveCompare(rTag.name) == .orderedAscending
             }
