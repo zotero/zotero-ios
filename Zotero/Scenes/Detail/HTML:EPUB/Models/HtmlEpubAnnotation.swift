@@ -65,17 +65,4 @@ extension HtmlEpubAnnotation: ReaderAnnotation {
     func isAuthor(currentUserId: Int) -> Bool {
         return isAuthor
     }
-
-    func editability(currentUserId: Int, library: Library) -> AnnotationEditability {
-        switch library.identifier {
-        case .custom:
-            return library.metadataEditable ? .editable : .notEditable
-
-        case .group:
-            if !library.metadataEditable {
-                return .notEditable
-            }
-            return isAuthor ? .editable : .deletable
-        }
-    }
 }

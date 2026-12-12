@@ -30,6 +30,22 @@ protocol ReaderAnnotation {
 }
 
 extension ReaderAnnotation {
+    func editability(currentUserId: Int, library: Library) -> AnnotationEditability {
+        return editability(currentUserId: currentUserId, libraryId: library.identifier, metadataEditable: library.metadataEditable)
+    }
+
+    /// Annotations of other users in group libraries can't be edited or deleted.
+    func editability(currentUserId: Int, libraryId: LibraryIdentifier, metadataEditable: Bool) -> AnnotationEditability {
+        guard metadataEditable else { return .notEditable }
+        switch libraryId {
+        case .custom:
+            return .editable
+
+        case .group:
+            return isAuthor(currentUserId: currentUserId) ? .editable : .notEditable
+        }
+    }
+
     func matches(term: String?, filter: AnnotationsFilter?, displayName: String, username: String) -> Bool {
         let hasTerm = matchesTerm(term: term, displayName: displayName, username: username)
         let hasFilter: Bool
