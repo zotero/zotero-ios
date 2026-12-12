@@ -45,17 +45,4 @@ extension HtmlEpubDatabaseAnnotation: DatabaseReaderAnnotation {
     func author(displayName: String, username: String) -> String {
         return author
     }
-
-    func editability(currentUserId: Int, library: Library) -> AnnotationEditability {
-        switch library.identifier {
-        case .custom:
-            return library.metadataEditable ? .editable : .notEditable
-
-        case .group:
-            if !library.metadataEditable {
-                return .notEditable
-            }
-            return isAuthor(currentUserId: currentUserId) ? .editable : .deletable
-        }
-    }
 }

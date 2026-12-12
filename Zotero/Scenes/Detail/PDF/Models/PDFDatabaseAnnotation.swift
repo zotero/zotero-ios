@@ -81,21 +81,6 @@ struct PDFDatabaseAnnotation {
         return item.createdBy?.identifier
     }
 
-    func editability(currentUserId: Int, library: Library) -> AnnotationEditability {
-        return editability(currentUserId: currentUserId, libraryId: library.identifier, metadataEditable: library.metadataEditable)
-    }
-
-    func editability(currentUserId: Int, libraryId: LibraryIdentifier, metadataEditable: Bool) -> AnnotationEditability {
-        guard metadataEditable else { return .notEditable }
-        switch libraryId {
-        case .custom:
-            return .editable
-
-        case .group:
-            return isAuthor(currentUserId: currentUserId) ? .editable : .notEditable
-        }
-    }
-
     func rects(boundingBoxConverter: AnnotationBoundingBoxConverter) -> [CGRect] {
         guard let page = _page else { return [] }
         return item.rects
