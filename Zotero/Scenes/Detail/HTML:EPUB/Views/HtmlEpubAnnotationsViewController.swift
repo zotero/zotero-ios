@@ -382,6 +382,9 @@ class HtmlEpubAnnotationsViewController: UIViewController {
     }
 
     private func setupToolbar(filterEnabled: Bool, filterOn: Bool, editingEnabled: Bool, deletionEnabled: Bool) {
+        if !filterEnabled {
+            dismissFilterPopupIfNeeded()
+        }
         guard !toolbarContainer.isHidden else { return }
 
         var items: [UIBarButtonItem] = [.flexibleSpace()]
@@ -420,6 +423,14 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         items.append(select)
 
         toolbar.items = items
+
+        /// Closes the filter popup when the filter button is removed, e.g. after a cleared filter left nothing to filter by, as the popup is anchored to it.
+        func dismissFilterPopupIfNeeded() {
+            guard let presented = navigationController?.presentedViewController as? UINavigationController,
+                  presented.viewControllers.first is AnnotationsFilterViewController
+            else { return }
+            presented.presentingViewController?.dismiss(animated: true)
+        }
     }
 
     private func showFilterPopup(from barButton: UIBarButtonItem) {
