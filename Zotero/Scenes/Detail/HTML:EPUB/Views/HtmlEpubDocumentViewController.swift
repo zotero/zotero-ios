@@ -748,7 +748,7 @@ class HtmlEpubDocumentViewController: UIViewController {
                 if let key = ids.first {
                     viewModel.process(action: .selectAnnotationFromDocument(key: key))
                 } else {
-                    viewModel.process(action: .deselectSelectedAnnotation)
+                    viewModel.process(action: .deselectSelectedAnnotationFromDocument)
                 }
 
             case "onSetSelectionPopup":

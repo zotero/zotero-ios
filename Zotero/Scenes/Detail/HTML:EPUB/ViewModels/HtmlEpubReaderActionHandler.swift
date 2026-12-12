@@ -128,6 +128,12 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 clearAnnotationPopover(notify: true, state: &state)
             }
 
+        case .deselectSelectedAnnotationFromDocument:
+            update(viewModel: viewModel) { state in
+                _select(key: nil, didSelectInDocument: true, state: &state)
+                clearAnnotationPopover(notify: true, state: &state)
+            }
+
         case .annotationPopoverDismissed:
             update(viewModel: viewModel) { state in
                 clearAnnotationPopover(notify: false, state: &state)
