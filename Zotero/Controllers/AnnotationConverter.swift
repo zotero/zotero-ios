@@ -196,12 +196,10 @@ struct AnnotationConverter {
     }
 
     private static func rects(fromTextAnnotation annotation: PSPDFKit.FreeTextAnnotation) -> [CGRect] {
-        guard annotation.rotation > 0 else { return [annotation.boundingBox] }
-        let originalRotation = annotation.rotation
-        annotation.setRotation(0, updateBoundingBox: true)
-        let boundingBox = annotation.boundingBox.rounded(to: 3)
-        annotation.setRotation(originalRotation, updateBoundingBox: true)
-        return [boundingBox]
+        // The unrotated bounding box, if needed, is computed on a copy, so that the annotation shown in the document isn't changed.
+        guard annotation.rotation > 0, let unrotatedAnnotation = annotation.copy() as? PSPDFKit.FreeTextAnnotation else { return [annotation.boundingBox] }
+        unrotatedAnnotation.setRotation(0, updateBoundingBox: true)
+        return [unrotatedAnnotation.boundingBox.rounded(to: 3)]
     }
 
     // MARK: - Zotero -> PSPDFKit
