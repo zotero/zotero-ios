@@ -160,7 +160,9 @@ extension AnnotationPreviewController {
     /// - parameter parentKey: Key of PDF item.
     /// - parameter libraryId: Library identifier of item.
     /// - parameter isDark: `true` if dark mode is on, `false` otherwise.
-    func store(annotations: [PSPDFKit.Annotation], parentKey: String, libraryId: LibraryIdentifier, appearance: Appearance, notify: Bool) {
+    /// - parameter deletingOtherAppearances: `true` if the annotation changed, so that its cached previews in other appearances are outdated and are deleted,
+    /// to be rendered again when requested.
+    func store(annotations: [PSPDFKit.Annotation], parentKey: String, libraryId: LibraryIdentifier, appearance: Appearance, notify: Bool, deletingOtherAppearances: Bool) {
         queue.async { [weak self] in
             guard let self else { return }
             for annotation in annotations {
@@ -173,13 +175,26 @@ extension AnnotationPreviewController {
                     appearance: appearance,
                     type: notify ? .cachedAndReported : .cachedOnly)
                 else { continue }
+                if deletingOtherAppearances {
+                    // Deleted before rendering, so a reader in another appearance which is notified about this preview doesn't find its outdated one.
+                    for otherAppearance in Appearance.allCases where otherAppearance != appearance {
+                        try? fileStorage.remove(Files.annotationPreview(annotationKey: data.key, pdfKey: parentKey, libraryId: libraryId, appearance: otherAppearance))
+                    }
+                }
                 enqueue(data: data)
             }
         }
     }
 
-    func store(for annotation: PSPDFKit.Annotation, parentKey: String, libraryId: LibraryIdentifier, appearance: Appearance, notify: Bool) {
-        store(annotations: [annotation], parentKey: parentKey, libraryId: libraryId, appearance: appearance, notify: notify)
+    func store(
+        for annotation: PSPDFKit.Annotation,
+        parentKey: String,
+        libraryId: LibraryIdentifier,
+        appearance: Appearance,
+        notify: Bool,
+        deletingOtherAppearances: Bool
+    ) {
+        store(annotations: [annotation], parentKey: parentKey, libraryId: libraryId, appearance: appearance, notify: notify, deletingOtherAppearances: deletingOtherAppearances)
     }
 
     /// Deletes cached previews for given annotations.
@@ -210,7 +225,7 @@ extension AnnotationPreviewController {
             // previews are refreshed once.
             var deletedKeys: Set<String> = []
             for key in keys {
-                for appearance in [Appearance.dark, .light, .sepia] {
+                for appearance in Appearance.allCases {
                     let file = Files.annotationPreview(annotationKey: key, pdfKey: parentKey, libraryId: libraryId, appearance: appearance)
                     guard fileStorage.has(file) else { continue }
                     try? fileStorage.remove(file)

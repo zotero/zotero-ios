@@ -50,8 +50,14 @@ final class PDFAnnotationsPreviewHandler {
             .observable
             .observe(on: MainScheduler.instance)
             .subscribe(onNext: { [weak self] annotationKey, attachmentKey, appearance, image in
-                // Other readers of the same document may render previews in another appearance.
-                guard let self, self.attachmentKey == attachmentKey, self.appearance == appearance else { return }
+                guard let self, self.attachmentKey == attachmentKey else { return }
+                guard self.appearance == appearance else {
+                    // Another reader of the same document rendered the preview in its appearance, e.g. because the annotation changed. The cached preview may be
+                    // outdated, so it's requested again, which renders it if the file was deleted as outdated.
+                    previewCache.removeObject(forKey: annotationKey as NSString)
+                    previewsDidDelete?([annotationKey])
+                    return
+                }
                 previewCache.setObject(image, forKey: annotationKey as NSString)
                 previewsDidLoad?([annotationKey])
             })
@@ -100,7 +106,7 @@ final class PDFAnnotationsPreviewHandler {
                         // Loads the page's annotations from the database if needed, synchronously on main, like PSPDFKit does when showing a page. This happens
                         // only for missing previews of pages that are not loaded, but can wait for a long database write (e.g. sync). If that causes noticeable
                         // hitches, the preview could be rendered from an annotation read from the database off main, without loading the page.
-                        annotationPreviewController.store(for: annotation, parentKey: attachmentKey, libraryId: libraryId, appearance: appearance, notify: notify)
+                        annotationPreviewController.store(for: annotation, parentKey: attachmentKey, libraryId: libraryId, appearance: appearance, notify: notify, deletingOtherAppearances: false)
                     }
                 }
                 group.leave()

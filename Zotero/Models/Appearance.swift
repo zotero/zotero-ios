@@ -8,7 +8,7 @@
 
 import UIKit
 
-enum Appearance {
+enum Appearance: CaseIterable {
     case light
     case dark
     case sepia

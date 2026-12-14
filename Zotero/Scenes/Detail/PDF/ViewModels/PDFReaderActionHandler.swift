@@ -1230,7 +1230,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 parentKey: viewModel.state.key,
                 libraryId: viewModel.state.library.identifier,
                 appearance: viewModel.state.appearance,
-                notify: true
+                notify: true,
+                deletingOtherAppearances: false
             )
             return documentAnnotation
         }
@@ -1459,7 +1460,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             parentKey: viewModel.state.key,
             libraryId: viewModel.state.library.identifier,
             appearance: viewModel.state.appearance,
-            notify: true
+            notify: true,
+            deletingOtherAppearances: true
         )
 
         let hasChanges: (PdfAnnotationChanges) -> Bool = { pdfChanges in
@@ -2361,7 +2363,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 parentKey: viewModel.state.key,
                 libraryId: viewModel.state.library.identifier,
                 appearance: viewModel.state.appearance,
-                notify: false
+                notify: false,
+                deletingOtherAppearances: false
             )
         }
         let filterAffectedPageIndices = Set(updatedPdfAnnotations.map({ $0.0.pageIndex }) + insertedPdfAnnotations.map({ $0.pageIndex }))
@@ -2475,7 +2478,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
         guard !changes.isEmpty else { return }
 
-        annotationPreviewController.store(for: pdfAnnotation, parentKey: parentKey, libraryId: libraryId, appearance: appearance, notify: true)
+        annotationPreviewController.store(for: pdfAnnotation, parentKey: parentKey, libraryId: libraryId, appearance: appearance, notify: true, deletingOtherAppearances: true)
 
         NotificationCenter.default.post(
             name: NSNotification.Name.PSPDFAnnotationChanged,
