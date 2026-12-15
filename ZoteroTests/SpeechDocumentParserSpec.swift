@@ -546,6 +546,35 @@ final class SpeechDocumentParserSpec: QuickSpec {
                     expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [0, 0, 0], in: [])).to(beNil())
                 }
             }
+
+            describe("closestPageTextOffset") {
+                // "A。B" with glyphs 10 wide: B starts 1 into the end of 。, like the document worker lays out Japanese text.
+                let segments = [
+                    SpeechDocumentParser.Segment(text: "A。B", pageOffset: 0, charRects: [
+                        CGRect(x: 0, y: 0, width: 10, height: 10),
+                        CGRect(x: 10, y: 0, width: 10, height: 10),
+                        CGRect(x: 19, y: 0, width: 10, height: 10)
+                    ])
+                ]
+
+                it("finds the character whose glyph is closest to a point") {
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: CGPoint(x: 5, y: 5), in: segments)).to(equal(0))
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: CGPoint(x: 40, y: 5), in: segments)).to(equal(2))
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: CGPoint(x: 15, y: 30), in: segments)).to(equal(1))
+                }
+
+                it("prefers the glyph starting at a point on glyphs at the same distance") {
+                    // At the shared edge of A and 。.
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: CGPoint(x: 10, y: 5), in: segments)).to(equal(1))
+                    // Inside both 。 and B, where B starts.
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: CGPoint(x: 19, y: 5), in: segments)).to(equal(2))
+                }
+
+                it("finds nothing without glyphs") {
+                    let segments = [SpeechDocumentParser.Segment(text: "A", pageOffset: 0)]
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: .zero, in: segments)).to(beNil())
+                }
+            }
         }
     }
 }

@@ -89,8 +89,9 @@ final class SDTPositionMapper {
 
     /// The text point (a text node ref followed by a character offset) whose glyph lies closest to `point` (PDF coordinate space)
     /// on PDF page `pageIndex`, among those `isIncluded` accepts. Distance is measured to the glyph rect, zero when `point` falls
-    /// inside it, and ties go to the earlier glyph in content order. `nil` for documents other than PDF, or when no glyph on the
-    /// page is accepted.
+    /// inside it. Glyphs at the same distance go to the one starting closest to `point` (see
+    /// `SpeechDocumentParser.closestPageTextOffset(to:in:)`), then to the earlier one in content order. `nil` for documents other
+    /// than PDF, or when no glyph on the page is accepted.
     func closestTextPoint(to point: CGPoint, onPage pageIndex: Int, where isIncluded: (SDTContent.Ref) -> Bool) -> SDTContent.Ref? {
         switch mapper {
         case .pdf(let mapper):
@@ -654,9 +655,7 @@ private final class PDFPositionMapper {
     /// See `SDTPositionMapper.closestTextPoint(to:onPage:where:)`. Text nodes without glyphs are measured by their page rects and
     /// resolve to their first character.
     func closestTextPoint(to point: CGPoint, pageIndex: Int, where isIncluded: (SDTContent.Ref) -> Bool) -> SDTContent.Ref? {
-        let x = Double(point.x)
-        let y = Double(point.y)
-        var closest: (point: SDTContent.Ref, distance: Double)?
+        var closest: (point: SDTContent.Ref, distance: SpeechDocumentParser.GlyphDistance)?
         enumerateTextNodes(onPage: pageIndex) { node, _, ref in
             if let glyphs = Self.glyphs(of: node) {
                 Self.enumerateGlyphs(glyphs, of: node) { offset, glyph in
@@ -672,11 +671,10 @@ private final class PDFPositionMapper {
         return closest?.point
 
         func consider(_ textPoint: SDTContent.Ref, rect: Rect) {
-            let dx = max(rect[0] - x, 0, x - rect[2])
-            let dy = max(rect[1] - y, 0, y - rect[3])
-            let distance = (dx * dx) + (dy * dy)
+            let glyphRect = CGRect(x: rect[0], y: rect[1], width: rect[2] - rect[0], height: rect[3] - rect[1])
+            let distance = SpeechDocumentParser.GlyphDistance(from: point, to: glyphRect)
             // `isIncluded` is checked last, since it's the expensive part.
-            guard distance < (closest?.distance ?? .infinity), isIncluded(textPoint) else { return }
+            guard closest.flatMap({ distance < $0.distance }) ?? true, isIncluded(textPoint) else { return }
             closest = (textPoint, distance)
         }
     }

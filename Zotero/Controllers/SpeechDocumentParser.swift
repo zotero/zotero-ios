@@ -442,27 +442,39 @@ enum SpeechDocumentParser {
     /// Distance is measured to the rect itself (zero when `point` falls inside it), so a press in a margin, in a gap
     /// between columns or between two lines resolves to the nearest character of the nearest line. Whitespace has no
     /// geometry, so the result always points at a real glyph. Returns nil when no character on the page has geometry.
+    ///
+    /// Glyphs at the same distance (`point` on their shared edge, or inside both where they overlap) go to the one starting
+    /// closest to `point`. A position handed over from the other reader is probed at the start of its first glyph, which the
+    /// previous glyph can end at, or overlap, when no space separates them (sentences in Chinese or Japanese text, say).
     static func closestPageTextOffset(to point: CGPoint, in segments: [Segment]) -> Int? {
-        var closestOffset: Int?
-        var closestDistance = CGFloat.greatestFiniteMagnitude
+        var closest: (offset: Int, distance: GlyphDistance)?
         for segment in segments {
             for (index, rect) in segment.charRects.enumerated() {
                 guard let rect else { continue }
-                let distance = squaredDistance(from: point, to: rect)
-                guard distance < closestDistance else { continue }
-                closestDistance = distance
-                closestOffset = segment.pageOffset + index
+                let distance = GlyphDistance(from: point, to: rect)
+                guard closest.flatMap({ distance < $0.distance }) ?? true else { continue }
+                closest = (segment.pageOffset + index, distance)
             }
         }
-        return closestOffset
+        return closest?.offset
     }
 
-    /// Squared distance from `point` to the nearest edge of `rect`, or 0 when `point` lies inside it. Squared, since it's
-    /// only ever compared against other distances.
-    private static func squaredDistance(from point: CGPoint, to rect: CGRect) -> CGFloat {
-        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
-        let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
-        return (dx * dx) + (dy * dy)
+    /// How far a glyph rect is from a point: the squared distance to the rect (0 when the point falls inside it), then, between
+    /// glyphs at the same distance, how far the glyph's start is from the point. Squared, since it's only ever compared.
+    struct GlyphDistance: Comparable {
+        let squaredDistance: Double
+        let startDistance: Double
+
+        init(from point: CGPoint, to rect: CGRect) {
+            let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+            let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+            squaredDistance = Double((dx * dx) + (dy * dy))
+            startDistance = Double(abs(rect.minX - point.x))
+        }
+
+        static func < (lhs: GlyphDistance, rhs: GlyphDistance) -> Bool {
+            return (lhs.squaredDistance, lhs.startDistance) < (rhs.squaredDistance, rhs.startDistance)
+        }
     }
 
     /// The reader `SDTPosition` endpoints spanning `range` (page-text character offsets) across `segments`: the `start`

@@ -115,6 +115,15 @@ final class SDTPositionMapperSpec: QuickSpec {
                     expect(mapper?.closestTextPoint(to: CGPoint(x: 0, y: 105), onPage: 0, where: { _ in false })).to(beNil())
                 }
 
+                it("finds the glyph starting at a point on glyphs at the same distance") {
+                    let mapper = SDTPositionMapper(structure: structure)
+
+                    // "Hello world." ends at 55, where "Next" starts: the point where the PDF reader probes the sentence "Next one.".
+                    expect(mapper?.closestTextPoint(to: CGPoint(x: 55, y: 105), onPage: 0, where: { _ in true })).to(equal([0, 0, 13]))
+                    // Unless the glyph starting there isn't accepted.
+                    expect(mapper?.closestTextPoint(to: CGPoint(x: 55, y: 105), onPage: 0, where: { $0 != [0, 0, 13] })).to(equal([0, 0, 11]))
+                }
+
                 it("doesn't find text points on pages without text") {
                     expect(SDTPositionMapper(structure: structure)?.closestTextPoint(to: CGPoint(x: 0, y: 105), onPage: 2, where: { _ in true })).to(beNil())
                 }
