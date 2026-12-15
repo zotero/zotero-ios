@@ -12,10 +12,13 @@ import NaturalLanguage
 
 /// Turns a materialized `SDTPack` document into the read-aloud paragraph model.
 ///
-/// Only readable blocks (`paragraph` and `list`) are kept; headings, images, math, preformatted blocks and anything
-/// flagged `excluded` (page numbers, running headers/footers, …) are dropped. In-text citations (bracket/parenthesis
+/// Like the reader's `buildSDTReadAloudSegments` (`src/common/read-aloud/sdt-segments.ts`), so that the PDF reader reads the same text
+/// as reading mode and the desktop reader: every leaf block (paragraphs, headings, list items, table cells, captions, …) is read as
+/// a paragraph of its own, except those in a top-level block flagged `excluded` (page numbers, running headers/footers, …).
+/// `auxiliary` blocks (contents, …) are read too. Unlike the reader, paragraphs continued in another block (part chains) aren't
+/// joined. In-text citations (bracket/parenthesis
 /// groups that are mostly reference links, and superscript reference markers) are stripped from the readable text so
-/// they aren't read aloud. Each readable block is split by the page
+/// they aren't read aloud. Each leaf block is split by the page
 /// its runs belong to (a paragraph can span a page boundary), so every resulting `Paragraph` lives on exactly one page
 /// and its text matches what PSPDFKit renders there. `pageOffset` is the paragraph's character offset within its page's
 /// readable text (paragraphs on a page are joined by a blank line), which lets callers translate between a paragraph
@@ -71,7 +74,6 @@ enum SpeechDocumentParser {
         let language: String?
     }
 
-    private static let classesTypesToIgnore: Set<String> = ["excluded", "auxiliary"]
     /// Characters separating two paragraphs within a page's readable text.
     static let segmentSeparator = "\n\n"
     /// A bracket/parenthesis group is elided when at least this fraction of its inner non-whitespace characters is
@@ -126,12 +128,15 @@ enum SpeechDocumentParser {
         var paragraphs: [Paragraph] = []
         var pageLengths: [Int: Int] = [:]
 
-        for block in content {
-            if let flowClass = block["flowClass"] as? String, classesTypesToIgnore.contains(flowClass) { continue }
-            let fallbackPage = startPage(of: block) ?? pageLengths.keys.max() ?? 0
+        // Leaf blocks (paragraphs, headings, list items, table cells, captions, …) are read one by one, like in the reader, so that
+        // a list or a table isn't read as a single run of text.
+        SDTContent.walkContentRangeLeafBlocks(content: content, range: ([0], [content.count])) { leaf in
+            let topLevelBlock = content[leaf.ref[0]]
+            if topLevelBlock["flowClass"] as? String == "excluded" { return }
+            let fallbackPage = startPage(of: leaf.block) ?? startPage(of: topLevelBlock) ?? pageLengths.keys.max() ?? 0
             var runs: [Run] = []
-            collectRuns(in: block, fallbackPage: fallbackPage, into: &runs)
-            appendSegments(from: runs, block: block, into: &paragraphs, pageLengths: &pageLengths)
+            collectRuns(in: leaf.block, fallbackPage: fallbackPage, into: &runs)
+            appendSegments(from: runs, block: leaf.block, enclosingBlock: topLevelBlock, into: &paragraphs, pageLengths: &pageLengths)
         }
 
         return ParsedDocument(paragraphs: paragraphs, language: language)
@@ -157,10 +162,12 @@ enum SpeechDocumentParser {
     }
 
     /// Groups consecutive runs by page into segments and appends each as a `Paragraph`, tracking per-page text length so
-    /// `pageOffset` matches the position the segment would have in the page's joined readable text.
+    /// `pageOffset` matches the position the segment would have in the page's joined readable text. `block` is the leaf block the
+    /// runs come from, its geometry falls back to the one of `enclosingBlock` (the top-level block it's nested in, if any).
     private static func appendSegments(
         from runs: [Run],
         block: [String: Any],
+        enclosingBlock: [String: Any],
         into paragraphs: inout [Paragraph],
         pageLengths: inout [Int: Int]
     ) {
@@ -180,7 +187,9 @@ enum SpeechDocumentParser {
         }
 
         func flush(page: Int, runs: [Run]) {
-            let fallbackRect = boundingRect(of: rects(of: block, page: page))
+            let blockRects = rects(of: block, page: page)
+            let pageRects = blockRects.isEmpty ? rects(of: enclosingBlock, page: page) : blockRects
+            let fallbackRect = boundingRect(of: pageRects)
             let stripped = strippingCitations(from: runs, fallbackRect: fallbackRect)
 
             // Trim leading/trailing whitespace off both text and rects together so they stay aligned.
@@ -192,7 +201,7 @@ enum SpeechDocumentParser {
             let existingLength = pageLengths[page] ?? 0
             let offset = existingLength == 0 ? 0 : existingLength + segmentSeparator.count
             pageLengths[page] = offset + text.count
-            paragraphs.append(Paragraph(text: text, page: page, pageOffset: offset, rects: rects(of: block, page: page), charRects: charRects))
+            paragraphs.append(Paragraph(text: text, page: page, pageOffset: offset, rects: pageRects, charRects: charRects))
         }
     }
 

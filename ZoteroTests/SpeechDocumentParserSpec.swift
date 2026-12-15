@@ -24,31 +24,61 @@ final class SpeechDocumentParserSpec: QuickSpec {
                         // Non-paragraph block types are read too (block type is not filtered).
                         block(type: "heading", page: 0, runs: [makeRun("A Heading", page: 0)]),
                         block(type: "image", page: 0, runs: [makeRun("caption", page: 0)]),
-                        // Excluded flowClasses (page numbers, running headers/footers, …) are the only blocks dropped.
+                        // The excluded flowClass (page numbers, running headers/footers, …) is the only one dropped, like in the reader.
                         paragraphBlock(page: 0, flowClass: "excluded", runs: [makeRun("42", page: 0)]),
-                        paragraphBlock(page: 0, flowClass: "auxiliary", runs: [makeRun("Running header", page: 0)]),
+                        paragraphBlock(page: 0, flowClass: "auxiliary", runs: [makeRun("1 Contents entry 2", page: 0)]),
                         paragraphBlock(page: 0, runs: [makeRun("Third.", page: 0)])
                     ])
 
                     let paragraphs = SpeechDocumentParser.parse(materialized: materialized).paragraphs
 
-                    expect(paragraphs.map(\.text)).to(equal(["First sentence. Second.", "A Heading", "caption", "Third."]))
+                    expect(paragraphs.map(\.text)).to(equal(["First sentence. Second.", "A Heading", "caption", "1 Contents entry 2", "Third."]))
                     expect(paragraphs.allSatisfy { $0.page == 0 }).to(beTrue())
                 }
 
-                it("reads list blocks") {
+                it("reads every list item as a paragraph of its own") {
                     let materialized = document(blocks: [
                         block(type: "list", page: 0, runs: [
-                            ["content": [makeRun("Item one. ", page: 0)]],
-                            ["content": [makeRun("Item two.", page: 0)]]
+                            ["type": "listitem", "content": [makeRun("1 First entry 2", page: 0)]],
+                            ["type": "listitem", "content": [makeRun("2 Second entry 3", page: 0)]]
                         ])
                     ])
 
                     let paragraphs = SpeechDocumentParser.parse(materialized: materialized).paragraphs
 
-                    expect(paragraphs.count).to(equal(1))
-                    expect(paragraphs.first?.text.contains("Item one.")).to(beTrue())
-                    expect(paragraphs.first?.text.contains("Item two.")).to(beTrue())
+                    expect(paragraphs.map(\.text)).to(equal(["1 First entry 2", "2 Second entry 3"]))
+                    expect(paragraphs.map(\.pageOffset)).to(equal([0, 17]))
+                    // List items without geometry of their own use the list's.
+                    expect(paragraphs.map(\.rects)).to(equal([[CGRect.zero], [CGRect.zero]]))
+                }
+
+                it("reads every table cell as a paragraph of its own") {
+                    let materialized = document(blocks: [
+                        block(type: "table", page: 0, runs: [
+                            ["type": "tablerow", "content": [
+                                ["type": "tablecell", "content": [makeRun("Name", page: 0)]],
+                                ["type": "tablecell", "content": [makeRun("Value", page: 0)]]
+                            ]]
+                        ]),
+                        paragraphBlock(page: 0, runs: [makeRun("After.", page: 0)])
+                    ])
+
+                    let paragraphs = SpeechDocumentParser.parse(materialized: materialized).paragraphs
+
+                    expect(paragraphs.map(\.text)).to(equal(["Name", "Value", "After."]))
+                }
+
+                it("skips nested blocks of an excluded block") {
+                    let materialized = document(blocks: [
+                        block(type: "list", page: 0, flowClass: "excluded", runs: [
+                            ["type": "listitem", "content": [makeRun("Skipped item", page: 0)]]
+                        ]),
+                        paragraphBlock(page: 0, runs: [makeRun("Real content.", page: 0)])
+                    ])
+
+                    let paragraphs = SpeechDocumentParser.parse(materialized: materialized).paragraphs
+
+                    expect(paragraphs.map(\.text)).to(equal(["Real content."]))
                 }
 
                 it("skips blocks with excluded flowClass") {
