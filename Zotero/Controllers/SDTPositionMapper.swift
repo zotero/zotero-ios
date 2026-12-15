@@ -10,21 +10,20 @@ import CoreGraphics
 import Foundation
 
 /// Converts between SDT positions and the reader's source positions (an EPUB CFI `FragmentSelector`, a snapshot `CssSelector`
-/// or `TextPositionSelector`) natively, so that read aloud resumes and stores positions the same way in the reader and without it
-/// (CarPlay). Positions are resolved purely from the anchors stored in the structured document text (`selectorMap`, `stream`,
-/// `deltaMap` and `catalog.domMap`), the same way the reader does.
+/// or `TextPositionSelector`, PDF page rects) natively, so that read aloud resumes and stores positions the same way in the reader
+/// and without it (CarPlay). Positions are resolved purely from the anchors stored in the structured document text (`selectorMap`,
+/// `stream`, `deltaMap`, `textMap` and `catalog.domMap`), the same way the reader does.
 ///
 /// Native port of the reader's position mappers. Keep in sync with (paths relative to the `reader` submodule):
 /// - `src/common/sdt/position-mapper.ts` (`getTextNodeSpans`)
 /// - `src/common/sdt/epub-position-mapper.ts` (`EPUBPositionMapper`)
+/// - `src/common/sdt/pdf-position-mapper.ts` (`PDFPositionMapper`)
 /// - `src/common/sdt/snapshot-position-mapper.ts` (`SnapshotPositionMapper`)
 /// - `src/common/sdt/deltamap-invert.ts` (`localOriginalToNFC`)
 /// - `src/common/view.js` (`sourceToSDTPosition`, which passes SDT positions through)
 /// - `structured-document-text/src/dom/deltamap.js`
 /// - `structured-document-text/src/dom/epub/decode.js`
 /// - `structured-document-text/src/dom/snapshot/dommap.js`
-///
-/// PDF isn't covered, read aloud stores PDF positions as page rects (`ReadAloudResumePosition.pdf`) instead.
 ///
 /// Text offsets are in UTF-16 code units, like the JavaScript implementation. Immutable once created, so it can be created on a
 /// background queue and used on another one.
@@ -85,6 +84,20 @@ final class SDTPositionMapper {
 
         case .snapshot(let mapper):
             return mapper.sdtPosition(for: source)
+        }
+    }
+
+    /// The text point (a text node ref followed by a character offset) whose glyph lies closest to `point` (PDF coordinate space)
+    /// on PDF page `pageIndex`, among those `isIncluded` accepts. Distance is measured to the glyph rect, zero when `point` falls
+    /// inside it, and ties go to the earlier glyph in content order. `nil` for documents other than PDF, or when no glyph on the
+    /// page is accepted.
+    func closestTextPoint(to point: CGPoint, onPage pageIndex: Int, where isIncluded: (SDTContent.Ref) -> Bool) -> SDTContent.Ref? {
+        switch mapper {
+        case .pdf(let mapper):
+            return mapper.closestTextPoint(to: point, pageIndex: pageIndex, where: isIncluded)
+
+        case .epub, .snapshot:
+            return nil
         }
     }
 }
@@ -610,35 +623,25 @@ private final class PDFPositionMapper {
         var start: SDTContent.Ref?
         var end: SDTContent.Ref?
         for target in targets {
-            guard target.pageIndex >= 0, target.pageIndex < pages.count,
-                  let contentRange = SDTContent.contentRange(from: (pages[target.pageIndex] as? SDTContent.Node)?["contentRange"])
-            else { continue }
-            // Page content ranges can start and end mid-block, when a block spans pages. Widen to whole blocks and filter by rect.
-            let walkRange: (start: SDTContent.Ref, end: SDTContent.Ref) = ([contentRange.start[0]], [min(contentRange.end[0] + 1, content.count)])
-            SDTContent.walkContentRangeLeafBlocks(content: content, range: walkRange) { leaf in
-                guard let nodes = leaf.block["content"] as? [Any] else { return }
-                for (index, value) in nodes.enumerated() {
-                    guard let node = value as? SDTContent.Node, let text = node["text"] as? String else { continue }
-                    let ref = leaf.ref + [index]
-                    if let glyphs = Self.glyphs(of: node) {
-                        Self.enumerateGlyphs(glyphs, of: node) { offset, glyph in
-                            let rect = Self.rect(from: glyph.rect)
-                            guard glyph.pageIndex == target.pageIndex, target.rects.contains(where: { Self.intersect($0, rect) }) else { return }
-                            if start == nil {
-                                start = ref + [offset]
-                            }
-                            end = ref + [offset + 1]
+            enumerateTextNodes(onPage: target.pageIndex) { node, text, ref in
+                if let glyphs = Self.glyphs(of: node) {
+                    Self.enumerateGlyphs(glyphs, of: node) { offset, glyph in
+                        let rect = Self.rect(from: glyph.rect)
+                        guard glyph.pageIndex == target.pageIndex, target.rects.contains(where: { Self.intersect($0, rect) }) else { return }
+                        if start == nil {
+                            start = ref + [offset]
                         }
-                    } else {
-                        let intersects = Self.pageRects(of: node).contains(where: { pageRect in
-                            pageRect.pageIndex == target.pageIndex && target.rects.contains(where: { Self.intersect($0, pageRect.rect) })
-                        })
-                        if intersects {
-                            if start == nil {
-                                start = ref + [0]
-                            }
-                            end = ref + [text.utf16.count]
+                        end = ref + [offset + 1]
+                    }
+                } else {
+                    let intersects = Self.pageRects(of: node).contains(where: { pageRect in
+                        pageRect.pageIndex == target.pageIndex && target.rects.contains(where: { Self.intersect($0, pageRect.rect) })
+                    })
+                    if intersects {
+                        if start == nil {
+                            start = ref + [0]
                         }
+                        end = ref + [text.utf16.count]
                     }
                 }
             }
@@ -646,6 +649,53 @@ private final class PDFPositionMapper {
 
         guard let start, let end else { return nil }
         return SDTPosition(start: start, end: end)
+    }
+
+    /// See `SDTPositionMapper.closestTextPoint(to:onPage:where:)`. Text nodes without glyphs are measured by their page rects and
+    /// resolve to their first character.
+    func closestTextPoint(to point: CGPoint, pageIndex: Int, where isIncluded: (SDTContent.Ref) -> Bool) -> SDTContent.Ref? {
+        let x = Double(point.x)
+        let y = Double(point.y)
+        var closest: (point: SDTContent.Ref, distance: Double)?
+        enumerateTextNodes(onPage: pageIndex) { node, _, ref in
+            if let glyphs = Self.glyphs(of: node) {
+                Self.enumerateGlyphs(glyphs, of: node) { offset, glyph in
+                    guard glyph.pageIndex == pageIndex else { return }
+                    consider(ref + [offset], rect: Self.rect(from: glyph.rect))
+                }
+            } else {
+                for pageRect in Self.pageRects(of: node) where pageRect.pageIndex == pageIndex {
+                    consider(ref + [0], rect: pageRect.rect)
+                }
+            }
+        }
+        return closest?.point
+
+        func consider(_ textPoint: SDTContent.Ref, rect: Rect) {
+            let dx = max(rect[0] - x, 0, x - rect[2])
+            let dy = max(rect[1] - y, 0, y - rect[3])
+            let distance = (dx * dx) + (dy * dy)
+            // `isIncluded` is checked last, since it's the expensive part.
+            guard distance < (closest?.distance ?? .infinity), isIncluded(textPoint) else { return }
+            closest = (textPoint, distance)
+        }
+    }
+
+    /// Calls `body` with every text node (and its text and ref) of the leaf blocks that `pageIndex`'s content range touches, in content
+    /// order. Page content ranges can start and end mid-block, when a block spans pages, so whole blocks are walked and callers filter
+    /// by the page of the geometry.
+    private func enumerateTextNodes(onPage pageIndex: Int, body: (SDTContent.Node, String, SDTContent.Ref) -> Void) {
+        guard pageIndex >= 0, pageIndex < pages.count,
+              let contentRange = SDTContent.contentRange(from: (pages[pageIndex] as? SDTContent.Node)?["contentRange"])
+        else { return }
+        let walkRange: (start: SDTContent.Ref, end: SDTContent.Ref) = ([contentRange.start[0]], [min(contentRange.end[0] + 1, content.count)])
+        SDTContent.walkContentRangeLeafBlocks(content: content, range: walkRange) { leaf in
+            guard let nodes = leaf.block["content"] as? [Any] else { return }
+            for (index, value) in nodes.enumerated() {
+                guard let node = value as? SDTContent.Node, let text = node["text"] as? String else { continue }
+                body(node, text, leaf.ref + [index])
+            }
+        }
     }
 
     /// Glyphs of a text node, `nil` when it has none.

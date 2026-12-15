@@ -861,14 +861,22 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
 
             case .resume(.pdf(let pageIndex, let rects)):
                 // A PDF position which didn't resolve against the page geometry above. Reading mode of a PDF has no page geometry, it looks
-                // the sentence up through the position mapper instead. Only the middle of the sentence's first line is looked up, the point
-                // the PDF reader resolves above, because glyphs of adjacent lines can overlap the line's rect.
-                guard let rect = rects.first else {
+                // the sentence up through the position mapper instead, at the point the PDF reader resolves above: the glyph closest to the
+                // start of the sentence's first line. Like in the PDF reader, only glyphs of text that is read aloud count, because text
+                // that isn't (a watermark, say) can overlap the line, and glyphs of adjacent lines can overlap the line's rect.
+                let segments = manager.segments(forPage: page)
+                guard let rect = rects.first,
+                      let textPoint = manager.positionMapper?.closestTextPoint(
+                          to: CGPoint(x: rect.minX, y: rect.midY),
+                          onPage: pageIndex,
+                          where: SpeechDocumentParser.sdtSpanContainmentTest(for: segments)
+                      ),
+                      let offset = SpeechDocumentParser.pageTextOffset(forSDTPositionStart: textPoint, in: segments)
+                else {
                     beginPlaybackAtReaderPosition(page: page, manager: manager)
                     return
                 }
-                let source: ReaderSourcePosition = ["pageIndex": pageIndex, "rects": [[rect.minX, rect.midY, rect.maxX, rect.midY]]]
-                beginPlayback(atSourcePosition: source, page: page, manager: manager)
+                beginPlayback(page: page, startOffset: sentenceStartOffset(for: offset, in: segments), manager: manager)
 
             case .currentPage, .pageTextOffset, .closestSentence, .documentStart:
                 beginPlaybackAtReaderPosition(page: page, manager: manager)

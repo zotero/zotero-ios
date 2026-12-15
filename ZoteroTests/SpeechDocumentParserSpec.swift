@@ -445,6 +445,36 @@ final class SpeechDocumentParserSpec: QuickSpec {
                     expect(SpeechDocumentParser.lastSentenceStart(in: [])).to(beNil())
                 }
             }
+
+            describe("sdtSpanContainmentTest") {
+                // Spans out of order across segments, with a gap (block 1, not read aloud) between them.
+                let segments = [
+                    SpeechDocumentParser.Segment(text: "Two.", pageOffset: 0, sdtSpans: [
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 0, length: 4), start: [2, 0, 0], end: [2, 0, 4])
+                    ]),
+                    SpeechDocumentParser.Segment(text: "One. More.", pageOffset: 6, sdtSpans: [
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 0, length: 5), start: [0, 0, 0], end: [0, 0, 5]),
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 5, length: 5), start: [0, 0, 5], end: [0, 0, 10])
+                    ])
+                ]
+                let contains = SpeechDocumentParser.sdtSpanContainmentTest(for: segments)
+
+                it("accepts points in spans") {
+                    expect(contains([0, 0, 0])).to(beTrue())
+                    expect(contains([0, 0, 7])).to(beTrue())
+                    expect(contains([2, 0, 3])).to(beTrue())
+                }
+
+                it("rejects points outside of spans, which end exclusively") {
+                    expect(contains([0, 0, 10])).to(beFalse())
+                    expect(contains([1, 0, 0])).to(beFalse())
+                    expect(contains([2, 0, 4])).to(beFalse())
+                }
+
+                it("rejects everything without spans") {
+                    expect(SpeechDocumentParser.sdtSpanContainmentTest(for: [])([0, 0, 0])).to(beFalse())
+                }
+            }
         }
     }
 }

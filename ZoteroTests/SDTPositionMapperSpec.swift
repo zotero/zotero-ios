@@ -89,6 +89,35 @@ final class SDTPositionMapperSpec: QuickSpec {
                 it("doesn't map rects without text") {
                     expect(SDTPositionMapper(structure: structure)?.sdtPosition(for: ["pageIndex": 0, "rects": [[200, 200, 210, 210]]])).to(beNil())
                 }
+
+                it("finds the text point of the glyph closest to a point") {
+                    let mapper = SDTPositionMapper(structure: structure)
+
+                    expect(mapper?.closestTextPoint(to: CGPoint(x: 57, y: 105), onPage: 0, where: { _ in true })).to(equal([0, 0, 13]))
+                    expect(mapper?.closestTextPoint(to: CGPoint(x: 2, y: 80), onPage: 0, where: { _ in true })).to(equal([1, 0, 0]))
+                    expect(mapper?.closestTextPoint(to: CGPoint(x: 2, y: 105), onPage: 1, where: { _ in true })).to(equal([2, 0, 0]))
+                }
+
+                it("finds the closest text point among the accepted ones only") {
+                    // A large glyph earlier in content order (a watermark) covers the start of the line.
+                    let structure: SDTContent.Node = [
+                        "metadata": ["processor": ["type": "pdf"]],
+                        "catalog": ["pages": [["contentRange": [[0, 0, 0], [1, 0, 12]]]]],
+                        "content": [
+                            ["type": "paragraph", "content": [["text": "W", "anchor": ["textMap": "[[0,0,0,50,160,210,160]]"]]]],
+                            ["type": "paragraph", "content": [pdfRun("Hello world.", page: 0, top: 100)]]
+                        ]
+                    ]
+                    let mapper = SDTPositionMapper(structure: structure)
+
+                    expect(mapper?.closestTextPoint(to: CGPoint(x: 0, y: 105), onPage: 0, where: { _ in true })).to(equal([0, 0, 0]))
+                    expect(mapper?.closestTextPoint(to: CGPoint(x: 0, y: 105), onPage: 0, where: { $0[0] != 0 })).to(equal([1, 0, 0]))
+                    expect(mapper?.closestTextPoint(to: CGPoint(x: 0, y: 105), onPage: 0, where: { _ in false })).to(beNil())
+                }
+
+                it("doesn't find text points on pages without text") {
+                    expect(SDTPositionMapper(structure: structure)?.closestTextPoint(to: CGPoint(x: 0, y: 105), onPage: 2, where: { _ in true })).to(beNil())
+                }
             }
 
             context("EPUB") {

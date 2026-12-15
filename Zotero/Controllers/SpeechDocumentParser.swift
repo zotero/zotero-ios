@@ -500,6 +500,27 @@ enum SpeechDocumentParser {
         return nil
     }
 
+    /// Returns a test for whether an SDT text point falls in one of `segments`' SDT spans, i.e. in text that is read aloud. Spans end
+    /// exclusively, like in `pageTextOffset(forSDTPositionStart:in:)`. The spans are sorted once, so the test is cheap enough to call
+    /// for every glyph of a page.
+    static func sdtSpanContainmentTest(for segments: [Segment]) -> ([Int]) -> Bool {
+        let spans = segments.flatMap({ $0.sdtSpans }).sorted(by: { compareSDTPaths($0.start, $1.start) < 0 })
+        return { point in
+            // The last span starting at or before the point.
+            var low = 0
+            var high = spans.count
+            while low < high {
+                let middle = (low + high) / 2
+                if compareSDTPaths(spans[middle].start, point) <= 0 {
+                    low = middle + 1
+                } else {
+                    high = middle
+                }
+            }
+            return low > 0 && compareSDTPaths(point, spans[low - 1].end) < 0
+        }
+    }
+
     /// Orders two SDT content paths (child-index paths ending in a character offset): element-wise, then by depth. Port
     /// of the structured-document-text package's `compareRefs`.
     private static func compareSDTPaths(_ lhs: [Int], _ rhs: [Int]) -> Int {
