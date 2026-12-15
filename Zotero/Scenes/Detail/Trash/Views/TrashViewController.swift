@@ -313,10 +313,10 @@ extension TrashViewController: ItemsTableViewHandlerDelegate {
             coordinatorDelegate?.show(url: url)
 
         case .selectItem(let object):
-            viewModel.process(action: .selectItem(TrashKey(type: .item, key: object.key)))
+            viewModel.process(action: .selectItem(trashKey(for: object)))
 
         case .deselectItem(let object):
-            viewModel.process(action: .deselectItem(TrashKey(type: .item, key: object.key)))
+            viewModel.process(action: .deselectItem(trashKey(for: object)))
 
         case .note(let object):
             guard let item = object as? RItem, let note = Note(item: item) else { return false }
@@ -328,6 +328,10 @@ extension TrashViewController: ItemsTableViewHandlerDelegate {
         func resetActiveSearch() {
             guard let searchBar = navigationItem.searchController?.searchBar else { return }
             searchBar.resignFirstResponder()
+        }
+
+        func trashKey(for object: ItemsTableViewObject) -> TrashKey {
+            return TrashKey(type: object is RCollection ? .collection : .item, key: object.key)
         }
     }
 
