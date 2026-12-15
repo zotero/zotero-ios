@@ -80,6 +80,10 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
     /// it's covered by reading mode.
     private var readingModeSidebarVisible: Bool?
     private var readingModeToolbarChanged = false
+    /// Read aloud session reading mode handed back. Continued once this reader has appeared again, rather than while it's covered
+    /// by reading mode or still appearing: the document view reports wrong pages when the read aloud controls change its layout
+    /// before then, which the reader would then move to.
+    private var readAloudHandOffToContinue: ReadAloudHandOff?
     private lazy var keyCommandsHandler: DocumentKeyCommandsHandler = {
         let handler = DocumentKeyCommandsHandler()
         handler.onAction = { [weak self] action in
@@ -410,6 +414,12 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         applyReadingModeSidebarStateIfNeeded()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Once the document has moved to the reading position reading mode left off at and the transition is done.
+        continueReadAloudIfNeeded()
+    }
+
     /// Lays the toolbar out for the state reading mode left off with, which was stored as it changed. Done before the
     /// toolbar handler lays out for this appearance, which applies the rest of that state.
     private func applyReadingModeToolbarStateIfNeeded() {
@@ -419,22 +429,13 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         annotationToolbarHandler?.performInitialLayout()
     }
 
-    /// Takes the read aloud session back from reading mode, continuing at the sentence it left off at.
-    private func continueReadAloud(from handOff: ReadAloudHandOff?) {
-        guard let handOff, let readAloudHandler else { return }
-        // Reading mode reports its position the way the reader expressed it, which for a PDF is the geometry of the
-        // sentence - the same thing this reader stores and resolves against the page.
-        let resolved: ReadAloudResumePosition
-        switch handOff.position {
-        case .pdf:
-            resolved = handOff.position
-
-        case .reader(let source):
-            guard let fromSource = ReadAloudResumePosition(json: source) else { return }
-            resolved = fromSource
-        }
+    /// Continues the read aloud session reading mode handed back at the sentence it left off at.
+    private func continueReadAloudIfNeeded() {
+        guard let handOff = readAloudHandOffToContinue else { return }
+        readAloudHandOffToContinue = nil
+        // Reading mode reports the sentence as its geometry in the PDF, the same thing this reader stores and resolves against the page.
         // Playback state is kept, a paused session stays paused.
-        readAloudHandler.continueHandedOffSession(handOff.with(position: resolved), resolvedByReader: false)
+        readAloudHandler?.continueHandedOffSession(handOff)
     }
 
     /// Takes over the sidebar state reading mode left off with. Applied after the navigation bar items, because
@@ -778,7 +779,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
                 // Reading mode takes the read aloud session over, so that it both reads and highlights; this reader
                 // can't highlight what's being read while it's covered anyway.
                 readAloudHandOff: readAloudHandler?.stopForHandOff(),
-                readAloudHandedBack: { [weak self] handOff in self?.continueReadAloud(from: handOff) }
+                readAloudHandedBack: { [weak self] handOff in self?.readAloudHandOffToContinue = handOff }
             )
         )
     }

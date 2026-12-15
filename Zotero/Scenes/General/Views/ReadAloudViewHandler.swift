@@ -462,17 +462,11 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
         return handOff
     }
 
-    /// Continues a session handed over by another reader of the same document. A paused session stays paused at the
-    /// sentence, it's not played until the user resumes it. `resolvedByReader` looks the sentence up through the
-    /// reader's structured text, which is how a reader that has no page geometry of its own (reading mode) finds it;
-    /// otherwise it resolves against the page geometry.
-    func continueHandedOffSession(_ handOff: ReadAloudHandOff, resolvedByReader: Bool) {
+    /// Continues a session handed over by another reader of the same document at the sentence it was at. A paused session stays paused
+    /// at the sentence, it's not played until the user resumes it.
+    func continueHandedOffSession(_ handOff: ReadAloudHandOff) {
         lastSpeakingPosition = handOff.position
-        if resolvedByReader {
-            speechManager.start(.readerSelection(handOff.position.json), paused: handOff.isPaused)
-        } else {
-            speechManager.start(.resume(handOff.position), paused: handOff.isPaused)
-        }
+        speechManager.start(.resume(handOff.position), paused: handOff.isPaused)
     }
 
     /// Hands over the position stored for this document (read with the rest of the document data), so that reading can

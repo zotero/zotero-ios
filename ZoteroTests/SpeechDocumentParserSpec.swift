@@ -24,31 +24,61 @@ final class SpeechDocumentParserSpec: QuickSpec {
                         // Non-paragraph block types are read too (block type is not filtered).
                         block(type: "heading", page: 0, runs: [makeRun("A Heading", page: 0)]),
                         block(type: "image", page: 0, runs: [makeRun("caption", page: 0)]),
-                        // Excluded flowClasses (page numbers, running headers/footers, …) are the only blocks dropped.
+                        // The excluded flowClass (page numbers, running headers/footers, …) is the only one dropped, like in the reader.
                         paragraphBlock(page: 0, flowClass: "excluded", runs: [makeRun("42", page: 0)]),
-                        paragraphBlock(page: 0, flowClass: "auxiliary", runs: [makeRun("Running header", page: 0)]),
+                        paragraphBlock(page: 0, flowClass: "auxiliary", runs: [makeRun("1 Contents entry 2", page: 0)]),
                         paragraphBlock(page: 0, runs: [makeRun("Third.", page: 0)])
                     ])
 
                     let paragraphs = SpeechDocumentParser.parse(materialized: materialized).paragraphs
 
-                    expect(paragraphs.map(\.text)).to(equal(["First sentence. Second.", "A Heading", "caption", "Third."]))
+                    expect(paragraphs.map(\.text)).to(equal(["First sentence. Second.", "A Heading", "caption", "1 Contents entry 2", "Third."]))
                     expect(paragraphs.allSatisfy { $0.page == 0 }).to(beTrue())
                 }
 
-                it("reads list blocks") {
+                it("reads every list item as a paragraph of its own") {
                     let materialized = document(blocks: [
                         block(type: "list", page: 0, runs: [
-                            ["content": [makeRun("Item one. ", page: 0)]],
-                            ["content": [makeRun("Item two.", page: 0)]]
+                            ["type": "listitem", "content": [makeRun("1 First entry 2", page: 0)]],
+                            ["type": "listitem", "content": [makeRun("2 Second entry 3", page: 0)]]
                         ])
                     ])
 
                     let paragraphs = SpeechDocumentParser.parse(materialized: materialized).paragraphs
 
-                    expect(paragraphs.count).to(equal(1))
-                    expect(paragraphs.first?.text.contains("Item one.")).to(beTrue())
-                    expect(paragraphs.first?.text.contains("Item two.")).to(beTrue())
+                    expect(paragraphs.map(\.text)).to(equal(["1 First entry 2", "2 Second entry 3"]))
+                    expect(paragraphs.map(\.pageOffset)).to(equal([0, 17]))
+                    // List items without geometry of their own use the list's.
+                    expect(paragraphs.map(\.rects)).to(equal([[CGRect.zero], [CGRect.zero]]))
+                }
+
+                it("reads every table cell as a paragraph of its own") {
+                    let materialized = document(blocks: [
+                        block(type: "table", page: 0, runs: [
+                            ["type": "tablerow", "content": [
+                                ["type": "tablecell", "content": [makeRun("Name", page: 0)]],
+                                ["type": "tablecell", "content": [makeRun("Value", page: 0)]]
+                            ]]
+                        ]),
+                        paragraphBlock(page: 0, runs: [makeRun("After.", page: 0)])
+                    ])
+
+                    let paragraphs = SpeechDocumentParser.parse(materialized: materialized).paragraphs
+
+                    expect(paragraphs.map(\.text)).to(equal(["Name", "Value", "After."]))
+                }
+
+                it("skips nested blocks of an excluded block") {
+                    let materialized = document(blocks: [
+                        block(type: "list", page: 0, flowClass: "excluded", runs: [
+                            ["type": "listitem", "content": [makeRun("Skipped item", page: 0)]]
+                        ]),
+                        paragraphBlock(page: 0, runs: [makeRun("Real content.", page: 0)])
+                    ])
+
+                    let paragraphs = SpeechDocumentParser.parse(materialized: materialized).paragraphs
+
+                    expect(paragraphs.map(\.text)).to(equal(["Real content."]))
                 }
 
                 it("skips blocks with excluded flowClass") {
@@ -255,6 +285,23 @@ final class SpeechDocumentParserSpec: QuickSpec {
                     expect(paragraph.charRects[2]).to(equal(rect(5, 0, 5, 10)))
                 }
 
+                it("gives a character made of several UTF-16 code units the glyphs of all of them") {
+                    // "e" with a combining acute accent, then a math italic x (a surrogate pair), each followed by a plain letter.
+                    let materialized = document(blocks: [
+                        paragraphBlock(page: 0, runs: [glyphRun("e\u{301}a \u{1D465}b", page: 0, x: 0, charWidth: 5)])
+                    ])
+
+                    guard let paragraph = SpeechDocumentParser.parse(materialized: materialized).paragraphs.first else {
+                        fail("expected a paragraph"); return
+                    }
+                    expect(paragraph.charRects.count).to(equal(5))
+                    expect(paragraph.charRects[0]).to(equal(rect(0, 0, 10, 10)))
+                    expect(paragraph.charRects[1]).to(equal(rect(10, 0, 5, 10)))
+                    expect(paragraph.charRects[2]).to(beNil())
+                    expect(paragraph.charRects[3]).to(equal(rect(15, 0, 10, 10)))
+                    expect(paragraph.charRects[4]).to(equal(rect(25, 0, 5, 10)))
+                }
+
                 it("drops a citation's geometry along with its text") {
                     let materialized = document(blocks: [
                         paragraphBlock(page: 0, runs: [
@@ -445,6 +492,106 @@ final class SpeechDocumentParserSpec: QuickSpec {
                     expect(SpeechDocumentParser.lastSentenceStart(in: [])).to(beNil())
                 }
             }
+
+            describe("sdtSpanContainmentTest") {
+                // Spans out of order across segments, with a gap (block 1, not read aloud) between them.
+                let segments = [
+                    SpeechDocumentParser.Segment(text: "Two.", pageOffset: 0, sdtSpans: [
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 0, length: 4), start: [2, 0, 0], end: [2, 0, 4])
+                    ]),
+                    SpeechDocumentParser.Segment(text: "One. More.", pageOffset: 6, sdtSpans: [
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 0, length: 5), start: [0, 0, 0], end: [0, 0, 5]),
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 5, length: 5), start: [0, 0, 5], end: [0, 0, 10])
+                    ])
+                ]
+                let contains = SpeechDocumentParser.sdtSpanContainmentTest(for: segments)
+
+                it("accepts points in spans") {
+                    expect(contains([0, 0, 0])).to(beTrue())
+                    expect(contains([0, 0, 7])).to(beTrue())
+                    expect(contains([2, 0, 3])).to(beTrue())
+                }
+
+                it("rejects points outside of spans, which end exclusively") {
+                    expect(contains([0, 0, 10])).to(beFalse())
+                    expect(contains([1, 0, 0])).to(beFalse())
+                    expect(contains([2, 0, 4])).to(beFalse())
+                }
+
+                it("rejects everything without spans") {
+                    expect(SpeechDocumentParser.sdtSpanContainmentTest(for: [])([0, 0, 0])).to(beFalse())
+                }
+            }
+
+            describe("pageTextOffset(forSDTPositionStart:)") {
+                // Blocks 0 and 2 are parts of one paragraph, joined into the first segment like the reader joins part chains, with a
+                // sentence running across the parts. Block 1 sits between the parts (a figure caption) and comes after the paragraph.
+                // Block 3 follows a gap (block 4 isn't read).
+                let segments = [
+                    SpeechDocumentParser.Segment(text: "One. First half second half. Two.", pageOffset: 0, sdtSpans: [
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 0, length: 5), start: [0, 0, 0], end: [0, 0, 5]),
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 5, length: 24), start: [0, 0, 5], end: [2, 0, 12]),
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 29, length: 4), start: [2, 0, 12], end: [2, 0, 16])
+                    ]),
+                    SpeechDocumentParser.Segment(text: "Caption.", pageOffset: 35, sdtSpans: [
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 0, length: 8), start: [1, 0, 0], end: [1, 0, 8])
+                    ]),
+                    SpeechDocumentParser.Segment(text: "Last.", pageOffset: 45, sdtSpans: [
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 0, length: 5), start: [3, 0, 2], end: [3, 0, 7])
+                    ])
+                ]
+
+                it("finds the span containing a position") {
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [0, 0, 4], in: segments)).to(equal(0))
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [0, 0, 5], in: segments)).to(equal(5))
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [2, 0, 3], in: segments)).to(equal(5))
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [2, 0, 12], in: segments)).to(equal(29))
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [3, 0, 2], in: segments)).to(equal(45))
+                }
+
+                it("finds a span between the parts of a joined paragraph, not the sentence running across the parts") {
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [1, 0, 3], in: segments)).to(equal(35))
+                }
+
+                it("finds the next span in content order for a position in a gap") {
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [2, 0, 16], in: segments)).to(equal(45))
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [3, 0, 0], in: segments)).to(equal(45))
+                }
+
+                it("finds nothing past the last span") {
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [3, 0, 7], in: segments)).to(beNil())
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [0, 0, 0], in: [])).to(beNil())
+                }
+            }
+
+            describe("closestPageTextOffset") {
+                // "A。B" with glyphs 10 wide: B starts 1 into the end of 。, like the document worker lays out Japanese text.
+                let segments = [
+                    SpeechDocumentParser.Segment(text: "A。B", pageOffset: 0, charRects: [
+                        CGRect(x: 0, y: 0, width: 10, height: 10),
+                        CGRect(x: 10, y: 0, width: 10, height: 10),
+                        CGRect(x: 19, y: 0, width: 10, height: 10)
+                    ])
+                ]
+
+                it("finds the character whose glyph is closest to a point") {
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: CGPoint(x: 5, y: 5), in: segments)).to(equal(0))
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: CGPoint(x: 40, y: 5), in: segments)).to(equal(2))
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: CGPoint(x: 15, y: 30), in: segments)).to(equal(1))
+                }
+
+                it("prefers the glyph starting at a point on glyphs at the same distance") {
+                    // At the shared edge of A and 。.
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: CGPoint(x: 10, y: 5), in: segments)).to(equal(1))
+                    // Inside both 。 and B, where B starts.
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: CGPoint(x: 19, y: 5), in: segments)).to(equal(2))
+                }
+
+                it("finds nothing without glyphs") {
+                    let segments = [SpeechDocumentParser.Segment(text: "A", pageOffset: 0)]
+                    expect(SpeechDocumentParser.closestPageTextOffset(to: .zero, in: segments)).to(beNil())
+                }
+            }
         }
     }
 }
@@ -493,7 +640,8 @@ private func glyphRun(
     hasRefs: Bool = false,
     sup: Bool = false
 ) -> [String: Any] {
-    let glyphCount = text.filter { $0 != " " && $0 != "\n" && $0 != "\t" }.count
+    // One glyph per non-whitespace UTF-16 code unit, like the document worker's `textMap`.
+    let glyphCount = text.utf16.filter { $0 != 0x20 && $0 != 0x0A && $0 != 0x09 }.count
     let widths = Array(repeating: charWidth, count: glyphCount)
     let maxX = x + charWidth * Double(glyphCount)
     let widthsJSON = widths.map { String(format: "%g", $0) }.joined(separator: ",")

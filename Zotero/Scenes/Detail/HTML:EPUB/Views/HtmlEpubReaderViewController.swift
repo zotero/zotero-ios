@@ -907,7 +907,7 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
         }
         // The structured text is displayed, so the sentence can be looked up in it and read on from there. The view stays at the page of the source
         // reader, which follows read aloud, instead of moving to the selected annotation, because read aloud continues where it was.
-        readAloudHandler?.continueHandedOffSession(handOff, resolvedByReader: true)
+        readAloudHandler?.continueHandedOffSession(handOff)
     }
 
     func show(url: URL) {

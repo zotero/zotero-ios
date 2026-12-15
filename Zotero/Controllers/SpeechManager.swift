@@ -453,7 +453,9 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
 
         case .htmlEpub(let sdtStart, let sdtEnd):
             guard let source = positionMapper?.sourcePosition(for: SDTPosition(start: sdtStart, end: sdtEnd)) else { return }
-            onSpeakingPositionChanged(.reader(source: source))
+            // Reading mode of a PDF maps the sentence to its geometry in the PDF, which is reported as the PDF reader reports its own
+            // position, so that the PDF reader can continue from it and it's stored the same way.
+            onSpeakingPositionChanged(ReadAloudResumePosition(json: source) ?? .reader(source: source))
         }
     }
 
@@ -854,21 +856,58 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
             }
 
             switch target {
-            case .readerSelection(let source), .resume(.reader(let source)):
-                // A text selection (or a stored reader position, which is the same kind of source position) is mapped
-                // here, and not when the user picked the action, because the position mapper is created with the paragraphs
-                // while the document loads, just above.
+            case .readerSelection(let source):
+                // Reading mode of a PDF reports a selection as the PDF rects of its lines.
+                if case .pdf(let pageIndex, let rects)? = ReadAloudResumePosition(json: source) {
+                    beginPlayback(atPDFPageIndex: pageIndex, rects: rects, page: page, manager: manager)
+                } else {
+                    beginPlayback(atSourcePosition: source, page: page, manager: manager)
+                }
+
+            case .resume(.reader(let source)):
+                beginPlayback(atSourcePosition: source, page: page, manager: manager)
+
+            case .resume(.pdf(let pageIndex, let rects)):
+                // A PDF position which didn't resolve against the page geometry above.
+                beginPlayback(atPDFPageIndex: pageIndex, rects: rects, page: page, manager: manager)
+
+            case .currentPage, .pageTextOffset, .closestSentence, .documentStart:
+                beginPlaybackAtReaderPosition(page: page, manager: manager)
+            }
+
+            /// Begins playback at the start of the sentence that the PDF position `rects` (on SDT page `pageIndex`) starts in, in reading
+            /// mode of a PDF. Reading mode has no page geometry of its own, it looks the sentence up through the position mapper instead,
+            /// at the point the PDF reader resolves a position at: the glyph closest to the start of the first line. Like in the PDF reader,
+            /// only glyphs of text that is read aloud count. Text that isn't (a watermark, say) can overlap the lines, and so can glyphs of
+            /// adjacent lines, so matching all glyphs in the rects could start at text before the position.
+            func beginPlayback(atPDFPageIndex pageIndex: Int, rects: [CGRect], page: Delegate.Index, manager: SpeechManager<Delegate>) {
+                let segments = manager.segments(forPage: page)
+                guard let rect = rects.first,
+                      let textPoint = manager.positionMapper?.closestTextPoint(
+                          to: CGPoint(x: rect.minX, y: rect.midY),
+                          onPage: pageIndex,
+                          where: SpeechDocumentParser.sdtSpanContainmentTest(for: segments)
+                      ),
+                      let offset = SpeechDocumentParser.pageTextOffset(forSDTPositionStart: textPoint, in: segments)
+                else {
+                    beginPlaybackAtReaderPosition(page: page, manager: manager)
+                    return
+                }
+                beginPlayback(page: page, startOffset: sentenceStartOffset(for: offset, in: segments), manager: manager)
+            }
+
+            /// Begins playback at the start of the sentence at `source`. A text selection (or a stored reader position, which is the same kind
+            /// of source position) is mapped here, and not when the user picked the action, because the position mapper is created with the
+            /// paragraphs while the document loads, just above.
+            func beginPlayback(atSourcePosition source: ReaderSourcePosition, page: Delegate.Index, manager: SpeechManager<Delegate>) {
                 guard let position = manager.positionMapper?.sdtPosition(for: source),
                       let offset = pageTextOffset(forSDTPosition: position, onPage: page, manager: manager)
                 else {
-                    // The selection couldn't be mapped, or covers no read-aloud segment (an image, say).
+                    // The position couldn't be mapped, or covers no read-aloud segment (an image, say).
                     beginPlaybackAtReaderPosition(page: page, manager: manager)
                     return
                 }
                 beginPlayback(page: page, startOffset: sentenceStartOffset(for: offset, in: manager.segments(forPage: page)), manager: manager)
-
-            case .currentPage, .pageTextOffset, .closestSentence, .resume, .documentStart:
-                beginPlaybackAtReaderPosition(page: page, manager: manager)
             }
 
             /// Returns the first readable page (one that has paragraphs) at or after `index`, or nil if there is none.

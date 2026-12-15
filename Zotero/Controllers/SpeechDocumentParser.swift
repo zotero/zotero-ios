@@ -12,10 +12,13 @@ import NaturalLanguage
 
 /// Turns a materialized `SDTPack` document into the read-aloud paragraph model.
 ///
-/// Only readable blocks (`paragraph` and `list`) are kept; headings, images, math, preformatted blocks and anything
-/// flagged `excluded` (page numbers, running headers/footers, …) are dropped. In-text citations (bracket/parenthesis
+/// Like the reader's `buildSDTReadAloudSegments` (`src/common/read-aloud/sdt-segments.ts`), so that the PDF reader reads the same text
+/// as reading mode and the desktop reader: every leaf block (paragraphs, headings, list items, table cells, captions, …) is read as
+/// a paragraph of its own, except those in a top-level block flagged `excluded` (page numbers, running headers/footers, …).
+/// `auxiliary` blocks (contents, …) are read too. Unlike the reader, paragraphs continued in another block (part chains) aren't
+/// joined. In-text citations (bracket/parenthesis
 /// groups that are mostly reference links, and superscript reference markers) are stripped from the readable text so
-/// they aren't read aloud. Each readable block is split by the page
+/// they aren't read aloud. Each leaf block is split by the page
 /// its runs belong to (a paragraph can span a page boundary), so every resulting `Paragraph` lives on exactly one page
 /// and its text matches what PSPDFKit renders there. `pageOffset` is the paragraph's character offset within its page's
 /// readable text (paragraphs on a page are joined by a blank line), which lets callers translate between a paragraph
@@ -71,7 +74,6 @@ enum SpeechDocumentParser {
         let language: String?
     }
 
-    private static let classesTypesToIgnore: Set<String> = ["excluded", "auxiliary"]
     /// Characters separating two paragraphs within a page's readable text.
     static let segmentSeparator = "\n\n"
     /// A bracket/parenthesis group is elided when at least this fraction of its inner non-whitespace characters is
@@ -105,7 +107,7 @@ enum SpeechDocumentParser {
     }
 
     /// One decoded glyph from a run's `textMap`: its rect (PDF coordinate space) and the page it renders on.
-    private struct RunDatum {
+    struct RunDatum {
         let rect: CGRect
         let pageIndex: Int
     }
@@ -126,12 +128,15 @@ enum SpeechDocumentParser {
         var paragraphs: [Paragraph] = []
         var pageLengths: [Int: Int] = [:]
 
-        for block in content {
-            if let flowClass = block["flowClass"] as? String, classesTypesToIgnore.contains(flowClass) { continue }
-            let fallbackPage = startPage(of: block) ?? pageLengths.keys.max() ?? 0
+        // Leaf blocks (paragraphs, headings, list items, table cells, captions, …) are read one by one, like in the reader, so that
+        // a list or a table isn't read as a single run of text.
+        SDTContent.walkContentRangeLeafBlocks(content: content, range: ([0], [content.count])) { leaf in
+            let topLevelBlock = content[leaf.ref[0]]
+            if topLevelBlock["flowClass"] as? String == "excluded" { return }
+            let fallbackPage = startPage(of: leaf.block) ?? startPage(of: topLevelBlock) ?? pageLengths.keys.max() ?? 0
             var runs: [Run] = []
-            collectRuns(in: block, fallbackPage: fallbackPage, into: &runs)
-            appendSegments(from: runs, block: block, into: &paragraphs, pageLengths: &pageLengths)
+            collectRuns(in: leaf.block, fallbackPage: fallbackPage, into: &runs)
+            appendSegments(from: runs, block: leaf.block, enclosingBlock: topLevelBlock, into: &paragraphs, pageLengths: &pageLengths)
         }
 
         return ParsedDocument(paragraphs: paragraphs, language: language)
@@ -157,10 +162,12 @@ enum SpeechDocumentParser {
     }
 
     /// Groups consecutive runs by page into segments and appends each as a `Paragraph`, tracking per-page text length so
-    /// `pageOffset` matches the position the segment would have in the page's joined readable text.
+    /// `pageOffset` matches the position the segment would have in the page's joined readable text. `block` is the leaf block the
+    /// runs come from, its geometry falls back to the one of `enclosingBlock` (the top-level block it's nested in, if any).
     private static func appendSegments(
         from runs: [Run],
         block: [String: Any],
+        enclosingBlock: [String: Any],
         into paragraphs: inout [Paragraph],
         pageLengths: inout [Int: Int]
     ) {
@@ -180,7 +187,9 @@ enum SpeechDocumentParser {
         }
 
         func flush(page: Int, runs: [Run]) {
-            let fallbackRect = boundingRect(of: rects(of: block, page: page))
+            let blockRects = rects(of: block, page: page)
+            let pageRects = blockRects.isEmpty ? rects(of: enclosingBlock, page: page) : blockRects
+            let fallbackRect = boundingRect(of: pageRects)
             let stripped = strippingCitations(from: runs, fallbackRect: fallbackRect)
 
             // Trim leading/trailing whitespace off both text and rects together so they stay aligned.
@@ -192,7 +201,7 @@ enum SpeechDocumentParser {
             let existingLength = pageLengths[page] ?? 0
             let offset = existingLength == 0 ? 0 : existingLength + segmentSeparator.count
             pageLengths[page] = offset + text.count
-            paragraphs.append(Paragraph(text: text, page: page, pageOffset: offset, rects: rects(of: block, page: page), charRects: charRects))
+            paragraphs.append(Paragraph(text: text, page: page, pageOffset: offset, rects: pageRects, charRects: charRects))
         }
     }
 
@@ -315,21 +324,28 @@ enum SpeechDocumentParser {
         let runData = buildRunData(parseTextMap(textMap))
         guard !runData.isEmpty else { return Array(repeating: nil, count: characters.count) }
 
+        // Glyphs correspond to the text's non-whitespace UTF-16 code units, like in the reader. A character made of more than one
+        // (a letter with a combining mark, or one outside the Basic Multilingual Plane, like a math italic letter) takes all of
+        // them, so that the following characters keep their own glyphs.
         var result: [CGRect?] = []
         result.reserveCapacity(characters.count)
         var runIndex = 0
         for character in characters {
-            if isSDTWhitespace(character) {
-                result.append(nil)
-            } else if runIndex < runData.count {
+            var rect: CGRect?
+            for unit in character.utf16 where !isSDTWhitespace(unit) && runIndex < runData.count {
                 let datum = runData[runIndex]
                 runIndex += 1
-                result.append(datum.pageIndex == page ? datum.rect : nil)
-            } else {
-                result.append(nil)
+                guard datum.pageIndex == page else { continue }
+                rect = rect.flatMap({ $0.union(datum.rect) }) ?? datum.rect
             }
+            result.append(rect)
         }
         return result
+    }
+
+    /// Glyphs of a run node's `textMap`, one per non-whitespace UTF-16 code unit of the node's text (see `isSDTWhitespace`).
+    static func glyphs(ofTextMap textMap: String) -> [RunDatum] {
+        return buildRunData(parseTextMap(textMap))
     }
 
     /// Parses a `textMap` JSON string into its array of runs (`[[header, pageIndex, minX, minY, maxX, maxY, ...widths]]`).
@@ -399,6 +415,11 @@ enum SpeechDocumentParser {
         return character == " " || character == "\n" || character == "\t"
     }
 
+    /// `isSDTWhitespace(_:)` for a UTF-16 code unit.
+    private static func isSDTWhitespace(_ unit: UInt16) -> Bool {
+        return unit == 0x20 || unit == 0x0A || unit == 0x09
+    }
+
     // MARK: - Highlight rects
 
     /// Merged per-line rects (PDF coordinate space) covering `range` (page-text character offsets) across `segments`.
@@ -428,27 +449,39 @@ enum SpeechDocumentParser {
     /// Distance is measured to the rect itself (zero when `point` falls inside it), so a press in a margin, in a gap
     /// between columns or between two lines resolves to the nearest character of the nearest line. Whitespace has no
     /// geometry, so the result always points at a real glyph. Returns nil when no character on the page has geometry.
+    ///
+    /// Glyphs at the same distance (`point` on their shared edge, or inside both where they overlap) go to the one starting
+    /// closest to `point`. A position handed over from the other reader is probed at the start of its first glyph, which the
+    /// previous glyph can end at, or overlap, when no space separates them (sentences in Chinese or Japanese text, say).
     static func closestPageTextOffset(to point: CGPoint, in segments: [Segment]) -> Int? {
-        var closestOffset: Int?
-        var closestDistance = CGFloat.greatestFiniteMagnitude
+        var closest: (offset: Int, distance: GlyphDistance)?
         for segment in segments {
             for (index, rect) in segment.charRects.enumerated() {
                 guard let rect else { continue }
-                let distance = squaredDistance(from: point, to: rect)
-                guard distance < closestDistance else { continue }
-                closestDistance = distance
-                closestOffset = segment.pageOffset + index
+                let distance = GlyphDistance(from: point, to: rect)
+                guard closest.flatMap({ distance < $0.distance }) ?? true else { continue }
+                closest = (segment.pageOffset + index, distance)
             }
         }
-        return closestOffset
+        return closest?.offset
     }
 
-    /// Squared distance from `point` to the nearest edge of `rect`, or 0 when `point` lies inside it. Squared, since it's
-    /// only ever compared against other distances.
-    private static func squaredDistance(from point: CGPoint, to rect: CGRect) -> CGFloat {
-        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
-        let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
-        return (dx * dx) + (dy * dy)
+    /// How far a glyph rect is from a point: the squared distance to the rect (0 when the point falls inside it), then, between
+    /// glyphs at the same distance, how far the glyph's start is from the point. Squared, since it's only ever compared.
+    struct GlyphDistance: Comparable {
+        let squaredDistance: Double
+        let startDistance: Double
+
+        init(from point: CGPoint, to rect: CGRect) {
+            let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+            let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+            squaredDistance = Double((dx * dx) + (dy * dy))
+            startDistance = Double(abs(rect.minX - point.x))
+        }
+
+        static func < (lhs: GlyphDistance, rhs: GlyphDistance) -> Bool {
+            return (lhs.squaredDistance, lhs.startDistance) < (rhs.squaredDistance, rhs.startDistance)
+        }
     }
 
     /// The reader `SDTPosition` endpoints spanning `range` (page-text character offsets) across `segments`: the `start`
@@ -476,23 +509,59 @@ enum SpeechDocumentParser {
     }
 
     /// The page-text offset of the `SDTSpan` across `segments` covering `sdtStart` (the `start` path of a reader SDT
-    /// position) — the first span whose `end` lies past it, or the span following the position when it falls in a gap.
-    /// Based on the reader's `findSegmentIndexForSDTPosition`, with two deliberate differences:
+    /// position), or the first span after the position in content order when it falls in a gap. Based on the reader's
+    /// `findSegmentIndexForSDTPosition`, with three deliberate differences:
     ///
     /// - The comparison is strict. Spans end exclusively — a span's `end` path *is* the next span's `start` path — so at
     ///   a boundary the position belongs to the span starting there, not the one ending there. The reader's `>=` resolves
     ///   a selection on a sentence's first character to the previous sentence.
+    /// - Segments don't have to follow content order: the reader joins a paragraph continued in another block (a part chain),
+    ///   and blocks between its parts (a figure caption, say) come after it. A sentence running across the parts has one span,
+    ///   from the first part to the second, which covers the blocks between them too. So of the spans containing the position,
+    ///   the one starting last wins, which is the span of the block between the parts, if the position is in one. The first
+    ///   span ending after the position can be the paragraph's.
     /// - Nothing covering the position returns nil rather than falling back to the last span, so the caller picks its own
     ///   fallback.
     ///
     /// The inverse of `sdtPositionRange(forRange:in:)`. Returns nil when the segments carry no positions (PDF).
     static func pageTextOffset(forSDTPositionStart sdtStart: [Int], in segments: [Segment]) -> Int? {
+        // The span containing the position that starts last, and the first span after the position.
+        var containing: (start: [Int], offset: Int)?
+        var next: (start: [Int], offset: Int)?
         for segment in segments {
             for span in segment.sdtSpans where compareSDTPaths(span.end, sdtStart) > 0 {
-                return segment.pageOffset + span.range.location
+                let offset = segment.pageOffset + span.range.location
+                if compareSDTPaths(span.start, sdtStart) <= 0 {
+                    if containing.flatMap({ compareSDTPaths(span.start, $0.start) > 0 }) ?? true {
+                        containing = (span.start, offset)
+                    }
+                } else if next.flatMap({ compareSDTPaths(span.start, $0.start) < 0 }) ?? true {
+                    next = (span.start, offset)
+                }
             }
         }
-        return nil
+        return (containing ?? next)?.offset
+    }
+
+    /// Returns a test for whether an SDT text point falls in one of `segments`' SDT spans, i.e. in text that is read aloud. Spans end
+    /// exclusively, like in `pageTextOffset(forSDTPositionStart:in:)`. The spans are sorted once, so the test is cheap enough to call
+    /// for every glyph of a page.
+    static func sdtSpanContainmentTest(for segments: [Segment]) -> ([Int]) -> Bool {
+        let spans = segments.flatMap({ $0.sdtSpans }).sorted(by: { compareSDTPaths($0.start, $1.start) < 0 })
+        return { point in
+            // The last span starting at or before the point.
+            var low = 0
+            var high = spans.count
+            while low < high {
+                let middle = (low + high) / 2
+                if compareSDTPaths(spans[middle].start, point) <= 0 {
+                    low = middle + 1
+                } else {
+                    high = middle
+                }
+            }
+            return low > 0 && compareSDTPaths(point, spans[low - 1].end) < 0
+        }
     }
 
     /// Orders two SDT content paths (child-index paths ending in a character offset): element-wise, then by depth. Port
