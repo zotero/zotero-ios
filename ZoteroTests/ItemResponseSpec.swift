@@ -118,5 +118,56 @@ final class ItemResponseSpec: QuickSpec {
                 }
             }
         }
+
+        describe("a translator link attachment") {
+            let libraryId: LibraryIdentifier = .custom(.myLibrary)
+            let url = "https://books.google.com/books?id=uNYCAAAAMBAJ&pg=PA51"
+
+            it("is detected from snapshot or linkMode") {
+                expect(ItemResponse.isTranslatorLinkAttachment(["url": url, "snapshot": false])).to(beTrue())
+                expect(ItemResponse.isTranslatorLinkAttachment(["url": url, "linkMode": "linked_url"])).to(beTrue())
+                expect(ItemResponse.isTranslatorLinkAttachment(["url": url, "snapshot": true])).to(beFalse())
+                expect(ItemResponse.isTranslatorLinkAttachment(["url": url, "mimeType": "application/pdf"])).to(beFalse())
+            }
+
+            it("is detected in deserialized translator JSON") {
+                let json = #"[{"title": "Google Books Link", "snapshot": false, "mimeType": "text/html", "url": "\#(url)"}, {"title": "Full Text PDF", "mimeType": "application/pdf", "url": "https://example.com/a.pdf"}]"#
+                let attachments = try! JSONSerialization.jsonObject(with: json.data(using: .utf8)!) as! [[String: Any]]
+                expect(attachments.map({ ItemResponse.isTranslatorLinkAttachment($0) })).to(equal([true, false]))
+            }
+
+            it("creates linked_url child attachment") {
+                let data: [String: Any] = ["title": "Google Books Link", "snapshot": false, "mimeType": "text/html", "url": url]
+                let date = Date(timeIntervalSince1970: 1_700_000_000)
+                guard let response = ItemResponse(translatorLinkAttachment: data, parentKey: "AAAAAAAA", libraryId: libraryId, date: date) else {
+                    fail("link attachment not created")
+                    return
+                }
+
+                expect(response.rawType).to(equal(ItemTypes.attachment))
+                expect(response.parentKey).to(equal("AAAAAAAA"))
+                expect(response.library.libraryId).to(equal(libraryId))
+                expect(response.collectionKeys).to(beEmpty())
+                expect(response.fields[KeyBaseKeyPair(key: FieldKeys.Item.Attachment.linkMode, baseKey: nil)]).to(equal(LinkMode.linkedUrl.rawValue))
+                expect(response.fields[KeyBaseKeyPair(key: FieldKeys.Item.Attachment.title, baseKey: nil)]).to(equal("Google Books Link"))
+                expect(response.fields[KeyBaseKeyPair(key: FieldKeys.Item.Attachment.url, baseKey: nil)]).to(equal(url))
+                expect(response.fields[KeyBaseKeyPair(key: FieldKeys.Item.Attachment.contentType, baseKey: nil)]).to(equal("text/html"))
+                expect(response.fields[KeyBaseKeyPair(key: FieldKeys.Item.accessDate, baseKey: nil)]).to(equal(Formatter.iso8601.string(from: date)))
+            }
+
+            it("falls back to title from URL") {
+                let root = ItemResponse(translatorLinkAttachment: ["snapshot": false, "url": "https://example.com/"], parentKey: "AAAAAAAA", libraryId: libraryId)
+                expect(root?.fields[KeyBaseKeyPair(key: FieldKeys.Item.Attachment.title, baseKey: nil)]).to(equal("example.com"))
+                let page = ItemResponse(translatorLinkAttachment: ["snapshot": false, "title": "", "url": "https://example.com/path/page.html"], parentKey: "AAAAAAAA", libraryId: libraryId)
+                expect(page?.fields[KeyBaseKeyPair(key: FieldKeys.Item.Attachment.title, baseKey: nil)]).to(equal("page.html"))
+                expect(page?.fields[KeyBaseKeyPair(key: FieldKeys.Item.Attachment.contentType, baseKey: nil)]).to(beNil())
+            }
+
+            it("is not created for non-link or non-HTTP attachments") {
+                expect(ItemResponse(translatorLinkAttachment: ["mimeType": "application/pdf", "url": url], parentKey: "AAAAAAAA", libraryId: libraryId)).to(beNil())
+                expect(ItemResponse(translatorLinkAttachment: ["snapshot": false, "url": "file:///etc/passwd"], parentKey: "AAAAAAAA", libraryId: libraryId)).to(beNil())
+                expect(ItemResponse(translatorLinkAttachment: ["snapshot": false], parentKey: "AAAAAAAA", libraryId: libraryId)).to(beNil())
+            }
+        }
     }
 }

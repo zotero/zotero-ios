@@ -343,6 +343,71 @@ struct ItemResponse {
         }
     }
 
+    /// Returns `true` if translator attachment data describe a link to a URL, which is saved as a `linked_url` attachment instead of downloading a file.
+    /// `snapshot` comes from most translators, `linkMode` comes from RDF.
+    static func isTranslatorLinkAttachment(_ data: [String: Any]) -> Bool {
+        return (data["snapshot"] as? Bool) == false || (data["linkMode"] as? String) == LinkMode.linkedUrl.rawValue
+    }
+
+    /// Creates a `linked_url` child attachment from translator link attachment data.
+    /// - parameter data: Translator attachment data.
+    /// - parameter parentKey: Key of parent item.
+    /// - parameter libraryId: Library of parent item.
+    /// - parameter date: Date added/modified and access date of new attachment.
+    /// - returns: `nil` if data don't describe a link attachment or don't contain a valid HTTP(S) URL.
+    init?(translatorLinkAttachment data: [String: Any], parentKey: String, libraryId: LibraryIdentifier, date: Date = Date()) {
+        guard Self.isTranslatorLinkAttachment(data),
+              let urlString = (data["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https"
+        else { return nil }
+
+        let title = (data["title"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) ?? Self.linkTitle(from: url)
+        var fields: [KeyBaseKeyPair: String] = [
+            KeyBaseKeyPair(key: FieldKeys.Item.Attachment.linkMode, baseKey: nil): LinkMode.linkedUrl.rawValue,
+            KeyBaseKeyPair(key: FieldKeys.Item.Attachment.title, baseKey: nil): title,
+            KeyBaseKeyPair(key: FieldKeys.Item.Attachment.url, baseKey: nil): url.absoluteString,
+            KeyBaseKeyPair(key: FieldKeys.Item.accessDate, baseKey: nil): Formatter.iso8601.string(from: date)
+        ]
+        if let contentType = data["mimeType"] as? String, !contentType.isEmpty {
+            fields[KeyBaseKeyPair(key: FieldKeys.Item.Attachment.contentType, baseKey: nil)] = contentType
+        }
+
+        self.init(
+            rawType: ItemTypes.attachment,
+            key: KeyGenerator.newKey,
+            library: LibraryResponse(libraryId: libraryId),
+            parentKey: parentKey,
+            collectionKeys: [],
+            links: nil,
+            parsedDate: nil,
+            isTrash: false,
+            version: 0,
+            dateModified: date,
+            dateAdded: date,
+            fields: fields,
+            tags: [],
+            creators: [],
+            relations: [:],
+            createdBy: nil,
+            lastModifiedBy: nil,
+            rects: nil,
+            paths: nil,
+            lastRead: nil
+        )
+    }
+
+    /// Title for a link attachment without a title. Same fallback as desktop: host for root URL, last path component otherwise.
+    private static func linkTitle(from url: URL) -> String {
+        let path = url.path
+        if path.isEmpty || path == "/" {
+            return url.host ?? url.absoluteString
+        }
+        let lastPathComponent = url.lastPathComponent
+        return lastPathComponent.isEmpty || lastPathComponent == "/" ? url.absoluteString : lastPathComponent
+    }
+
     /// Parses field values from item data for given type.
     /// - parameter data: Data to parse.
     /// - parameter rawType: Raw item type of parsed item.
