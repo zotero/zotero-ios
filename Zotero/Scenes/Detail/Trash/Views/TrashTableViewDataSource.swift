@@ -158,10 +158,17 @@ extension TrashTableViewDataSource {
         if let cell = cell as? ItemCell, let model = model(for: object, key: key) {
             cell.set(item: model)
 
-            let openInfoAction = UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openItem, actionHandler: { [weak self] _ in
-                return self?.handler?.performTapAction(for: key) ?? false
-            })
-            cell.accessibilityCustomActions = [openInfoAction]
+            switch key.type {
+            case .item:
+                let openInfoAction = UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openItem, actionHandler: { [weak self] _ in
+                    return self?.handler?.performTapAction(for: key) ?? false
+                })
+                cell.accessibilityCustomActions = [openInfoAction]
+
+            case .collection:
+                // Trashed collections can't be opened. Reset actions, since the cell may be reused from an item row.
+                cell.accessibilityCustomActions = nil
+            }
         }
 
         return cell

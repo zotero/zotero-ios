@@ -294,12 +294,13 @@ extension TrashViewController: ItemsTableViewHandlerDelegate {
         process(action: action, for: [key], button: nil, contextualActionCompletion: contextualActionCompletion)
     }
 
-    func process(tapAction action: ItemsTableViewHandler.TapAction) {
+    @discardableResult
+    func process(tapAction action: ItemsTableViewHandler.TapAction) -> Bool {
         resetActiveSearch()
 
         switch action {
         case .metadata(let object):
-            guard object is RItem else { return }
+            guard object is RItem else { return false }
             coordinatorDelegate?.showItemDetail(for: .preview(key: object.key), libraryId: viewModel.state.library.identifier, scrolledToKey: nil, animated: true)
 
         case .attachment(let attachment, let parentKey):
@@ -312,20 +313,25 @@ extension TrashViewController: ItemsTableViewHandlerDelegate {
             coordinatorDelegate?.show(url: url)
 
         case .selectItem(let object):
-            viewModel.process(action: .selectItem(TrashKey(type: .item, key: object.key)))
+            viewModel.process(action: .selectItem(trashKey(for: object)))
 
         case .deselectItem(let object):
-            viewModel.process(action: .deselectItem(TrashKey(type: .item, key: object.key)))
+            viewModel.process(action: .deselectItem(trashKey(for: object)))
 
         case .note(let object):
-            guard let item = object as? RItem, let note = Note(item: item) else { return }
+            guard let item = object as? RItem, let note = Note(item: item) else { return false }
             let tags = Array(item.tags.map({ Tag(tag: $0) }))
             coordinatorDelegate?.showNote(library: viewModel.state.library, kind: .edit(key: note.key), text: note.text, tags: tags, parentTitleData: nil, title: note.title, saveCallback: nil)
         }
+        return true
 
         func resetActiveSearch() {
             guard let searchBar = navigationItem.searchController?.searchBar else { return }
             searchBar.resignFirstResponder()
+        }
+
+        func trashKey(for object: ItemsTableViewObject) -> TrashKey {
+            return TrashKey(type: object is RCollection ? .collection : .item, key: object.key)
         }
     }
 
