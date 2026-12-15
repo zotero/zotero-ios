@@ -217,29 +217,22 @@ final class ItemsTableViewHandler: NSObject {
         cell.set(subtitle: subtitle)
     }
 
+    /// Performs the tap action of the row with given identifier without the row being tapped. Used by the accessibility "Open item" action.
+    /// - returns: `true` if the action was performed.
     func performTapAction(for identifier: AnyHashable) -> Bool {
-        guard let indexPath = indexPath(for: identifier) else { return false }
-        return performTapAction(forIndexPath: indexPath)
-    }
-
-    @discardableResult
-    func performTapAction(forIndexPath indexPath: IndexPath) -> Bool {
-        guard let action = dataSource.tapAction(for: indexPath) else {
-            tableView.deselectRow(at: indexPath, animated: true)
-            return false
-        }
+        guard let indexPath = indexPath(for: identifier), let action = dataSource.tapAction(for: indexPath) else { return false }
         switch action {
         case .attachment, .doi, .metadata, .note, .url:
-            tableView.deselectRow(at: indexPath, animated: true)
+            return delegate.process(tapAction: action)
 
-        case .selectItem:
-            break
-
-        case .deselectItem: // this should never happen
-            DDLogError("ItemsTableViewHandler: deselect item action called in didSelectRowAt")
+        case .selectItem, .deselectItem:
+            // Selection actions are returned in editing mode. There VoiceOver selects a row by double tapping it, which goes through `didSelectRowAt`/`didDeselectRowAt`:
+            // the table view has already changed the row's selection and the action only syncs the view model with it. Here the row's selection doesn't change,
+            // so performing the action would change the view model selection without the table view showing it.
+            // The action is checked instead of `tableView.isEditing`, because the table view is also editing while a row shows its swipe actions, and the action
+            // follows the view model's editing state.
             return false
         }
-        return delegate.process(tapAction: action)
     }
 
     func selectAll() {
@@ -276,7 +269,22 @@ final class ItemsTableViewHandler: NSObject {
 
 extension ItemsTableViewHandler: UITableViewDelegate {
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        performTapAction(forIndexPath: indexPath)
+        guard let action = dataSource.tapAction(for: indexPath) else {
+            tableView.deselectRow(at: indexPath, animated: true)
+            return
+        }
+        switch action {
+        case .attachment, .doi, .metadata, .note, .url:
+            tableView.deselectRow(at: indexPath, animated: true)
+
+        case .selectItem:
+            break
+
+        case .deselectItem: // this should never happen
+            DDLogError("ItemsTableViewHandler: deselect item action called in didSelectRowAt")
+            return
+        }
+        delegate.process(tapAction: action)
     }
 
     func tableView(_ tableView: UITableView, accessoryButtonTappedForRowWith indexPath: IndexPath) {
