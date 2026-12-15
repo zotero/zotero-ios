@@ -42,6 +42,8 @@ protocol DocumentSearchHandler: AnyObject {
     var delegate: DocumentSearchDataSourceDelegate? { get set }
     var count: Int { get }
     var isEmpty: Bool { get }
+    /// Index of the result the document currently shows, `nil` if there is none yet.
+    var currentIndex: Int? { get }
 
     func result(at index: Int) -> DocumentSearchResult?
     func search(for string: String)
@@ -62,8 +64,6 @@ final class DocumentSearchViewController: UIViewController {
     private weak var tableView: UITableView!
     private weak var searchBar: UISearchBar!
     private var footerLabel: UILabel!
-    /// Index of the result which was last shown in the document. Reset when results change.
-    private var selectedIndex: Int?
     var hasResults: Bool {
         return !handler.isEmpty
     }
@@ -172,9 +172,7 @@ final class DocumentSearchViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         searchBar.becomeFirstResponder()
-        if let selectedIndex, selectedIndex < tableView.numberOfRows(inSection: 0) {
-            tableView.selectRow(at: IndexPath(row: selectedIndex, section: 0), animated: false, scrollPosition: .middle)
-        }
+        selectCurrentRow(animated: false, scrollPosition: .middle)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -200,29 +198,42 @@ final class DocumentSearchViewController: UIViewController {
         selectResult(.previous)
     }
 
-    /// Shows the next or previous result in the document, wrapping around at either end. Without a selected result, starts from the first or last one.
+    /// Shows the next or previous result in the document, wrapping around at either end. Without a current result, starts from the first or last one.
     func selectResult(_ direction: Direction) {
         let count = handler.count
         guard count > 0 else { return }
         let index: Int
-        switch (direction, selectedIndex) {
-        case (.next, .some(let selectedIndex)):
-            index = (selectedIndex + 1) % count
+        if let currentIndex = handler.currentIndex, currentIndex < count {
+            switch direction {
+            case .next:
+                index = (currentIndex + 1) % count
 
-        case (.previous, .some(let selectedIndex)):
-            index = (selectedIndex - 1 + count) % count
+            case .previous:
+                index = (currentIndex - 1 + count) % count
+            }
+        } else {
+            switch direction {
+            case .next:
+                index = 0
 
-        case (.next, .none):
-            index = 0
-
-        case (.previous, .none):
-            index = count - 1
-        }
-        selectedIndex = index
-        if isViewLoaded, view.window != nil {
-            tableView.selectRow(at: IndexPath(row: index, section: 0), animated: true, scrollPosition: .middle)
+            case .previous:
+                index = count - 1
+            }
         }
         handler.select(index: index)
+        selectCurrentRow(animated: true, scrollPosition: .middle)
+    }
+
+    /// Highlights the row of the current result.
+    private func selectCurrentRow(animated: Bool, scrollPosition: UITableView.ScrollPosition) {
+        guard isViewLoaded else { return }
+        guard let index = handler.currentIndex, index < tableView.numberOfRows(inSection: 0) else {
+            if let selected = tableView.indexPathForSelectedRow {
+                tableView.deselectRow(at: selected, animated: false)
+            }
+            return
+        }
+        tableView.selectRow(at: IndexPath(row: index, section: 0), animated: animated, scrollPosition: scrollPosition)
     }
 }
 
@@ -245,7 +256,6 @@ extension DocumentSearchViewController: UITableViewDataSource, UITableViewDelega
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        selectedIndex = indexPath.row
         dismiss(animated: true) {
             self.handler.select(index: indexPath.row)
         }
@@ -272,7 +282,8 @@ extension DocumentSearchViewController: DocumentSearchDataSourceDelegate {
     }
     
     func dataChanged() {
-        selectedIndex = nil
         tableView.reloadData()
+        // Reloading drops the selection. Keep the current result highlighted without moving the list under the user.
+        selectCurrentRow(animated: false, scrollPosition: .none)
     }
 }

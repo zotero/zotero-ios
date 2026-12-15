@@ -16,6 +16,7 @@ final class PDFSearchHandler: NSObject {
 
     private var currentSearch: TextSearch?
     private var results: [SearchResult]
+    private(set) var currentIndex: Int?
     weak var delegate: DocumentSearchDataSourceDelegate?
 
     init(document: PSPDFKit.Document, documentController: PDFDocumentViewController) {
@@ -57,6 +58,7 @@ extension PDFSearchHandler: DocumentSearchHandler {
 
     func select(index: Int) {
         guard index < results.count else { return }
+        currentIndex = index
         documentController.highlightSelectedSearchResult(results[index])
     }
 
@@ -64,6 +66,7 @@ extension PDFSearchHandler: DocumentSearchHandler {
         cancel()
         delegate?.stopSearchLoadingIndicator()
         self.results = results
+        currentIndex = nil
         documentController.highlightSearchResults(results)
         delegate?.dataChanged()
     }

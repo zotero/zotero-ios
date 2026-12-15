@@ -14,6 +14,8 @@ final class HtmlEpubSearchHandler {
     private unowned let viewModel: ViewModel<HtmlEpubReaderActionHandler>
     private unowned let documentController: HtmlEpubDocumentViewController
     private let disposeBag: DisposeBag
+    /// Kept on the app side, because the reader sends the results again after it moves to a result.
+    private(set) var currentIndex: Int?
     weak var delegate: DocumentSearchDataSourceDelegate?
 
     init(viewModel: ViewModel<HtmlEpubReaderActionHandler>, documentController: HtmlEpubDocumentViewController) {
@@ -51,6 +53,7 @@ extension HtmlEpubSearchHandler: DocumentSearchHandler {
     }
 
     func search(for string: String) {
+        currentIndex = nil
         if string.isEmpty {
             documentController.clearSearch()
             delegate?.stopSearchLoadingIndicator()
@@ -64,6 +67,7 @@ extension HtmlEpubSearchHandler: DocumentSearchHandler {
     }
 
     func select(index: Int) {
+        currentIndex = index
         documentController.selectSearchResult(index: index)
     }
 
