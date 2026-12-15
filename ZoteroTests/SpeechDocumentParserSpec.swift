@@ -505,6 +505,47 @@ final class SpeechDocumentParserSpec: QuickSpec {
                     expect(SpeechDocumentParser.sdtSpanContainmentTest(for: [])([0, 0, 0])).to(beFalse())
                 }
             }
+
+            describe("pageTextOffset(forSDTPositionStart:)") {
+                // Blocks 0 and 2 are parts of one paragraph, joined into the first segment like the reader joins part chains, with a
+                // sentence running across the parts. Block 1 sits between the parts (a figure caption) and comes after the paragraph.
+                // Block 3 follows a gap (block 4 isn't read).
+                let segments = [
+                    SpeechDocumentParser.Segment(text: "One. First half second half. Two.", pageOffset: 0, sdtSpans: [
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 0, length: 5), start: [0, 0, 0], end: [0, 0, 5]),
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 5, length: 24), start: [0, 0, 5], end: [2, 0, 12]),
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 29, length: 4), start: [2, 0, 12], end: [2, 0, 16])
+                    ]),
+                    SpeechDocumentParser.Segment(text: "Caption.", pageOffset: 35, sdtSpans: [
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 0, length: 8), start: [1, 0, 0], end: [1, 0, 8])
+                    ]),
+                    SpeechDocumentParser.Segment(text: "Last.", pageOffset: 45, sdtSpans: [
+                        SpeechDocumentParser.SDTSpan(range: NSRange(location: 0, length: 5), start: [3, 0, 2], end: [3, 0, 7])
+                    ])
+                ]
+
+                it("finds the span containing a position") {
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [0, 0, 4], in: segments)).to(equal(0))
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [0, 0, 5], in: segments)).to(equal(5))
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [2, 0, 3], in: segments)).to(equal(5))
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [2, 0, 12], in: segments)).to(equal(29))
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [3, 0, 2], in: segments)).to(equal(45))
+                }
+
+                it("finds a span between the parts of a joined paragraph, not the sentence running across the parts") {
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [1, 0, 3], in: segments)).to(equal(35))
+                }
+
+                it("finds the next span in content order for a position in a gap") {
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [2, 0, 16], in: segments)).to(equal(45))
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [3, 0, 0], in: segments)).to(equal(45))
+                }
+
+                it("finds nothing past the last span") {
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [3, 0, 7], in: segments)).to(beNil())
+                    expect(SpeechDocumentParser.pageTextOffset(forSDTPositionStart: [0, 0, 0], in: [])).to(beNil())
+                }
+            }
         }
     }
 }

@@ -490,23 +490,38 @@ enum SpeechDocumentParser {
     }
 
     /// The page-text offset of the `SDTSpan` across `segments` covering `sdtStart` (the `start` path of a reader SDT
-    /// position) — the first span whose `end` lies past it, or the span following the position when it falls in a gap.
-    /// Based on the reader's `findSegmentIndexForSDTPosition`, with two deliberate differences:
+    /// position), or the first span after the position in content order when it falls in a gap. Based on the reader's
+    /// `findSegmentIndexForSDTPosition`, with three deliberate differences:
     ///
     /// - The comparison is strict. Spans end exclusively — a span's `end` path *is* the next span's `start` path — so at
     ///   a boundary the position belongs to the span starting there, not the one ending there. The reader's `>=` resolves
     ///   a selection on a sentence's first character to the previous sentence.
+    /// - Segments don't have to follow content order: the reader joins a paragraph continued in another block (a part chain),
+    ///   and blocks between its parts (a figure caption, say) come after it. A sentence running across the parts has one span,
+    ///   from the first part to the second, which covers the blocks between them too. So of the spans containing the position,
+    ///   the one starting last wins, which is the span of the block between the parts, if the position is in one. The first
+    ///   span ending after the position can be the paragraph's.
     /// - Nothing covering the position returns nil rather than falling back to the last span, so the caller picks its own
     ///   fallback.
     ///
     /// The inverse of `sdtPositionRange(forRange:in:)`. Returns nil when the segments carry no positions (PDF).
     static func pageTextOffset(forSDTPositionStart sdtStart: [Int], in segments: [Segment]) -> Int? {
+        // The span containing the position that starts last, and the first span after the position.
+        var containing: (start: [Int], offset: Int)?
+        var next: (start: [Int], offset: Int)?
         for segment in segments {
             for span in segment.sdtSpans where compareSDTPaths(span.end, sdtStart) > 0 {
-                return segment.pageOffset + span.range.location
+                let offset = segment.pageOffset + span.range.location
+                if compareSDTPaths(span.start, sdtStart) <= 0 {
+                    if containing.flatMap({ compareSDTPaths(span.start, $0.start) > 0 }) ?? true {
+                        containing = (span.start, offset)
+                    }
+                } else if next.flatMap({ compareSDTPaths(span.start, $0.start) < 0 }) ?? true {
+                    next = (span.start, offset)
+                }
             }
         }
-        return nil
+        return (containing ?? next)?.offset
     }
 
     /// Returns a test for whether an SDT text point falls in one of `segments`' SDT spans, i.e. in text that is read aloud. Spans end
