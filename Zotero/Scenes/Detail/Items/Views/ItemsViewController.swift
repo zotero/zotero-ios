@@ -494,7 +494,8 @@ extension ItemsViewController: ItemsTableViewHandlerDelegate {
         return view.window != nil
     }
 
-    func process(tapAction: ItemsTableViewHandler.TapAction) {
+    @discardableResult
+    func process(tapAction: ItemsTableViewHandler.TapAction) -> Bool {
         resetActiveSearch()
 
         switch tapAction {
@@ -517,10 +518,11 @@ extension ItemsViewController: ItemsTableViewHandlerDelegate {
             viewModel.process(action: .deselectItem(object.key))
 
         case .note(let object):
-            guard let item = object as? RItem, let note = Note(item: item) else { return }
+            guard let item = object as? RItem, let note = Note(item: item) else { return false }
             let tags = Array(item.tags.map({ Tag(tag: $0) }))
             coordinatorDelegate?.showNote(library: viewModel.state.library, kind: .edit(key: note.key), text: note.text, tags: tags, parentTitleData: nil, title: note.title, saveCallback: nil)
         }
+        return true
 
         func resetActiveSearch() {
             guard let searchBar = navigationItem.searchController?.searchBar else { return }

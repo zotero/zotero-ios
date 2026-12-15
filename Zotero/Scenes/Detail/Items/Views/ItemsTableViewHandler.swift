@@ -20,7 +20,9 @@ protocol ItemsTableViewHandlerDelegate: AnyObject {
     var library: Library { get }
 
     func process(action: ItemAction.Kind, at indexPath: IndexPath, contextualActionCompletion: ItemContextualActionCompletion?)
-    func process(tapAction action: ItemsTableViewHandler.TapAction)
+    /// Returns `true` if the tap action was performed.
+    @discardableResult
+    func process(tapAction action: ItemsTableViewHandler.TapAction) -> Bool
     func process(dragAndDropAction action: ItemsTableViewHandler.DragAndDropAction)
 }
 
@@ -237,8 +239,7 @@ final class ItemsTableViewHandler: NSObject {
             DDLogError("ItemsTableViewHandler: deselect item action called in didSelectRowAt")
             return false
         }
-        delegate.process(tapAction: action)
-        return true
+        return delegate.process(tapAction: action)
     }
 
     func selectAll() {
