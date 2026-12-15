@@ -208,6 +208,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         update(viewModel: viewModel) { state in
             state.documentSearchTerm = nil
             state.documentSearchResults = []
+            state.documentSearchIndex = nil
             state.changes = .searchResults
         }
     }
@@ -229,8 +230,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             }
             return DocumentSearchResult(snippet: snippet, highlightRange: nsRange)
         })
+        let index = (params["index"] as? NSNumber)?.intValue
         update(viewModel: viewModel) { state in
             state.documentSearchResults = results
+            state.documentSearchIndex = results.isEmpty ? nil : index
             state.changes = .searchResults
         }
     }

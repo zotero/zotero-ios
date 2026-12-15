@@ -14,8 +14,9 @@ final class HtmlEpubSearchHandler {
     private unowned let viewModel: ViewModel<HtmlEpubReaderActionHandler>
     private unowned let documentController: HtmlEpubDocumentViewController
     private let disposeBag: DisposeBag
-    /// Kept on the app side, because the reader sends the results again after it moves to a result.
-    private(set) var currentIndex: Int?
+    /// Set once the user picks a result in the app. From then on `currentIndex` stays with the app's choice: the reader
+    /// sends the results again after it moves to a result, and EPUB keeps reporting its previous position.
+    private var selectedIndex: Int?
     weak var delegate: DocumentSearchDataSourceDelegate?
 
     init(viewModel: ViewModel<HtmlEpubReaderActionHandler>, documentController: HtmlEpubDocumentViewController) {
@@ -47,13 +48,28 @@ extension HtmlEpubSearchHandler: DocumentSearchHandler {
         return viewModel.state.documentSearchResults.isEmpty
     }
 
+    var currentIndex: Int? {
+        // Until the user picks a result, the reader's position is the result closest to where the search started.
+        return selectedIndex ?? viewModel.state.documentSearchIndex
+    }
+
+    func startIndex(for direction: DocumentSearchViewController.Direction) -> Int {
+        switch direction {
+        case .next:
+            return 0
+
+        case .previous:
+            return count - 1
+        }
+    }
+
     func result(at index: Int) -> DocumentSearchResult? {
         guard index < viewModel.state.documentSearchResults.count else { return nil }
         return viewModel.state.documentSearchResults[index]
     }
 
     func search(for string: String) {
-        currentIndex = nil
+        selectedIndex = nil
         if string.isEmpty {
             documentController.clearSearch()
             delegate?.stopSearchLoadingIndicator()
@@ -67,7 +83,7 @@ extension HtmlEpubSearchHandler: DocumentSearchHandler {
     }
 
     func select(index: Int) {
-        currentIndex = index
+        selectedIndex = index
         documentController.selectSearchResult(index: index)
     }
 

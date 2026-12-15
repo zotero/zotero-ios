@@ -210,6 +210,8 @@ struct HtmlEpubReaderState: ViewModelState {
     var annotationPopoverRect: CGRect?
     var documentSearchTerm: String?
     var documentSearchResults: [DocumentSearchResult]
+    /// Index of the result the reader shows as current, as reported with the search results.
+    var documentSearchIndex: Int?
     var comments: [String: NSAttributedString]
     var texts: [String: (String, [UIFont: NSAttributedString])]
     var changes: Changes

@@ -36,6 +36,18 @@ extension PDFSearchHandler: DocumentSearchHandler {
         return results.isEmpty
     }
 
+    func startIndex(for direction: DocumentSearchViewController.Direction) -> Int {
+        // Start from the result closest to the visible page, like the desktop reader does.
+        let page = documentController.currentPage
+        switch direction {
+        case .next:
+            return results.firstIndex(where: { $0.pageIndex >= page }) ?? 0
+
+        case .previous:
+            return results.lastIndex(where: { $0.pageIndex <= page }) ?? (results.count - 1)
+        }
+    }
+
     func result(at index: Int) -> DocumentSearchResult? {
         guard index >= 0 && index < results.count else { return nil }
         return DocumentSearchResult(pdfResult: results[index])

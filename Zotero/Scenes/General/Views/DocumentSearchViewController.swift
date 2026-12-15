@@ -45,6 +45,8 @@ protocol DocumentSearchHandler: AnyObject {
     /// Index of the result the document currently shows, `nil` if there is none yet.
     var currentIndex: Int? { get }
 
+    /// Index of the result to show first when stepping through results in `direction` while no result is current.
+    func startIndex(for direction: DocumentSearchViewController.Direction) -> Int
     func result(at index: Int) -> DocumentSearchResult?
     func search(for string: String)
     func select(index: Int)
@@ -198,7 +200,7 @@ final class DocumentSearchViewController: UIViewController {
         selectResult(.previous)
     }
 
-    /// Shows the next or previous result in the document, wrapping around at either end. Without a current result, starts from the first or last one.
+    /// Shows the next or previous result in the document, wrapping around at either end. Without a current result, starts from the one the handler picks.
     func selectResult(_ direction: Direction) {
         let count = handler.count
         guard count > 0 else { return }
@@ -212,13 +214,7 @@ final class DocumentSearchViewController: UIViewController {
                 index = (currentIndex - 1 + count) % count
             }
         } else {
-            switch direction {
-            case .next:
-                index = 0
-
-            case .previous:
-                index = count - 1
-            }
+            index = handler.startIndex(for: direction)
         }
         handler.select(index: index)
         selectCurrentRow(animated: true, scrollPosition: .middle)
