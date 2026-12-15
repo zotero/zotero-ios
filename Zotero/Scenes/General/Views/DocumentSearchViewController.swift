@@ -174,7 +174,13 @@ final class DocumentSearchViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         searchBar.becomeFirstResponder()
-        selectCurrentRow(animated: false, scrollPosition: .middle)
+    }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        // The popover has its final size only now. Scroll the current row to the top, so that it stays visible when the
+        // on-screen keyboard shrinks the popover.
+        selectCurrentRow(animated: false, scrollPosition: .top)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -229,7 +235,14 @@ final class DocumentSearchViewController: UIViewController {
             }
             return
         }
-        tableView.selectRow(at: IndexPath(row: index, section: 0), animated: animated, scrollPosition: scrollPosition)
+        let indexPath = IndexPath(row: index, section: 0)
+        tableView.selectRow(at: indexPath, animated: animated, scrollPosition: .none)
+        guard scrollPosition != .none else { return }
+        // Rows size themselves, so scrolling to a row which wasn't laid out yet lands on an estimated offset. Scroll again
+        // once the rows around it are laid out.
+        tableView.scrollToRow(at: indexPath, at: scrollPosition, animated: false)
+        tableView.layoutIfNeeded()
+        tableView.scrollToRow(at: indexPath, at: scrollPosition, animated: false)
     }
 }
 
