@@ -856,14 +856,31 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
             }
 
             switch target {
-            case .readerSelection(let source), .resume(.reader(let source)):
+            case .readerSelection(let source):
+                // Reading mode of a PDF reports a selection as the PDF rects of its lines.
+                if case .pdf(let pageIndex, let rects)? = ReadAloudResumePosition(json: source) {
+                    beginPlayback(atPDFPageIndex: pageIndex, rects: rects, page: page, manager: manager)
+                } else {
+                    beginPlayback(atSourcePosition: source, page: page, manager: manager)
+                }
+
+            case .resume(.reader(let source)):
                 beginPlayback(atSourcePosition: source, page: page, manager: manager)
 
             case .resume(.pdf(let pageIndex, let rects)):
-                // A PDF position which didn't resolve against the page geometry above. Reading mode of a PDF has no page geometry, it looks
-                // the sentence up through the position mapper instead, at the point the PDF reader resolves above: the glyph closest to the
-                // start of the sentence's first line. Like in the PDF reader, only glyphs of text that is read aloud count, because text
-                // that isn't (a watermark, say) can overlap the line, and glyphs of adjacent lines can overlap the line's rect.
+                // A PDF position which didn't resolve against the page geometry above.
+                beginPlayback(atPDFPageIndex: pageIndex, rects: rects, page: page, manager: manager)
+
+            case .currentPage, .pageTextOffset, .closestSentence, .documentStart:
+                beginPlaybackAtReaderPosition(page: page, manager: manager)
+            }
+
+            /// Begins playback at the start of the sentence that the PDF position `rects` (on SDT page `pageIndex`) starts in, in reading
+            /// mode of a PDF. Reading mode has no page geometry of its own, it looks the sentence up through the position mapper instead,
+            /// at the point the PDF reader resolves a position at: the glyph closest to the start of the first line. Like in the PDF reader,
+            /// only glyphs of text that is read aloud count. Text that isn't (a watermark, say) can overlap the lines, and so can glyphs of
+            /// adjacent lines, so matching all glyphs in the rects could start at text before the position.
+            func beginPlayback(atPDFPageIndex pageIndex: Int, rects: [CGRect], page: Delegate.Index, manager: SpeechManager<Delegate>) {
                 let segments = manager.segments(forPage: page)
                 guard let rect = rects.first,
                       let textPoint = manager.positionMapper?.closestTextPoint(
@@ -877,9 +894,6 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
                     return
                 }
                 beginPlayback(page: page, startOffset: sentenceStartOffset(for: offset, in: segments), manager: manager)
-
-            case .currentPage, .pageTextOffset, .closestSentence, .documentStart:
-                beginPlaybackAtReaderPosition(page: page, manager: manager)
             }
 
             /// Begins playback at the start of the sentence at `source`. A text selection (or a stored reader position, which is the same kind
