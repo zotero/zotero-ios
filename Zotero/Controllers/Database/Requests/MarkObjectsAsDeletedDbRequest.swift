@@ -25,18 +25,31 @@ struct MarkObjectsAsDeletedDbRequest<Obj: DeletableObject&Updatable>: DbRequest 
     }
 }
 
-/// Marks only objects which are still in trash as deleted. Objects restored in the meantime (e.g. by sync while a deletion confirmation was shown) are skipped.
-struct MarkTrashedObjectsAsDeletedDbRequest<Obj: DeletableObject&Updatable&Trashable>: DbRequest {
-    let keys: [String]
+/// Marks only items and collections which are still in trash as deleted. Objects restored in the meantime (e.g. by sync while a deletion confirmation was shown) are skipped.
+struct MarkTrashedObjectsAsDeletedDbRequest: DbRequest {
+    let itemKeys: [String]
+    let collectionKeys: [String]
     let libraryId: LibraryIdentifier
 
     var needsWrite: Bool { return true }
 
     func process(in database: Realm) throws {
-        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [.keys(keys, in: libraryId), .isTrash(true), .deleted(false)])
-        for object in database.objects(Obj.self).filter(predicate) {
-            object.deleted = true
-            object.changeType = .user
+        if !itemKeys.isEmpty {
+            markAsDeleted(database.objects(RItem.self).filter(trashedPredicate(for: itemKeys)))
+        }
+        if !collectionKeys.isEmpty {
+            markAsDeleted(database.objects(RCollection.self).filter(trashedPredicate(for: collectionKeys)))
+        }
+
+        func trashedPredicate(for keys: [String]) -> NSPredicate {
+            return NSCompoundPredicate(andPredicateWithSubpredicates: [.keys(keys, in: libraryId), .isTrash(true), .deleted(false)])
+        }
+
+        func markAsDeleted<Obj: DeletableObject&Updatable>(_ objects: Results<Obj>) {
+            for object in objects {
+                object.deleted = true
+                object.changeType = .user
+            }
         }
     }
 }
