@@ -37,6 +37,7 @@ struct HtmlEpubReaderState: ViewModelState {
         static let lastReadAloudPosition = Changes(rawValue: 1 << 18)
         static let zoomReset = Changes(rawValue: 1 << 19)
         static let canZoomReset = Changes(rawValue: 1 << 20)
+        static let defaultScale = Changes(rawValue: 1 << 21)
     }
 
     /// What the reader displays.
@@ -95,7 +96,9 @@ struct HtmlEpubReaderState: ViewModelState {
         let page: Page?
         /// Page of the source document to open at in standalone reading mode, `nil` otherwise.
         let initialPageIndex: Int?
-        let scale: Double
+        /// Scale stored for the document, `nil` if it uses `defaultScale`.
+        let scale: Double?
+        let defaultScale: Double
         let selectedAnnotationKey: String?
     }
 
@@ -237,7 +240,9 @@ struct HtmlEpubReaderState: ViewModelState {
     var documentType: String?
     /// Scale shown in the view, so that view state updates which don't change it aren't stored as zooms.
     var scale: Double
-    /// Whether the document is zoomed, as reported by the view.
+    /// Scale of documents of this type without their own, which reset zoom returns to.
+    var defaultScale: Double
+    /// Whether the scale differs from the default, as reported by the view.
     var canZoomReset: Bool
 
     var readerFile: File {
@@ -298,6 +303,7 @@ struct HtmlEpubReaderState: ViewModelState {
         outlineSearch = ""
         documentSearchResults = []
         scale = 1
+        defaultScale = 1
         canZoomReset = false
 
         switch libraryId {
