@@ -14,9 +14,9 @@ final class HtmlEpubSearchHandler {
     private unowned let viewModel: ViewModel<HtmlEpubReaderActionHandler>
     private unowned let documentController: HtmlEpubDocumentViewController
     private let disposeBag: DisposeBag
-    /// Set once the user picks a result in the app. From then on `currentIndex` stays with the app's choice: the reader
-    /// sends the results again after it moves to a result, and EPUB keeps reporting its previous position.
-    private var selectedIndex: Int?
+    /// Result the user picked in the app, until the reader reports it as its position. Older readers never report it for
+    /// EPUB, so it stays the app's choice then.
+    private var pendingIndex: Int?
     weak var delegate: DocumentSearchDataSourceDelegate?
 
     init(viewModel: ViewModel<HtmlEpubReaderActionHandler>, documentController: HtmlEpubDocumentViewController) {
@@ -33,6 +33,10 @@ final class HtmlEpubSearchHandler {
 
     private func process(state: HtmlEpubReaderState) {
         guard state.changes.contains(.searchResults) else { return }
+        if let pendingIndex, pendingIndex == state.documentSearchIndex {
+            // From now on the reader's position is up to date, including when results from more sections come in.
+            self.pendingIndex = nil
+        }
         delegate?.stopSearchLoadingIndicator()
         delegate?.set(footer: L10n.Pdf.Search.matches(state.documentSearchResults.count))
         delegate?.dataChanged()
@@ -50,7 +54,7 @@ extension HtmlEpubSearchHandler: DocumentSearchHandler {
 
     var currentIndex: Int? {
         // Until the user picks a result, the reader's position is the result closest to where the search started.
-        return selectedIndex ?? viewModel.state.documentSearchIndex
+        return pendingIndex ?? viewModel.state.documentSearchIndex
     }
 
     func startIndex(for direction: DocumentSearchViewController.Direction) -> Int {
@@ -69,7 +73,7 @@ extension HtmlEpubSearchHandler: DocumentSearchHandler {
     }
 
     func search(for string: String) {
-        selectedIndex = nil
+        pendingIndex = nil
         if string.isEmpty {
             documentController.clearSearch()
             delegate?.stopSearchLoadingIndicator()
@@ -83,7 +87,7 @@ extension HtmlEpubSearchHandler: DocumentSearchHandler {
     }
 
     func select(index: Int) {
-        selectedIndex = index
+        pendingIndex = index
         documentController.selectSearchResult(index: index)
     }
 
