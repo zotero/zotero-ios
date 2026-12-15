@@ -2894,7 +2894,7 @@ final class SyncControllerSpec: QuickSpec {
                         }
                     }
 
-                    it("Asks to create missing zotero directory only once if user cancels") {
+                    it("Asks to create missing zotero directory once per sync if user cancels") {
                         let libraryId = userLibraryId
                         let keys = ["AAAAAAAA", "BBBBBBBB"]
                         let filename = "test.txt"
@@ -2960,37 +2960,45 @@ final class SyncControllerSpec: QuickSpec {
                             }
                         }
 
-                        waitUntil(timeout: .seconds(60)) { doneAction in
-                            syncController.reportFinish = { result in
-                                switch result {
-                                case .success(let data):
-                                    let uploadCount = data.0.filter({ action in
-                                        if case .uploadAttachment = action { return true }
-                                        return false
-                                    }).count
-                                    let zoteroDirNotFoundCount = data.1.filter({ error in
-                                        guard let error = error as? SyncError.NonFatal,
-                                              case .webDavVerification(let verificationError) = error,
-                                              case .zoteroDirNotFound = verificationError
-                                        else { return false }
-                                        return true
-                                    }).count
-                                    expect(uploadCount).to(equal(keys.count))
-                                    expect(zoteroDirNotFoundCount).to(equal(keys.count))
-                                    expect(promptCount).to(equal(1))
-                                    expect(didCreateZoteroDirectory).to(beFalse())
+                        func syncAndCheck(syncCount: Int) {
+                            waitUntil(timeout: .seconds(60)) { doneAction in
+                                syncController.reportFinish = { result in
+                                    switch result {
+                                    case .success(let data):
+                                        let uploadCount = data.0.filter({ action in
+                                            if case .uploadAttachment = action { return true }
+                                            return false
+                                        }).count
+                                        let zoteroDirNotFoundCount = data.1.filter({ error in
+                                            guard let error = error as? SyncError.NonFatal,
+                                                  case .webDavVerification(let verificationError) = error,
+                                                  case .zoteroDirNotFound = verificationError
+                                            else { return false }
+                                            return true
+                                        }).count
+                                        // Reported actions accumulate across syncs, errors are reported per sync.
+                                        expect(uploadCount).to(equal(keys.count * syncCount))
+                                        expect(zoteroDirNotFoundCount).to(equal(keys.count))
+                                        expect(promptCount).to(equal(syncCount))
+                                        expect(didCreateZoteroDirectory).to(beFalse())
 
-                                case .failure(let error):
-                                    fail("Failure: \(error)")
+                                    case .failure(let error):
+                                        fail("Failure: \(error)")
+                                    }
+
+                                    doneAction()
                                 }
 
-                                files.forEach({ try? FileStorageController().remove($0) })
-
-                                doneAction()
+                                syncController.start(type: .normal, libraries: .all, retryAttempt: 0)
                             }
-
-                            syncController.start(type: .normal, libraries: .all, retryAttempt: 0)
                         }
+
+                        // User is asked only once during first sync, even though both uploads fail with missing zotero directory.
+                        syncAndCheck(syncCount: 1)
+                        // Next sync asks again.
+                        syncAndCheck(syncCount: 2)
+
+                        files.forEach({ try? FileStorageController().remove($0) })
                     }
                 }
             }
