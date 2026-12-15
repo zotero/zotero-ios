@@ -285,6 +285,23 @@ final class SpeechDocumentParserSpec: QuickSpec {
                     expect(paragraph.charRects[2]).to(equal(rect(5, 0, 5, 10)))
                 }
 
+                it("gives a character made of several UTF-16 code units the glyphs of all of them") {
+                    // "e" with a combining acute accent, then a math italic x (a surrogate pair), each followed by a plain letter.
+                    let materialized = document(blocks: [
+                        paragraphBlock(page: 0, runs: [glyphRun("e\u{301}a \u{1D465}b", page: 0, x: 0, charWidth: 5)])
+                    ])
+
+                    guard let paragraph = SpeechDocumentParser.parse(materialized: materialized).paragraphs.first else {
+                        fail("expected a paragraph"); return
+                    }
+                    expect(paragraph.charRects.count).to(equal(5))
+                    expect(paragraph.charRects[0]).to(equal(rect(0, 0, 10, 10)))
+                    expect(paragraph.charRects[1]).to(equal(rect(10, 0, 5, 10)))
+                    expect(paragraph.charRects[2]).to(beNil())
+                    expect(paragraph.charRects[3]).to(equal(rect(15, 0, 10, 10)))
+                    expect(paragraph.charRects[4]).to(equal(rect(25, 0, 5, 10)))
+                }
+
                 it("drops a citation's geometry along with its text") {
                     let materialized = document(blocks: [
                         paragraphBlock(page: 0, runs: [
@@ -623,7 +640,8 @@ private func glyphRun(
     hasRefs: Bool = false,
     sup: Bool = false
 ) -> [String: Any] {
-    let glyphCount = text.filter { $0 != " " && $0 != "\n" && $0 != "\t" }.count
+    // One glyph per non-whitespace UTF-16 code unit, like the document worker's `textMap`.
+    let glyphCount = text.utf16.filter { $0 != 0x20 && $0 != 0x0A && $0 != 0x09 }.count
     let widths = Array(repeating: charWidth, count: glyphCount)
     let maxX = x + charWidth * Double(glyphCount)
     let widthsJSON = widths.map { String(format: "%g", $0) }.joined(separator: ",")

@@ -324,24 +324,26 @@ enum SpeechDocumentParser {
         let runData = buildRunData(parseTextMap(textMap))
         guard !runData.isEmpty else { return Array(repeating: nil, count: characters.count) }
 
+        // Glyphs correspond to the text's non-whitespace UTF-16 code units, like in the reader. A character made of more than one
+        // (a letter with a combining mark, or one outside the Basic Multilingual Plane, like a math italic letter) takes all of
+        // them, so that the following characters keep their own glyphs.
         var result: [CGRect?] = []
         result.reserveCapacity(characters.count)
         var runIndex = 0
         for character in characters {
-            if isSDTWhitespace(character) {
-                result.append(nil)
-            } else if runIndex < runData.count {
+            var rect: CGRect?
+            for unit in character.utf16 where !isSDTWhitespace(unit) && runIndex < runData.count {
                 let datum = runData[runIndex]
                 runIndex += 1
-                result.append(datum.pageIndex == page ? datum.rect : nil)
-            } else {
-                result.append(nil)
+                guard datum.pageIndex == page else { continue }
+                rect = rect.flatMap({ $0.union(datum.rect) }) ?? datum.rect
             }
+            result.append(rect)
         }
         return result
     }
 
-    /// Glyphs of a run node's `textMap`, one per non-whitespace character of the node's text (see `isSDTWhitespace`).
+    /// Glyphs of a run node's `textMap`, one per non-whitespace UTF-16 code unit of the node's text (see `isSDTWhitespace`).
     static func glyphs(ofTextMap textMap: String) -> [RunDatum] {
         return buildRunData(parseTextMap(textMap))
     }
@@ -411,6 +413,11 @@ enum SpeechDocumentParser {
     /// when the `textMap` was built, so per-character rect alignment stays in sync. Broader than this would misalign.
     private static func isSDTWhitespace(_ character: Character) -> Bool {
         return character == " " || character == "\n" || character == "\t"
+    }
+
+    /// `isSDTWhitespace(_:)` for a UTF-16 code unit.
+    private static func isSDTWhitespace(_ unit: UInt16) -> Bool {
+        return unit == 0x20 || unit == 0x0A || unit == 0x09
     }
 
     // MARK: - Highlight rects
