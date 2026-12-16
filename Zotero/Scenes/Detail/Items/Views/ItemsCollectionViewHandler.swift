@@ -235,11 +235,10 @@ final class ItemsCollectionViewHandler: NSObject {
         cell.set(subtitle: subtitle)
     }
 
-    @discardableResult
-    func performTapAction(forIndexPath indexPath: IndexPath) -> Bool {
+    private func performTapAction(forIndexPath indexPath: IndexPath) {
         guard let action = dataSource.tapAction(for: indexPath) else {
             collectionView.deselectItem(at: indexPath, animated: true)
-            return false
+            return
         }
         switch action {
         case .attachment, .doi, .metadata, .note, .url:
@@ -250,10 +249,9 @@ final class ItemsCollectionViewHandler: NSObject {
 
         case .deselectItem: // this should never happen
             DDLogError("ItemsCollectionViewHandler: deselect item action called in didSelectItemAt")
-            return false
+            return
         }
         delegate.process(tapAction: action)
-        return true
     }
 
     private func performAccessoryAction(at indexPath: IndexPath) {
@@ -322,9 +320,20 @@ extension ItemsCollectionViewHandler: ItemCellActionDelegate {
         performAccessoryAction(at: indexPath)
     }
 
+    /// Performs the tap action of the cell without the cell being tapped. Used by the accessibility "Open item" action.
+    /// - returns: `true` if the action was performed.
     func itemCellDidRequestOpen(_ cell: ItemCell) -> Bool {
-        guard let indexPath = collectionView.indexPath(for: cell) else { return false }
-        return performTapAction(forIndexPath: indexPath)
+        guard let indexPath = collectionView.indexPath(for: cell), let action = dataSource.tapAction(for: indexPath) else { return false }
+        switch action {
+        case .attachment, .doi, .metadata, .note, .url:
+            return delegate.process(tapAction: action)
+
+        case .selectItem, .deselectItem:
+            // Selection actions are returned in editing mode. There VoiceOver selects a cell by double tapping it, which goes through `didSelectItemAt`/`didDeselectItemAt`:
+            // the collection view has already changed the cell's selection and the action only syncs the view model with it. Here the cell's selection doesn't change,
+            // so performing the action would change the view model selection without the collection view showing it.
+            return false
+        }
     }
 }
 

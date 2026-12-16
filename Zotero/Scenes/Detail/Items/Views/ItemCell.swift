@@ -35,6 +35,10 @@ final class ItemCell: UICollectionViewListCell {
     private var subtitleAnimator: UIViewPropertyAnimator?
     private var subtitlePrefix: String = ""
     private var subtitleAnimationSuffixDotCount = 0
+    private lazy var openItemAction = UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openItem, actionHandler: { [weak self] _ in
+        guard let self else { return false }
+        return actionDelegate?.itemCellDidRequestOpen(self) ?? false
+    })
 
     override func prepareForReuse() {
         super.prepareForReuse()
@@ -54,7 +58,6 @@ final class ItemCell: UICollectionViewListCell {
         super.init(frame: frame)
 
         setupViews()
-        setupAccessibilityActions()
         observeTraitChanges()
 
         if #available(iOS 26.0.0, *) {
@@ -212,14 +215,6 @@ final class ItemCell: UICollectionViewListCell {
             NSLayoutConstraint.activate(constraints)
         }
 
-        func setupAccessibilityActions() {
-            let openItemAction = UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openItem, actionHandler: { [weak self] _ in
-                guard let self else { return false }
-                return actionDelegate?.itemCellDidRequestOpen(self) ?? false
-            })
-            accessibilityCustomActions = [openItemAction]
-        }
-
         func observeTraitChanges() {
             registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance) { (cell: Self, _: UITraitCollection) in
                 cell.setNeedsUpdateConfiguration()
@@ -289,6 +284,7 @@ final class ItemCell: UICollectionViewListCell {
             }))
         }
         self.accessories = accessories
+        accessibilityCustomActions = item.hasOpenAction ? [openItemAction] : nil
         typeImageView.image = UIImage(named: item.typeIconName)?.withRenderingMode(item.iconRenderingMode)
         typeImageView.tintColor = Asset.Colors.zoteroBlueWithDarkMode.color
         if item.title.string.isEmpty {
