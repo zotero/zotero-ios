@@ -154,8 +154,6 @@ final class Defaults {
     @CodableUserDefault(key: "HtmlEpubReaderSettings", defaultValue: HtmlEpubSettings.default, encoder: Defaults.jsonEncoder, decoder: Defaults.jsonDecoder, defaults: .standard)
     var htmlEpubSettings: HtmlEpubSettings
 
-    /// Scale the user set as default, keyed by reader document type (`epub`, `snapshot`). Used for documents without their
-    /// own scale, and by reset zoom.
     @UserDefault(key: "HtmlEpubReaderDefaultScales", defaultValue: [:])
     var htmlEpubDefaultScales: [String: Double]
 

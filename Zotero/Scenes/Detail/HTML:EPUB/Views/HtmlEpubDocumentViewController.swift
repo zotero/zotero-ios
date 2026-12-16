@@ -589,7 +589,6 @@ class HtmlEpubDocumentViewController: UIViewController {
                 javascript += ", url: '\(url.absoluteString.replacingOccurrences(of: "'", with: #"\'"#))'"
             }
             javascript += ", annotations: \(data.annotationsJson), colorScheme: '\(appearance.htmlEpubValue)', \(appearance.htmlEpubThemeOption)"
-            // A document without its own scale opens at the default one.
             javascript += ", defaultScale: \(data.defaultScale)"
             var viewState: [String] = []
             if let scale = data.scale {

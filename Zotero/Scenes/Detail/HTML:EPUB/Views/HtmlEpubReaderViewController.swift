@@ -709,7 +709,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         let sections = viewModel.state.settings.createMenuSections { [weak self] settings in
             self?.set(settings: settings)
         }
-        // Both apply only when the scale differs from the default.
         var zoomAttributes: UIMenuElement.Attributes = .keepsMenuPresented
         if !viewModel.state.canZoomReset {
             zoomAttributes.insert(.disabled)
@@ -719,7 +718,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
                 self?.viewModel.process(action: .resetZoom)
             }
         ]
-        // Standalone reading mode has no default scale.
         if !viewModel.state.kind.isStandaloneReadingMode {
             actions.append(UIAction(title: L10n.Reader.Settings.Zoom.setDefault, image: UIImage(systemName: "pin"), attributes: zoomAttributes) { [weak self] _ in
                 self?.viewModel.process(action: .setDefaultScale)

@@ -461,7 +461,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             state.defaultScale = scale
             state.changes = .defaultScale
         }
-        // The document is at the default scale now, so it follows the default from now on.
         storeScale(nil, in: viewModel)
     }
 
@@ -484,8 +483,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         // there, so neither page nor scale are written here.
         guard !viewModel.state.kind.isStandaloneReadingMode else { return }
 
-        // The view reports the scale it was created with too, so only a different scale is a zoom. A document at the
-        // default scale doesn't store its own, so that it follows later changes of the default.
         if let scale = state["scale"] as? Double, scale != viewModel.state.scale {
             update(viewModel: viewModel, notifyListeners: false) { state in
                 state.scale = scale

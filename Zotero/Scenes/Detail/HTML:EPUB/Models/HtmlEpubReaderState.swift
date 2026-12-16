@@ -96,7 +96,6 @@ struct HtmlEpubReaderState: ViewModelState {
         let page: Page?
         /// Page of the source document to open at in standalone reading mode, `nil` otherwise.
         let initialPageIndex: Int?
-        /// Scale stored for the document, `nil` if it uses `defaultScale`.
         let scale: Double?
         let defaultScale: Double
         let selectedAnnotationKey: String?
@@ -236,11 +235,8 @@ struct HtmlEpubReaderState: ViewModelState {
     var currentPage: PageInfo?
     var pagesCount: Int?
     var interfaceStyle: UIUserInterfaceStyle
-    /// Reader document type (`epub`, `snapshot`) of a loaded document, `nil` in standalone reading mode.
     var documentType: String?
-    /// Scale shown in the view, so that view state updates which don't change it aren't stored as zooms.
     var scale: Double
-    /// Scale of documents of this type without their own, which reset zoom returns to.
     var defaultScale: Double
     /// Whether the scale differs from the default, as reported by the view.
     var canZoomReset: Bool
