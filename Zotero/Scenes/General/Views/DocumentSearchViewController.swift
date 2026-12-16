@@ -41,7 +41,12 @@ struct DocumentSearchResult {
 protocol DocumentSearchHandler: AnyObject {
     var delegate: DocumentSearchDataSourceDelegate? { get set }
     var count: Int { get }
+    var isEmpty: Bool { get }
+    /// Index of the result the document currently shows, `nil` if there is none yet.
+    var currentIndex: Int? { get }
 
+    /// Index of the result to show first when stepping through results in `direction` while no result is current.
+    func startIndex(for direction: DocumentSearchViewController.Direction) -> Int
     func result(at index: Int) -> DocumentSearchResult?
     func search(for string: String)
     func select(index: Int)
@@ -49,6 +54,11 @@ protocol DocumentSearchHandler: AnyObject {
 }
 
 final class DocumentSearchViewController: UIViewController {
+    enum Direction {
+        case next
+        case previous
+    }
+
     private static let cellId = "SearchCell"
     private let disposeBag: DisposeBag
 
@@ -56,6 +66,9 @@ final class DocumentSearchViewController: UIViewController {
     private weak var tableView: UITableView!
     private weak var searchBar: UISearchBar!
     private var footerLabel: UILabel!
+    var hasResults: Bool {
+        return !handler.isEmpty
+    }
 
     var text: String? {
         didSet {
@@ -70,7 +83,11 @@ final class DocumentSearchViewController: UIViewController {
     }
 
     override var keyCommands: [UIKeyCommand]? {
-        [.init(title: L10n.Pdf.Search.dismiss, action: #selector(dismissSearch), input: UIKeyCommand.inputEscape)]
+        [
+            .init(title: L10n.Pdf.Search.dismiss, action: #selector(dismissSearch), input: UIKeyCommand.inputEscape),
+            .init(title: L10n.Pdf.Search.findNext, action: #selector(selectNextResult), input: "g", modifierFlags: .command),
+            .init(title: L10n.Pdf.Search.findPrevious, action: #selector(selectPreviousResult), input: "g", modifierFlags: [.command, .shift])
+        ]
     }
 
     init(text: String?, handler: DocumentSearchHandler) {
@@ -159,6 +176,13 @@ final class DocumentSearchViewController: UIViewController {
         searchBar.becomeFirstResponder()
     }
 
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        // The popover has its final size only now. Scroll the current row to the top, so that it stays visible when the
+        // on-screen keyboard shrinks the popover.
+        selectCurrentRow(animated: false, scrollPosition: .top)
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         handler.cancel()
@@ -172,6 +196,53 @@ final class DocumentSearchViewController: UIViewController {
 
     @objc private func dismissSearch() {
         dismiss(animated: true)
+    }
+
+    @objc private func selectNextResult() {
+        selectResult(.next)
+    }
+
+    @objc private func selectPreviousResult() {
+        selectResult(.previous)
+    }
+
+    /// Shows the next or previous result in the document, wrapping around at either end. Without a current result, starts from the one the handler picks.
+    func selectResult(_ direction: Direction) {
+        let count = handler.count
+        guard count > 0 else { return }
+        let index: Int
+        if let currentIndex = handler.currentIndex, currentIndex < count {
+            switch direction {
+            case .next:
+                index = (currentIndex + 1) % count
+
+            case .previous:
+                index = (currentIndex - 1 + count) % count
+            }
+        } else {
+            index = handler.startIndex(for: direction)
+        }
+        handler.select(index: index)
+        selectCurrentRow(animated: true, scrollPosition: .middle)
+    }
+
+    /// Highlights the row of the current result.
+    private func selectCurrentRow(animated: Bool, scrollPosition: UITableView.ScrollPosition) {
+        guard isViewLoaded else { return }
+        guard let index = handler.currentIndex, index < tableView.numberOfRows(inSection: 0) else {
+            if let selected = tableView.indexPathForSelectedRow {
+                tableView.deselectRow(at: selected, animated: false)
+            }
+            return
+        }
+        let indexPath = IndexPath(row: index, section: 0)
+        tableView.selectRow(at: indexPath, animated: animated, scrollPosition: .none)
+        guard scrollPosition != .none else { return }
+        // Rows size themselves, so scrolling to a row which wasn't laid out yet lands on an estimated offset. Scroll again
+        // once the rows around it are laid out.
+        tableView.scrollToRow(at: indexPath, at: scrollPosition, animated: false)
+        tableView.layoutIfNeeded()
+        tableView.scrollToRow(at: indexPath, at: scrollPosition, animated: false)
     }
 }
 
@@ -221,5 +292,7 @@ extension DocumentSearchViewController: DocumentSearchDataSourceDelegate {
     
     func dataChanged() {
         tableView.reloadData()
+        // Reloading drops the selection. Keep the current result highlighted without moving the list under the user.
+        selectCurrentRow(animated: false, scrollPosition: .none)
     }
 }

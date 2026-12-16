@@ -17,6 +17,8 @@ import UIKit
 final class DocumentKeyCommandsHandler {
     enum Action {
         case search
+        case findNext
+        case findPrevious
         case navigateBack
         case navigateForward
         // Speech
@@ -41,6 +43,7 @@ final class DocumentKeyCommandsHandler {
         let isSpeechActive: Bool
         let hasBackActions: Bool
         let hasForwardActions: Bool
+        let hasSearchResults: Bool
     }
 
     static let actionSelector = #selector(DocumentKeyCommandResponder.handleDocumentKeyCommand(_:))
@@ -48,9 +51,7 @@ final class DocumentKeyCommandsHandler {
     var onAction: ((Action) -> Void)?
 
     func createKeyCommands(parameters: Parameters) -> [UIKeyCommand] {
-        var commands: [UIKeyCommand] = [
-            command(.search, title: L10n.Pdf.Search.title, input: "f", modifierFlags: .command)
-        ]
+        var commands = searchKeyCommands(hasSearchResults: parameters.hasSearchResults)
         if parameters.hasBackActions {
             commands.append(command(.navigateBack, title: L10n.back, input: "[", modifierFlags: .command))
             if !parameters.isHighlighterOverlayVisible {
@@ -67,6 +68,17 @@ final class DocumentKeyCommandsHandler {
             commands += highlighterKeyCommands()
         } else if parameters.isSpeechActive {
             commands += speechKeyCommands()
+        }
+        return commands
+    }
+
+    func searchKeyCommands(hasSearchResults: Bool) -> [UIKeyCommand] {
+        var commands: [UIKeyCommand] = [
+            command(.search, title: L10n.Pdf.Search.title, input: "f", modifierFlags: .command)
+        ]
+        if hasSearchResults {
+            commands.append(command(.findNext, title: L10n.Pdf.Search.findNext, input: "g", modifierFlags: .command))
+            commands.append(command(.findPrevious, title: L10n.Pdf.Search.findPrevious, input: "g", modifierFlags: [.command, .shift]))
         }
         return commands
     }
@@ -115,6 +127,8 @@ final class DocumentKeyCommandsHandler {
     private static func identifier(for action: Action) -> String {
         switch action {
         case .search: return "search"
+        case .findNext: return "findNext"
+        case .findPrevious: return "findPrevious"
         case .navigateBack: return "navigateBack"
         case .navigateForward: return "navigateForward"
         case .speechForwardByParagraph: return "speechForwardByParagraph"
@@ -139,6 +153,8 @@ final class DocumentKeyCommandsHandler {
         }
         switch identifier {
         case "search": return .search
+        case "findNext": return .findNext
+        case "findPrevious": return .findPrevious
         case "navigateBack": return .navigateBack
         case "navigateForward": return .navigateForward
         case "speechForwardByParagraph": return .speechForwardByParagraph

@@ -16,6 +16,7 @@ final class PDFSearchHandler: NSObject {
 
     private var currentSearch: TextSearch?
     private var results: [SearchResult]
+    private(set) var currentIndex: Int?
     weak var delegate: DocumentSearchDataSourceDelegate?
 
     init(document: PSPDFKit.Document, documentController: PDFDocumentViewController) {
@@ -29,6 +30,22 @@ final class PDFSearchHandler: NSObject {
 extension PDFSearchHandler: DocumentSearchHandler {
     var count: Int {
         return results.count
+    }
+
+    var isEmpty: Bool {
+        return results.isEmpty
+    }
+
+    func startIndex(for direction: DocumentSearchViewController.Direction) -> Int {
+        // Start from the result closest to the visible page, like the desktop reader does.
+        let page = documentController.currentPage
+        switch direction {
+        case .next:
+            return results.firstIndex(where: { $0.pageIndex >= page }) ?? 0
+
+        case .previous:
+            return results.lastIndex(where: { $0.pageIndex <= page }) ?? (results.count - 1)
+        }
     }
 
     func result(at index: Int) -> DocumentSearchResult? {
@@ -53,6 +70,7 @@ extension PDFSearchHandler: DocumentSearchHandler {
 
     func select(index: Int) {
         guard index < results.count else { return }
+        currentIndex = index
         documentController.highlightSelectedSearchResult(results[index])
     }
 
@@ -60,6 +78,7 @@ extension PDFSearchHandler: DocumentSearchHandler {
         cancel()
         delegate?.stopSearchLoadingIndicator()
         self.results = results
+        currentIndex = nil
         documentController.highlightSearchResults(results)
         delegate?.dataChanged()
     }
