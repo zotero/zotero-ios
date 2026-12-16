@@ -2089,7 +2089,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         var updatedKeys: [PDFReaderAnnotationKey] = []
         // Collect modified, deleted and inserted annotations to update the `Document`
         // Document annotations with their database annotation.
-        var updatedPdfAnnotations: [(PSPDFKit.Annotation, PDFDatabaseAnnotation)] = []
+        var updatedPdfAnnotations: [(PSPDFKit.Annotation, PDFDatabaseAnnotation, isSyncChange: Bool)] = []
         var deletedPdfAnnotations: [PSPDFKit.Annotation] = []
         var insertedPdfAnnotations: [PSPDFKit.Annotation] = []
         // Keys of cached previews of annotations which are not loaded in the document, but changed remotely.
@@ -2168,7 +2168,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             }
             DDLogInfo("PDFReaderActionHandler: update PDF annotation")
             for pdfAnnotation in partAnnotations {
-                updatedPdfAnnotations.append((pdfAnnotation, annotation))
+                updatedPdfAnnotations.append((pdfAnnotation, annotation, item.changeType == .sync))
             }
         }
 
@@ -2316,7 +2316,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         // to be translated back to the database.
         pdfDisposeBag = DisposeBag()
         // Update annotations in `Document`
-        for (pdfAnnotation, annotation) in updatedPdfAnnotations {
+        for (pdfAnnotation, annotation, isSyncChange) in updatedPdfAnnotations {
             update(
                 pdfAnnotation: pdfAnnotation,
                 with: annotation,
@@ -2324,7 +2324,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 libraryId: viewModel.state.library.identifier,
                 appearance: viewModel.state.appearance,
                 boundingBoxConverter: boundingBoxConverter,
-                includeContents: annotation.key != editedCommentKey
+                includeContents: annotation.key != editedCommentKey,
+                deletingOtherAppearances: isSyncChange
             )
         }
         // Remove annotations from `Document`
@@ -2459,6 +2460,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
     /// Applies properties of database annotation to document annotation, those which differ, and notifies about the changes.
     /// Not used for changes still being written from this document, the document is ahead of the database for those.
+    /// - parameter deletingOtherAppearances: `true` for sync changes, so that cached previews in other appearances are deleted. User changes come from
+    /// another reader, which already deleted them and rendered its own preview.
     private func update(
         pdfAnnotation: PSPDFKit.Annotation,
         with annotation: PDFDatabaseAnnotation,
@@ -2466,7 +2469,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         libraryId: LibraryIdentifier,
         appearance: Appearance,
         boundingBoxConverter: AnnotationBoundingBoxConverter,
-        includeContents: Bool
+        includeContents: Bool,
+        deletingOtherAppearances: Bool
     ) {
         let changes = Self.reconcileProperties(
             of: pdfAnnotation,
@@ -2478,7 +2482,14 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
         guard !changes.isEmpty else { return }
 
-        annotationPreviewController.store(for: pdfAnnotation, parentKey: parentKey, libraryId: libraryId, appearance: appearance, notify: true, deletingOtherAppearances: true)
+        annotationPreviewController.store(
+            for: pdfAnnotation,
+            parentKey: parentKey,
+            libraryId: libraryId,
+            appearance: appearance,
+            notify: true,
+            deletingOtherAppearances: deletingOtherAppearances
+        )
 
         NotificationCenter.default.post(
             name: NSNotification.Name.PSPDFAnnotationChanged,
