@@ -61,6 +61,8 @@ final class RItem: Object {
         "tags"
     ]
     static let observableKeypathsForItemDetail: [String] = ["version", "changeType", "children.version"]
+    // `key` never changes, so only insertions and deletions are reported.
+    static let observableKeypathsForCount: [String] = ["key"]
 
     @Persisted(indexed: true) var key: String
     @Persisted var rawType: String
