@@ -32,6 +32,8 @@ final class CheckboxButton: UIButton {
         var configuration = UIButton.Configuration.plain()
         if useLayerBackground {
             configuration.cornerStyle = .fixed
+            // Keep the configuration's selected fill from covering the layer.
+            configuration.background.backgroundColor = .clear
             layer.masksToBounds = true
         } else {
             configuration.cornerStyle = cornerStyle
@@ -48,17 +50,19 @@ final class CheckboxButton: UIButton {
         configurationUpdateHandler = { button in
             guard let button = button as? CheckboxButton, var configuration = button.configuration else { return }
             let bgColor = button.isSelected ? button.selectedBackgroundColor : button.deselectedBackgroundColor
-            let tintColor = button.isSelected ? button.selectedTintColor : button.deselectedTintColor
             if button.useLayerBackground {
-                button.layer.backgroundColor = bgColor.cgColor
-                configuration.baseForegroundColor = tintColor
-                button.configuration = configuration
+                // A layer color doesn't adapt to the interface style by itself, so it's resolved with the button's traits.
+                button.layer.backgroundColor = bgColor.resolvedColor(with: button.traitCollection).cgColor
             } else {
-                var background = configuration.background
-                background.backgroundColor = bgColor
-                configuration.background = background
-                configuration.baseForegroundColor = tintColor
-                button.configuration = configuration
+                configuration.background.backgroundColor = bgColor
+            }
+            configuration.baseForegroundColor = button.isSelected ? button.selectedTintColor : button.deselectedTintColor
+            button.configuration = configuration
+        }
+
+        if useLayerBackground {
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (button: CheckboxButton, _: UITraitCollection) in
+                button.setNeedsUpdateConfiguration()
             }
         }
     }
@@ -72,14 +76,5 @@ final class CheckboxButton: UIButton {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-}
-
-extension UIBarButtonItem {
-    /// The `CheckboxButton` backing a custom-view bar button, whether the custom view is the checkbox itself or a
-    /// container wrapping it (e.g. when padded to the standard bar button footprint).
-    var checkboxButton: CheckboxButton? {
-        if let checkbox = customView as? CheckboxButton { return checkbox }
-        return customView?.subviews.compactMap({ $0 as? CheckboxButton }).first
     }
 }

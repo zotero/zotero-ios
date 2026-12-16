@@ -44,7 +44,7 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
     }
 
     let navbarButtonTag = 4
-    /// Size of the headphones checkbox capsule itself.
+    /// Size of the headphones button itself.
     private let navbarHeadphonesButtonSize: CGFloat = 38
     /// Transparent horizontal padding added around the capsule so the bar button matches the standard bar button
     /// footprint and lines up evenly with the system bar buttons next to it.
@@ -52,7 +52,7 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
         max(0, (CheckboxButton.standardNavigationBarButtonSize - navbarHeadphonesButtonSize) / 2)
     }
     private weak var navbarItemContainer: UIView?
-    private weak var navbarHeadphonesButtonRef: CheckboxButton?
+    private weak var navbarHeadphonesButtonRef: UIButton?
     private weak var navbarHeadphonesWarningDot: UIView?
     private weak var navbarBridgeView: UIView?
     private var navbarContainerTrailingConstraint: NSLayoutConstraint?
@@ -376,18 +376,10 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
             return createPlainItem()
         }
 
-        let button = CheckboxButton(
-            image: UIImage(systemName: "headphones", withConfiguration: UIImage.SymbolConfiguration(scale: .large))?.withRenderingMode(.alwaysTemplate),
-            contentInsets: NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8),
-            cornerStyle: .capsule
-        )
+        let button = createHeadphonesButton()
         button.translatesAutoresizingMaskIntoConstraints = false
         button.showsLargeContentViewer = true
         button.accessibilityLabel = L10n.Accessibility.Speech.showSpeech
-        button.deselectedBackgroundColor = .clear
-        button.deselectedTintColor = isEnabled ? Asset.Colors.zoteroBlueWithDarkMode.color : .gray
-        button.selectedBackgroundColor = Asset.Colors.zoteroBlue.color
-        button.selectedTintColor = .white
         button.isSelected = isSelected
         button.isEnabled = isEnabled
         button.addAction(
@@ -410,8 +402,7 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
         warningDot.isHidden = !showsRemainingTimeWarning(state: speechManager.state.value, remainingTime: speechManager.remainingTime.value)
         container.addSubview(warningDot)
 
-        // Pad the capsule horizontally so the bar button matches the standard bar button footprint and lines up
-        // evenly with the system bar buttons next to it (which have more surrounding padding than the tight capsule).
+        // Match the horizontal footprint of the system bar buttons next to it.
         let hPadding = navbarHeadphonesHorizontalPadding
         let trailing = container.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: hPadding)
         NSLayoutConstraint.activate([
@@ -435,6 +426,37 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
         navbarContainerTrailingConstraint = trailing
         return item
 
+        func createHeadphonesButton() -> UIButton {
+            let image = UIImage(systemName: "headphones", withConfiguration: UIImage.SymbolConfiguration(scale: .large))?.withRenderingMode(.alwaysTemplate)
+            if #available(iOS 26.0, *) {
+                // Tint the entire selected symbol on the shared glass so the headphones show the material underneath.
+                let selectedImage = UIImage(
+                    systemName: "headphones.circle.fill",
+                    withConfiguration: UIImage.SymbolConfiguration(pointSize: navbarHeadphonesButtonSize, weight: .regular, scale: .medium)
+                )?.withRenderingMode(.alwaysTemplate)
+                var configuration = UIButton.Configuration.plain()
+                configuration.automaticallyUpdateForSelection = false
+                configuration.background.backgroundColor = .clear
+                configuration.contentInsets = .zero
+                let button = UIButton(configuration: configuration)
+                button.configurationUpdateHandler = { button in
+                    button.configuration?.image = button.isSelected ? selectedImage : image
+                    button.tintColor = button.isSelected ? Asset.Colors.zoteroBlue.color : nil
+                }
+                return button
+            } else {
+                let button = CheckboxButton(
+                    image: image,
+                    contentInsets: NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8),
+                    cornerStyle: .capsule
+                )
+                button.deselectedTintColor = isEnabled ? Asset.Colors.zoteroBlueWithDarkMode.color : .gray
+                button.selectedBackgroundColor = Asset.Colors.zoteroBlue.color
+                button.selectedTintColor = .white
+                return button
+            }
+        }
+
         func createPlainItem() -> UIBarButtonItem {
             // The title isn't shown with the image, but is used by the overflow menu and the large content viewer. Both are also set on the item
             // itself, not only on its primary action, since the primary action is removed while the item shows a menu.
@@ -454,6 +476,12 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
             navbarPlainItem = item
             return item
         }
+    }
+
+    func enableReadAloudButton() {
+        navbarPlainItem?.isEnabled = true
+        (navbarHeadphonesButtonRef as? CheckboxButton)?.deselectedTintColor = Asset.Colors.zoteroBlueWithDarkMode.color
+        navbarHeadphonesButtonRef?.isEnabled = true
     }
 
     private func createToggleReadAloudAction() -> UIAction {
@@ -752,21 +780,26 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
 
             oldTrailing.isActive = false
 
-            let bridge = UIView()
-            bridge.translatesAutoresizingMaskIntoConstraints = false
-            bridge.backgroundColor = .systemGray6
-            container.insertSubview(bridge, belowSubview: button)
-            navbarBridgeView = bridge
+            // Only the pre-glass controls need a background joining them to the headphones.
+            if #unavailable(iOS 26.0) {
+                let bridge = UIView()
+                bridge.translatesAutoresizingMaskIntoConstraints = false
+                bridge.backgroundColor = .systemGray6
+                container.insertSubview(bridge, belowSubview: button)
+                navbarBridgeView = bridge
+                NSLayoutConstraint.activate([
+                    bridge.leadingAnchor.constraint(equalTo: button.centerXAnchor),
+                    bridge.topAnchor.constraint(equalTo: container.topAnchor),
+                    bridge.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+                    bridge.trailingAnchor.constraint(equalTo: button.trailingAnchor)
+                ])
+            }
 
             overlay.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(overlay)
 
             let newTrailing = container.trailingAnchor.constraint(equalTo: overlay.trailingAnchor)
             NSLayoutConstraint.activate([
-                bridge.leadingAnchor.constraint(equalTo: button.centerXAnchor),
-                bridge.topAnchor.constraint(equalTo: container.topAnchor),
-                bridge.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-                bridge.trailingAnchor.constraint(equalTo: button.trailingAnchor),
                 overlay.leadingAnchor.constraint(equalTo: button.trailingAnchor),
                 overlay.topAnchor.constraint(equalTo: container.topAnchor),
                 overlay.bottomAnchor.constraint(equalTo: container.bottomAnchor),

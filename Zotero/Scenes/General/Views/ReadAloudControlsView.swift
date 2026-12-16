@@ -104,9 +104,11 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
             trailingAnchor.constraint(equalTo: outerStack.trailingAnchor, constant: 8),
             bottomAnchor.constraint(equalTo: outerStack.bottomAnchor)
         ])
-        backgroundColor = .systemGray6
-        layer.cornerRadius = 19
-        layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
+        if #unavailable(iOS 26.0) {
+            backgroundColor = .systemGray6
+            layer.cornerRadius = 19
+            layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
+        }
         heightConstraint = height
     }
 
