@@ -47,6 +47,7 @@ final class Controllers {
     private var apiKey: String?
     private var sessionCancellable: AnyCancellable?
     private(set) var didInitialize: Bool
+    private var pendingBackgroundSessionEvents: [(identifier: String, completionHandler: () -> Void)] = []
     /// Whether session initialization waits for the device to be unlocked, since the keychain can't be read before that
     /// (e.g. when the app is launched by CarPlay while locked).
     @Published private(set) var isWaitingForDeviceUnlock = false
@@ -123,6 +124,7 @@ final class Controllers {
                     self?.startApp()
                 }
                 self?.didInitialize = true
+                self?.handlePendingBackgroundSessionEvents()
             }
         }
     }
@@ -144,7 +146,28 @@ final class Controllers {
         userControllers?.disableSync(apiKey: nil)
     }
 
+    func handleEventsForBackgroundURLSession(with identifier: String, completionHandler: @escaping () -> Void) {
+        guard didInitialize else {
+            pendingBackgroundSessionEvents.append((identifier, completionHandler))
+            return
+        }
+        guard let userControllers else {
+            completionHandler()
+            return
+        }
+        guard !userControllers.fileDownloader.handleEventsForBackgroundURLSession(with: identifier, completionHandler: completionHandler) else { return }
+        userControllers.backgroundUploadObserver.handleEventsForBackgroundURLSession(with: identifier, completionHandler: completionHandler)
+    }
+
     // MARK: - Actions
+
+    private func handlePendingBackgroundSessionEvents() {
+        let events = pendingBackgroundSessionEvents
+        pendingBackgroundSessionEvents = []
+        for (identifier, completionHandler) in events {
+            handleEventsForBackgroundURLSession(with: identifier, completionHandler: completionHandler)
+        }
+    }
 
     private func startApp() {
         translatorsAndStylesController.update()
