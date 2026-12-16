@@ -18,6 +18,21 @@ class TagFilterViewController: UIViewController {
         case filterScreen
     }
 
+    private struct PendingLoad {
+        let filters: [ItemsFilter]
+        let collectionId: CollectionIdentifier
+        let libraryId: LibraryIdentifier
+    }
+
+    private final class WindowObservingView: UIView {
+        var windowDidChange: (() -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            windowDidChange?()
+        }
+    }
+
     private(set) weak var searchBar: UISearchBar!
     private weak var collectionView: UICollectionView!
     private weak var searchBarTopConstraint: NSLayoutConstraint!
@@ -32,6 +47,7 @@ class TagFilterViewController: UIViewController {
     private let viewModel: ViewModel<TagFilterActionHandler>
     private let context: Context
     private let disposeBag: DisposeBag
+    private var pendingLoad: PendingLoad?
 
     init(viewModel: ViewModel<TagFilterActionHandler>, context: Context) {
         self.viewModel = viewModel
@@ -43,6 +59,14 @@ class TagFilterViewController: UIViewController {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func loadView() {
+        let view = WindowObservingView()
+        view.windowDidChange = { [weak self] in
+            self?.loadPendingIfVisible()
+        }
+        self.view = view
     }
 
     override func viewDidLoad() {
@@ -349,6 +373,13 @@ extension TagFilterViewController: ItemsTagFilterDelegate {
     }
 
     func itemsDidChange(filters: [ItemsFilter], collectionId: CollectionIdentifier, libraryId: LibraryIdentifier) {
-        viewModel.process(action: .load(itemFilters: filters, collectionId: collectionId, libraryId: libraryId))
+        pendingLoad = PendingLoad(filters: filters, collectionId: collectionId, libraryId: libraryId)
+        loadPendingIfVisible()
+    }
+
+    private func loadPendingIfVisible() {
+        guard let pendingLoad, viewIfLoaded?.window != nil else { return }
+        self.pendingLoad = nil
+        viewModel.process(action: .load(itemFilters: pendingLoad.filters, collectionId: pendingLoad.collectionId, libraryId: pendingLoad.libraryId))
     }
 }
