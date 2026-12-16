@@ -23,4 +23,5 @@ enum CollectionsAction {
     case loadItemKeysForBibliography(Collection)
     case downloadAttachments(CollectionIdentifier)
     case removeDownloads(CollectionIdentifier)
+    case cancelDownloads(CollectionIdentifier)
 }

@@ -12,6 +12,7 @@ final class ExpandableCollectionsCollectionViewHandler: NSObject {
     private let collectionsSection: Int = 0
     private weak var collectionView: UICollectionView?
     private unowned let dbStorage: DbStorage
+    private unowned let attachmentDownloader: AttachmentDownloader
     private unowned let viewModel: ViewModel<CollectionsActionHandler>
 
     private var dataSource: UICollectionViewDiffableDataSource<Int, Collection>!
@@ -31,9 +32,16 @@ final class ExpandableCollectionsCollectionViewHandler: NSObject {
         return self.dataSource.snapshot(for: self.collectionsSection).rootItems.contains(where: { $0.identifier == self.viewModel.state.selectedCollectionId })
     }
 
-    init(collectionView: UICollectionView, dbStorage: DbStorage, viewModel: ViewModel<CollectionsActionHandler>, splitDelegate: SplitControllerDelegate?) {
+    init(
+        collectionView: UICollectionView,
+        dbStorage: DbStorage,
+        attachmentDownloader: AttachmentDownloader,
+        viewModel: ViewModel<CollectionsActionHandler>,
+        splitDelegate: SplitControllerDelegate?
+    ) {
         self.collectionView = collectionView
         self.dbStorage = dbStorage
+        self.attachmentDownloader = attachmentDownloader
         self.viewModel = viewModel
         self.splitDelegate = splitDelegate
 
@@ -202,6 +210,9 @@ extension ExpandableCollectionsCollectionViewHandler: UICollectionViewDelegate {
 
                 if !isCollectionEmpty(collection, dbStorage: dbStorage) {
                     actions.insert(contentsOf: [downloadAttachmentsAction(for: collection.identifier, in: viewModel), removeDownloadsAction(for: collection.identifier, in: viewModel)], at: 0)
+                    if let cancel = cancelDownloadsActionIfNeeded(for: collection.identifier, in: viewModel) {
+                        actions.insert(cancel, at: 2)
+                    }
                 }
 
             case .custom(let type):
@@ -219,6 +230,9 @@ extension ExpandableCollectionsCollectionViewHandler: UICollectionViewDelegate {
 
                 case .publications, .all, .unfiled, .recentlyRead:
                     actions.insert(downloadAttachmentsAction(for: collection.identifier, in: viewModel), at: 0)
+                    if let cancel = cancelDownloadsActionIfNeeded(for: collection.identifier, in: viewModel) {
+                        actions.insert(cancel, at: 2)
+                    }
                 }
 
             case .search:
@@ -252,6 +266,20 @@ extension ExpandableCollectionsCollectionViewHandler: UICollectionViewDelegate {
             func removeDownloadsAction(for identifier: CollectionIdentifier, in viewModel: ViewModel<CollectionsActionHandler>) -> UIAction {
                 UIAction(title: L10n.Collections.deleteAttachmentFiles, image: UIImage(systemName: "arrow.down.circle.dotted")) { [weak viewModel] _ in
                     viewModel?.process(action: .removeDownloads(identifier))
+                }
+            }
+
+            func cancelDownloadsActionIfNeeded(for identifier: CollectionIdentifier, in viewModel: ViewModel<CollectionsActionHandler>) -> UIAction? {
+                let keys = try? CollectionsActionHandler.downloadKeys(
+                    in: identifier,
+                    libraryId: viewModel.state.library.identifier,
+                    attachmentDownloader: attachmentDownloader,
+                    dbStorage: dbStorage,
+                    queue: .main
+                )
+                guard let keys, !keys.isEmpty else { return nil }
+                return UIAction(title: L10n.Collections.cancelDownloads, image: UIImage(systemName: "xmark.circle")) { [weak viewModel] _ in
+                    viewModel?.process(action: .cancelDownloads(identifier))
                 }
             }
         }
