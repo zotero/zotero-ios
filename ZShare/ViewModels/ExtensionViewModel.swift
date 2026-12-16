@@ -424,6 +424,8 @@ final class ExtensionViewModel {
         self.syncController.start(type: .collectionsOnly, libraries: .all, retryAttempt: 0)
         DDLogInfo("ExtensionViewModel: load extension item")
         self.loadAttachment(from: extensionItem)
+            // `NSItemProvider` calls back on a background thread, but processing drives `WKWebView`, which WebKit only allows on the main thread.
+            .observe(on: MainScheduler.instance)
             .subscribe(onSuccess: { [weak self] attachment in
                 self?.process(attachment: attachment)
             }, onFailure: { [weak self] error in

@@ -138,6 +138,8 @@ final class TranslationWebViewHandler: WebViewHandler {
             DDLogInfo("TranslationWebViewHandler: load translators")
             return self.translatorsController.translators(matching: url.absoluteString)
         }
+        // Translators come on a background queue when they were being updated, and the web view must only be used on the main thread.
+        .observe(on: MainScheduler.instance)
         .flatMap { translators -> Single<Any> in
             DDLogInfo("TranslationWebViewHandler: encode translators")
             let encodedTranslators = WebViewEncoder.encodeAsJSONForJavascript(translators)

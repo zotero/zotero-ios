@@ -73,6 +73,8 @@ final class LookupWebViewHandler: WebViewHandler {
                 DDLogInfo("LookupWebViewHandler: load translators")
                 return self.translatorsController.translators(types: self.types)
             }
+            // Translators come on a background queue when they were being updated, and the web view must only be used on the main thread.
+            .observe(on: MainScheduler.instance)
             .flatMap { translators -> Single<Any> in
                 DDLogInfo("LookupWebViewHandler: encode translators")
                 var encodedTranslators: String = ""
