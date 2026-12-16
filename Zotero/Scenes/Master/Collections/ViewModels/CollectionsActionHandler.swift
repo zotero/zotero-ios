@@ -322,10 +322,11 @@ final class CollectionsActionHandler: ViewModelActionHandler, BackgroundDbProces
             in viewModel: ViewModel<CollectionsActionHandler>,
             handler: CollectionsActionHandler
         ) -> NotificationToken {
-            return results.observe({ [weak handler, weak viewModel] changes in
+            return results.observe(keyPaths: RItem.observableKeypathsForCount, { [weak handler, weak viewModel] changes in
                 guard let handler, let viewModel else { return }
                 switch changes {
-                case .update(let objects, _, _, _):
+                case .update(let objects, let deletions, let insertions, _):
+                    guard !deletions.isEmpty || !insertions.isEmpty else { return }
                     let itemsCount = objects.count
                     switch customType {
                     case .trash:
@@ -368,10 +369,11 @@ final class CollectionsActionHandler: ViewModelActionHandler, BackgroundDbProces
         }
 
         func observeTrashedCollectionCount(in results: Results<RCollection>, in viewModel: ViewModel<CollectionsActionHandler>, handler: CollectionsActionHandler) -> NotificationToken {
-            return results.observe({ [weak handler, weak viewModel] changes in
+            return results.observe(keyPaths: RCollection.observableKeypathsForCount, { [weak handler, weak viewModel] changes in
                 guard let handler, let viewModel else { return }
                 switch changes {
-                case .update(let objects, _, _, _):
+                case .update(let objects, let deletions, let insertions, _):
+                    guard !deletions.isEmpty || !insertions.isEmpty else { return }
                     let collectionsCount = objects.count
                     updateTrashCount(itemsCount: nil, collectionsCount: collectionsCount, in: viewModel, handler: handler)
 

@@ -29,6 +29,8 @@ extension RCollectionChanges {
 
 final class RCollection: Object {
     static let observableKeypathsForList: [String] = ["name", "parentKey", "items", "trash", "showsInCarPlay"]
+    // `key` never changes, so only insertions and deletions are reported.
+    static let observableKeypathsForCount: [String] = ["key"]
 
     @Persisted(indexed: true) var key: String
     @Persisted var name: String
