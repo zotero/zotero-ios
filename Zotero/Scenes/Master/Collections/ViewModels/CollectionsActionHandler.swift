@@ -75,7 +75,36 @@ final class CollectionsActionHandler: ViewModelActionHandler, BackgroundDbProces
 
         case .removeDownloads(let identifier):
             removeDownloads(in: identifier, viewModel: viewModel)
+
+        case .cancelDownloads(let identifier):
+            cancelDownloads(in: identifier, viewModel: viewModel)
         }
+    }
+
+    private func cancelDownloads(in collectionId: CollectionIdentifier, viewModel: ViewModel<CollectionsActionHandler>) {
+        let libraryId = viewModel.state.library.identifier
+        backgroundQueue.async { [weak self] in
+            guard let self else { return }
+            do {
+                let keys = try Self.downloadKeys(in: collectionId, libraryId: libraryId, attachmentDownloader: attachmentDownloader, dbStorage: dbStorage, queue: backgroundQueue)
+                attachmentDownloader.cancel(keys: keys, libraryId: libraryId)
+            } catch let error {
+                DDLogError("CollectionsActionHandler: cancel downloads - \(error)")
+            }
+        }
+    }
+
+    static func downloadKeys(
+        in collectionId: CollectionIdentifier,
+        libraryId: LibraryIdentifier,
+        attachmentDownloader: AttachmentDownloader,
+        dbStorage: DbStorage,
+        queue: DispatchQueue
+    ) throws -> Set<String> {
+        let keys = attachmentDownloader.downloadKeys(in: libraryId)
+        guard !keys.isEmpty, collectionId != .custom(.all) else { return keys }
+        let attachments = try dbStorage.perform(request: ReadAllAttachmentsFromCollectionDbRequest(collectionId: collectionId, libraryId: libraryId), on: queue)
+        return Set(attachments.filter(.keys(keys, in: libraryId)).map({ $0.key }))
     }
 
     private func downloadAttachments(in collectionId: CollectionIdentifier, viewModel: ViewModel<CollectionsActionHandler>) {
