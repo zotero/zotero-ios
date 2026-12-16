@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import UIKit
 
 import CocoaLumberjackSwift
 import RealmSwift
@@ -17,6 +18,8 @@ enum RealmDbError: Error {
 
 final class RealmDbStorage {
     fileprivate let config: Realm.Configuration
+    private let didOpenLock = NSLock()
+    private var didOpen = false
 
     init(config: Realm.Configuration) {
         self.config = config
@@ -39,19 +42,29 @@ final class RealmDbStorage {
             return try body()
         }
     }
+
+    // Only the first open in a run can migrate, so only it needs a background task.
+    fileprivate func createCoordinator(on queue: DispatchQueue) throws -> RealmDbCoordinator {
+        let isFirstOpen = didOpenLock.withLock { !didOpen }
+        let coordinator = try RealmDbCoordinator(configuration: config, queue: queue, isFirstOpen: isFirstOpen)
+        if isFirstOpen {
+            didOpenLock.withLock { didOpen = true }
+        }
+        return coordinator
+    }
 }
 
 extension RealmDbStorage: DbStorage {
     func perform(on queue: DispatchQueue, with coordinatorAction: (DbCoordinator) throws -> Void) throws {
         try self.performInAutoreleasepoolIfNeeded {
-            let coordinator = try RealmDbCoordinator(configuration: self.config, queue: queue)
+            let coordinator = try createCoordinator(on: queue)
             try coordinatorAction(coordinator)
         }
     }
 
     func perform(on queue: DispatchQueue, refreshRealm: Bool, invalidateRealm: Bool, with coordinatorAction: (DbCoordinator) throws -> Void) throws {
         try self.performInAutoreleasepoolIfNeeded {
-            let coordinator = try RealmDbCoordinator(configuration: config, queue: queue)
+            let coordinator = try createCoordinator(on: queue)
             if refreshRealm {
                 coordinator.refresh()
             }
@@ -76,7 +89,7 @@ extension RealmDbStorage: DbStorage {
 
     func perform<Request>(request: Request, on queue: DispatchQueue, invalidateRealm: Bool, refreshRealm: Bool) throws -> Request.Response where Request: DbResponseRequest {
         return try self.performInAutoreleasepoolIfNeeded {
-            let coordinator = try RealmDbCoordinator(configuration: self.config, queue: queue)
+            let coordinator = try createCoordinator(on: queue)
             if refreshRealm {
                 coordinator.refresh()
             }
@@ -92,7 +105,7 @@ extension RealmDbStorage: DbStorage {
 
     func perform(request: DbRequest, on queue: DispatchQueue) throws {
         try self.performInAutoreleasepoolIfNeeded {
-            let coordinator = try RealmDbCoordinator(configuration: self.config, queue: queue)
+            let coordinator = try createCoordinator(on: queue)
             try coordinator.perform(request: request)
             // Since there is no result we can always invalidate realm to free memory
             coordinator.invalidate()
@@ -101,7 +114,7 @@ extension RealmDbStorage: DbStorage {
 
     func perform(writeRequests requests: [DbRequest], on queue: DispatchQueue) throws {
         try self.performInAutoreleasepoolIfNeeded {
-            let coordinator = try RealmDbCoordinator(configuration: self.config, queue: queue)
+            let coordinator = try createCoordinator(on: queue)
             try coordinator.perform(writeRequests: requests)
             // Since there is no result we can always invalidate realm to free memory
             coordinator.invalidate()
@@ -112,9 +125,38 @@ extension RealmDbStorage: DbStorage {
 struct RealmDbCoordinator {
     private let realm: Realm
 
-    init(configuration: Realm.Configuration, queue: DispatchQueue) throws {
+    init(configuration: Realm.Configuration, queue: DispatchQueue, isFirstOpen: Bool) throws {
         dispatchPrecondition(condition: .onQueue(queue))
-        self.realm = try Realm(configuration: configuration, queue: queue)
+        if isFirstOpen {
+            realm = try Self.inBackgroundTask {
+                try Realm(configuration: configuration, queue: queue)
+            }
+        } else {
+            realm = try Realm(configuration: configuration, queue: queue)
+        }
+    }
+}
+
+extension RealmDbCoordinator {
+    private static func inBackgroundTask<Result>(_ block: () throws -> Result) rethrows -> Result {
+        #if MAINAPP
+        // iOS kills the app (0xdead10cc) if it's suspended while holding the Realm write lock in the app group container.
+        let taskId = UIApplication.shared.beginBackgroundTask(withName: "org.zotero.RealmDbCoordinator") {
+            DDLogError("RealmDbCoordinator: background time expired")
+        }
+        defer {
+            if taskId != .invalid {
+                UIApplication.shared.endBackgroundTask(taskId)
+            }
+        }
+        #endif
+        return try block()
+    }
+
+    private func write<Result>(_ block: () throws -> Result) throws -> Result {
+        return try Self.inBackgroundTask {
+            try realm.write(block)
+        }
     }
 }
 
@@ -131,7 +173,7 @@ extension RealmDbCoordinator: DbCoordinator {
             return
         }
 
-        try self.realm.write {
+        try write {
             try request.process(in: self.realm)
         }
     }
@@ -146,7 +188,7 @@ extension RealmDbCoordinator: DbCoordinator {
             return try request.process(in: self.realm)
         }
 
-        return try self.realm.write {
+        return try write {
             return try request.process(in: self.realm)
         }
     }
@@ -166,7 +208,7 @@ extension RealmDbCoordinator: DbCoordinator {
             return
         }
 
-        try self.realm.write {
+        try write {
             for request in requests {
                 guard request.needsWrite else { continue }
                 try request.process(in: self.realm)
