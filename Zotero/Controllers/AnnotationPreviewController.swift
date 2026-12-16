@@ -159,7 +159,8 @@ extension AnnotationPreviewController {
     /// - parameter annotation: Area annotation for which the preview is to be cached.
     /// - parameter parentKey: Key of PDF item.
     /// - parameter libraryId: Library identifier of item.
-    /// - parameter isDark: `true` if dark mode is on, `false` otherwise.
+    /// - parameter appearance: Appearance of the preview.
+    /// - parameter notify: `true` if `observable` should report the new preview, so that shown previews are refreshed.
     /// - parameter deletingOtherAppearances: `true` if the annotation changed, so that its cached previews in other appearances are outdated and are deleted,
     /// to be rendered again when requested.
     func store(annotations: [PSPDFKit.Annotation], parentKey: String, libraryId: LibraryIdentifier, appearance: Appearance, notify: Bool, deletingOtherAppearances: Bool) {
@@ -247,7 +248,7 @@ extension AnnotationPreviewController {
     /// - parameter key: Key of annotation.
     /// - parameter parentKey: Key of PDF item.
     /// - parameter libraryId: Library identifier of item.
-    /// - parameter isDark: `true` if dark mode is on, `false` otherwise.
+    /// - parameter appearance: Appearance of the preview.
     /// - returns: `true` if preview is available, `false` otherwise.
     func hasPreview(for key: String, parentKey: String, libraryId: LibraryIdentifier, appearance: Appearance) -> Bool {
         return fileStorage.has(Files.annotationPreview(annotationKey: key, pdfKey: parentKey, libraryId: libraryId, appearance: appearance))
@@ -257,7 +258,7 @@ extension AnnotationPreviewController {
     /// - parameter key: Key of annotation.
     /// - parameter parentKey: Key of PDF item.
     /// - parameter libraryId: Library identifier of item.
-    /// - parameter isDark: `true` if dark mode is on, `false` otherwise.
+    /// - parameter appearance: Appearance of the preview.
     /// - parameter completed: Completion handler which contains loaded preview or `nil` if loading wasn't successful.
     func preview(for key: String, parentKey: String, libraryId: LibraryIdentifier, appearance: Appearance, completed: @escaping (UIImage?) -> Void) {
         queue.async { [weak self] in
