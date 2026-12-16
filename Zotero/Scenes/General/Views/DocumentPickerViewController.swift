@@ -23,9 +23,12 @@ final class DocumentPickerViewController: UIDocumentPickerViewController {
 extension DocumentPickerViewController: UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         self.observable.on(.next(urls))
+        // Picker is used only once, complete so that subscriptions are disposed.
+        self.observable.on(.completed)
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        self.observable.on(.completed)
         self.dismiss(animated: true, completion: nil)
     }
 }

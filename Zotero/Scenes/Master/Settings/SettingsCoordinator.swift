@@ -9,6 +9,7 @@
 import UIKit
 import SafariServices
 import SwiftUI
+import UniformTypeIdentifiers
 
 import CocoaLumberjackSwift
 import RxCocoa
@@ -20,6 +21,7 @@ protocol SettingsCoordinatorDelegate: AnyObject {
     func showSupport()
     func showCitationSettings()
     func showCitationStyleManagement(viewModel: ViewModel<CiteActionHandler>)
+    func showCustomStyleImport(viewModel: ViewModel<CiteActionHandler>)
     func showExportSettings()
     func showStorageSettings()
     func showDebugging()
@@ -253,6 +255,27 @@ extension SettingsCoordinator: SettingsCoordinatorDelegate {
 
         case .loading:
             message = L10n.Errors.Styles.loading
+
+        case .invalidCustomStyle(let filename):
+            message = L10n.Errors.Styles.invalidCustomStyle(filename)
+
+        case .customStyleIdInUse(let name):
+            message = L10n.Errors.Styles.customStyleIdInUse(name)
+
+        case .invalidParentStyle(let name, let parentId):
+            message = L10n.Errors.Styles.invalidParentStyle(name, parentId)
+
+        case .insecureParentStyle(let name, let parentId):
+            message = L10n.Errors.Styles.insecureParentStyle(name, parentId)
+
+        case .parentStyleDownload(let name, let parentId):
+            message = L10n.Errors.Styles.parentStyleDownload(name, parentId)
+
+        case .customParentStyleDependent(let name):
+            message = L10n.Errors.Styles.customParentStyleDependent(name)
+
+        case .repositoryStyleIdInUse(let name, let customName):
+            message = L10n.Errors.Styles.repositoryStyleIdInUse(name, customName)
         }
 
         let controller = UIAlertController(title: L10n.error, message: message, preferredStyle: .alert)
@@ -262,7 +285,8 @@ extension SettingsCoordinator: SettingsCoordinatorDelegate {
 
     func showCitationStyleManagement(viewModel: ViewModel<CiteActionHandler>) {
         var installedIds: Set<String> = []
-        for style in viewModel.state.styles {
+        // Custom styles can have the same id as a repository style, which should still be listed.
+        for style in viewModel.state.styles where !style.isCustom {
             installedIds.insert(style.identifier)
         }
 
@@ -276,6 +300,20 @@ extension SettingsCoordinator: SettingsCoordinatorDelegate {
         controller.coordinatorDelegate = self
         controller.preferredContentSize = UIScreen.main.bounds.size
         self.navigationController?.pushViewController(controller, animated: true)
+    }
+
+    func showCustomStyleImport(viewModel: ViewModel<CiteActionHandler>) {
+        guard let navigationController else { return }
+        // CSL type is declared in Info.plist (UTImportedTypeDeclarations), otherwise .csl files can't be picked.
+        let controller = DocumentPickerViewController(forOpeningContentTypes: [UTType(importedAs: "org.citationstyles.csl", conformingTo: .xml), .xml], asCopy: true)
+        controller.observable
+            .observe(on: MainScheduler.instance)
+            .subscribe(onNext: { [weak viewModel] urls in
+                guard let url = urls.first else { return }
+                viewModel?.process(action: .importCustom(url))
+            })
+            .disposed(by: self.disposeBag)
+        navigationController.present(controller, animated: true, completion: nil)
     }
 
     func showExportSettings() {

@@ -10,6 +10,7 @@ import Foundation
 
 enum CiteAction {
     case add(RemoteStyle)
+    case importCustom(URL)
     case load
     case remove(Int)
 }

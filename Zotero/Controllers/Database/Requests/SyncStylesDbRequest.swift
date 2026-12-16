@@ -24,7 +24,9 @@ struct SyncStylesDbRequest: DbResponseRequest {
             let rStyle: RStyle
 
             if let existing = database.object(ofType: RStyle.self, forPrimaryKey: style.identifier) {
-                guard existing.updated.timeIntervalSince(style.updated) < 0 else { continue }
+                // Never overwrite a custom style. Custom styles are not sent to the repository, but a bundled style added in a newer version of the app
+                // can have the same identifier.
+                guard !existing.isCustom && existing.updated.timeIntervalSince(style.updated) < 0 else { continue }
                 rStyle = existing
             } else {
                 rStyle = RStyle()

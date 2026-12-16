@@ -130,6 +130,30 @@
 			<false/>
 		</dict>
 	</dict>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.xml</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>CSL Citation Style</string>
+			<key>UTTypeIdentifier</key>
+			<string>org.citationstyles.csl</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>csl</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/vnd.citationstyles.style+xml</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

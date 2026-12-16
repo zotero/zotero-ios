@@ -15,6 +15,13 @@ struct CiteState: ViewModelState {
         case loading(Swift.Error)
         case addition(name: String, error: Swift.Error?)
         case deletion(name: String, error: Swift.Error)
+        case invalidCustomStyle(filename: String)
+        case customStyleIdInUse(name: String)
+        case invalidParentStyle(name: String, parentId: String)
+        case insecureParentStyle(name: String, parentId: String)
+        case parentStyleDownload(name: String, parentId: String)
+        case customParentStyleDependent(name: String)
+        case repositoryStyleIdInUse(name: String, customName: String)
     }
 
     var styles: [Style] = []
