@@ -46,7 +46,7 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
                         state: &state
                     )
                 } else {
-                    removeSelectionIfNeeded(state: &state, selectionFromDocument: selectionFromDocument)
+                    removeSelectionIfNeeded(state: &state, selectionFromDocument: selectionFromDocument, onlyIfRemoved: true)
                 }
                 if isInitialLoad, state.selectedAnnotationKey != nil {
                     state.focusOnSelectionIfNeeded = true
@@ -133,7 +133,7 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
                     updateSortedKeys(in: &state)
                 }
                 state.changes = [.annotations, .filter]
-                removeSelectionIfNeeded(state: &state, selectionFromDocument: false)
+                removeSelectionIfNeeded(state: &state, selectionFromDocument: false, onlyIfRemoved: false)
                 updateEditingSelectionIfNeeded(state: &state)
             }
 
@@ -145,7 +145,7 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
                     updateSortedKeys(in: &state)
                 }
                 state.changes = [.annotations, .filter]
-                removeSelectionIfNeeded(state: &state, selectionFromDocument: false)
+                removeSelectionIfNeeded(state: &state, selectionFromDocument: false, onlyIfRemoved: false)
                 updateEditingSelectionIfNeeded(state: &state)
             }
 
@@ -233,14 +233,17 @@ final class ReaderAnnotationsActionHandler<State: ReaderAnnotationsState>: ViewM
         }
     }
 
-    private func removeSelectionIfNeeded(state: inout State, selectionFromDocument: Bool) {
-        if let selectedAnnotationKey = state.selectedAnnotationKey, !state.sortedKeys.contains(selectedAnnotationKey) {
-            updateSelection(
-                to: nil,
-                selectionFromDocument: selectionFromDocument,
-                state: &state
-            )
-        }
+    /// Deselects the selected annotation if it's not listed. A search or filter change deselects annotations it hides. After annotations change, only a
+    /// removed annotation is deselected (`onlyIfRemoved`), as an annotation hidden by the search or filter can still be selected in the document.
+    private func removeSelectionIfNeeded(state: inout State, selectionFromDocument: Bool, onlyIfRemoved: Bool) {
+        guard let selectedAnnotationKey = state.selectedAnnotationKey else { return }
+        let isListed = onlyIfRemoved ? state.allKeys.contains(selectedAnnotationKey) : state.sortedKeys.contains(selectedAnnotationKey)
+        guard !isListed else { return }
+        updateSelection(
+            to: nil,
+            selectionFromDocument: selectionFromDocument,
+            state: &state
+        )
     }
 
     private func updateEditingSelectionIfNeeded(state: inout State) {
