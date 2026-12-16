@@ -134,6 +134,9 @@ final class ItemsActionHandler: BaseItemsActionHandler, ViewModelActionHandler {
         case .updateKeys(let items, let deletions, let insertions, let modifications):
             self.processUpdate(items: items, deletions: deletions, insertions: insertions, modifications: modifications, in: viewModel)
 
+        case .resetItemCaches(let items):
+            resetItemCaches(items: items, in: viewModel)
+
         case .updateDownload(let update, let batchData):
             self.process(downloadUpdate: update, batchData: batchData, in: viewModel)
 
@@ -718,6 +721,24 @@ final class ItemsActionHandler: BaseItemsActionHandler, ViewModelActionHandler {
 
             if shouldRebuildKeys {
                 state.keys = Array(items.map({ $0.key }))
+            }
+        }
+    }
+
+    private func resetItemCaches(items: Results<RItem>, in viewModel: ViewModel<ItemsActionHandler>) {
+        update(viewModel: viewModel) { state in
+            state.itemAccessories = [:]
+            state.itemTitles = [:]
+
+            guard state.isEditing || !state.selectedItems.isEmpty else { return }
+            let keys = Array(items.map({ $0.key }))
+            if state.isEditing {
+                state.keys = keys
+            }
+            let selectedItems = state.selectedItems.intersection(keys)
+            if selectedItems != state.selectedItems {
+                state.selectedItems = selectedItems
+                state.changes.insert(.selection)
             }
         }
     }

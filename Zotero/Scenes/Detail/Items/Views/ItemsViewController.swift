@@ -20,6 +20,7 @@ final class ItemsViewController: BaseItemsViewController {
 
     private var dataSource: RItemsTableViewDataSource!
     private var resultsToken: NotificationToken?
+    private var isObservingPaused = false
     private var libraryToken: NotificationToken?
     override var library: Library {
         return viewModel.state.library
@@ -167,15 +168,45 @@ final class ItemsViewController: BaseItemsViewController {
         }
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        resumeObservingIfNeeded()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        pauseObservingIfCovered()
+    }
+
     deinit {
         DDLogInfo("ItemsViewController deinitialized")
+    }
+
+    // MARK: - Observing
+
+    private func pauseObservingIfCovered() {
+        // Controllers pushed on top (e.g. item detail) don't pause observing, so that the tag filter next to them follows item changes.
+        guard resultsToken != nil, navigationController?.topViewController === self, !isMovingFromParent, viewIfLoaded?.window == nil else { return }
+        resultsToken?.invalidate()
+        resultsToken = nil
+        isObservingPaused = true
+    }
+
+    private func resumeObservingIfNeeded() {
+        guard isObservingPaused else { return }
+        isObservingPaused = false
+        guard let results = viewModel.state.results else { return }
+        viewModel.process(action: .resetItemCaches(items: results))
+        startObserving(results: results)
     }
 
     // MARK: - UI state
 
     private func update(state: ItemsState) {
         if state.changes.contains(.results), let results = state.results {
-            self.startObserving(results: results)
+            if !isObservingPaused {
+                startObserving(results: results)
+            }
         } else if state.changes.contains(.attachmentsRemoved) {
             handler?.attachmentAccessoriesChanged()
         } else if let itemUpdate = state.updateItem {
