@@ -247,7 +247,7 @@ final class DocumentWorkerControllerSpec: QuickSpec {
                 let fileName = "bitcoin"
                 let fileExtension = "pdf"
                 let contentType = "application/pdf"
-                let key = "aaaaaaaa"
+                let key = "AAAAAAAA"
                 let fileURL = Bundle(for: Self.self).url(forResource: fileName, withExtension: fileExtension)!
                 let data = try! Data(contentsOf: fileURL)
                 let libraryId = LibraryIdentifier.custom(.myLibrary)
@@ -561,31 +561,31 @@ final class DocumentWorkerControllerSpec: QuickSpec {
                 }
 
                 let structuredTextFixtures = [
-                    (description: "PDF", resource: "1", fileExtension: "pdf", key: "dddddddd", contentType: "application/pdf", expected: "1_pdf_structured_text", timeout: 120),
-                    (description: "bitcoin PDF", resource: "bitcoin", fileExtension: "pdf", key: "ddddddd2", contentType: "application/pdf", expected: "bitcoin_pdf_structured_text", timeout: 120),
-                    (description: "cocaine-related ischemic strokes PDF", resource: "cocaine-related-ischemic-strokes", fileExtension: "pdf", key: "ddddddd3", contentType: "application/pdf", expected: "cocaine_related_ischemic_strokes_pdf_structured_text", timeout: 240),
-                    (description: "ethics in law enforcement PDF", resource: "ethics-in-law-enforcement", fileExtension: "pdf", key: "ddddddd4", contentType: "application/pdf", expected: "ethics_in_law_enforcement_pdf_structured_text", timeout: 240),
-                    (description: "FRAI 06 1128212 PDF", resource: "frai-06-1128212", fileExtension: "pdf", key: "ddddddd5", contentType: "application/pdf", expected: "frai_06_1128212_pdf_structured_text", timeout: 240),
-                    (description: "advancing mathematics PDF", resource: "advancing-mathematics-by-guiding-human-intuition-with-ai", fileExtension: "pdf", key: "ddddddd6", contentType: "application/pdf", expected: "advancing_mathematics_by_guiding_human_intuition_with_ai_pdf_structured_text", timeout: 240),
-                    (description: "cross-page numbered references PDF", resource: "cross-page-numbered-references", fileExtension: "pdf", key: "ddddddd7", contentType: "application/pdf", expected: "cross_page_numbered_references_pdf_structured_text", timeout: 240),
-                    (description: "cross-page width tolerance PDF", resource: "cross-page-width-tolerance", fileExtension: "pdf", key: "ddddddd8", contentType: "application/pdf", expected: "cross_page_width_tolerance_pdf_structured_text", timeout: 240),
-                    (description: "paint scene pathologies PDF", resource: "paint-scene-pathologies", fileExtension: "pdf", key: "ddddddd9", contentType: "application/pdf", expected: "paint_scene_pathologies_pdf_structured_text", timeout: 240),
-                    (description: "synthetic cross-page mixed notes PDF", resource: "synthetic-cross-page-mixed-notes", fileExtension: "pdf", key: "ddddddda", contentType: "application/pdf", expected: "synthetic_cross_page_mixed_notes_pdf_structured_text", timeout: 240),
-                    (description: "synthetic cross-page reference continuation PDF", resource: "synthetic-cross-page-reference-continuation", fileExtension: "pdf", key: "dddddddb", contentType: "application/pdf", expected: "synthetic_cross_page_reference_continuation_pdf_structured_text", timeout: 240),
-                    (description: "synthetic printed contents outline PDF", resource: "synthetic-printed-contents-outline", fileExtension: "pdf", key: "dddddddc", contentType: "application/pdf", expected: "synthetic_printed_contents_outline_pdf_structured_text", timeout: 240),
-                    (description: "CRS R48555 PDF", resource: "crs-r48555", fileExtension: "pdf", key: "ddddddde", contentType: "application/pdf", expected: "crs_r48555_pdf_structured_text", timeout: 240),
-                    (description: "raster text flow PDF", resource: "raster-text-flow", fileExtension: "pdf", key: "dddddddf", contentType: "application/pdf", expected: "raster_text_flow_pdf_structured_text", timeout: 240),
-                    (description: "synthetic list links PDF", resource: "synthetic-list-links", fileExtension: "pdf", key: "dddddd10", contentType: "application/pdf", expected: "synthetic_list_links_pdf_structured_text", timeout: 240),
-                    (description: "Think Stats PDF", resource: "think-stats", fileExtension: "pdf", key: "dddddd11", contentType: "application/pdf", expected: "think_stats_pdf_structured_text", timeout: 240),
-                    (description: "PLOS 0236550 PDF", resource: "plos-0236550", fileExtension: "pdf", key: "dddddd12", contentType: "application/pdf", expected: "plos_0236550_pdf_structured_text", timeout: 240),
-                    (description: "synthetic excluded references PDF", resource: "synthetic-excluded-references", fileExtension: "pdf", key: "dddddd13", contentType: "application/pdf", expected: "synthetic_excluded_references_pdf_structured_text", timeout: 240),
-                    (description: "EPUB", resource: "1", fileExtension: "epub", key: "eeeeeeee", contentType: "application/epub+zip", expected: "1_epub_structured_text", timeout: 30),
-                    (description: "advanced EPUB", resource: "1_advanced", fileExtension: "epub", key: "eeeeeee1", contentType: "application/epub+zip", expected: "1_advanced_epub_structured_text", timeout: 60),
-                    (description: "EPUB 2", resource: "2", fileExtension: "epub", key: "eeeeeee2", contentType: "application/epub+zip", expected: "2_epub_structured_text", timeout: 60),
-                    (description: "advanced EPUB 2", resource: "2_advanced", fileExtension: "epub", key: "eeeeee2a", contentType: "application/epub+zip", expected: "2_advanced_epub_structured_text", timeout: 60),
-                    (description: "EPUB 3", resource: "3", fileExtension: "epub", key: "eeeeeee3", contentType: "application/epub+zip", expected: "3_epub_structured_text", timeout: 60),
-                    (description: "snapshot HTML", resource: "1", fileExtension: "html", key: "ffffffff", contentType: "text/html", expected: "1_html_structured_text", timeout: 20),
-                    (description: "snapshot HTML 2", resource: "2", fileExtension: "html", key: "fffffff2", contentType: "text/html", expected: "2_html_structured_text", timeout: 20)
+                    (description: "PDF", resource: "1", fileExtension: "pdf", key: "DDDDDDDD", contentType: "application/pdf", expected: "1_pdf_structured_text", timeout: 120),
+                    (description: "bitcoin PDF", resource: "bitcoin", fileExtension: "pdf", key: "DDDDDDD2", contentType: "application/pdf", expected: "bitcoin_pdf_structured_text", timeout: 120),
+                    (description: "cocaine-related ischemic strokes PDF", resource: "cocaine-related-ischemic-strokes", fileExtension: "pdf", key: "DDDDDDD3", contentType: "application/pdf", expected: "cocaine_related_ischemic_strokes_pdf_structured_text", timeout: 240),
+                    (description: "ethics in law enforcement PDF", resource: "ethics-in-law-enforcement", fileExtension: "pdf", key: "DDDDDDD4", contentType: "application/pdf", expected: "ethics_in_law_enforcement_pdf_structured_text", timeout: 240),
+                    (description: "FRAI 06 1128212 PDF", resource: "frai-06-1128212", fileExtension: "pdf", key: "DDDDDDD5", contentType: "application/pdf", expected: "frai_06_1128212_pdf_structured_text", timeout: 240),
+                    (description: "advancing mathematics PDF", resource: "advancing-mathematics-by-guiding-human-intuition-with-ai", fileExtension: "pdf", key: "DDDDDDD6", contentType: "application/pdf", expected: "advancing_mathematics_by_guiding_human_intuition_with_ai_pdf_structured_text", timeout: 240),
+                    (description: "cross-page numbered references PDF", resource: "cross-page-numbered-references", fileExtension: "pdf", key: "DDDDDDD7", contentType: "application/pdf", expected: "cross_page_numbered_references_pdf_structured_text", timeout: 240),
+                    (description: "cross-page width tolerance PDF", resource: "cross-page-width-tolerance", fileExtension: "pdf", key: "DDDDDDD8", contentType: "application/pdf", expected: "cross_page_width_tolerance_pdf_structured_text", timeout: 240),
+                    (description: "paint scene pathologies PDF", resource: "paint-scene-pathologies", fileExtension: "pdf", key: "DDDDDDD9", contentType: "application/pdf", expected: "paint_scene_pathologies_pdf_structured_text", timeout: 240),
+                    (description: "synthetic cross-page mixed notes PDF", resource: "synthetic-cross-page-mixed-notes", fileExtension: "pdf", key: "DDDDDDDA", contentType: "application/pdf", expected: "synthetic_cross_page_mixed_notes_pdf_structured_text", timeout: 240),
+                    (description: "synthetic cross-page reference continuation PDF", resource: "synthetic-cross-page-reference-continuation", fileExtension: "pdf", key: "DDDDDDDB", contentType: "application/pdf", expected: "synthetic_cross_page_reference_continuation_pdf_structured_text", timeout: 240),
+                    (description: "synthetic printed contents outline PDF", resource: "synthetic-printed-contents-outline", fileExtension: "pdf", key: "DDDDDDDC", contentType: "application/pdf", expected: "synthetic_printed_contents_outline_pdf_structured_text", timeout: 240),
+                    (description: "CRS R48555 PDF", resource: "crs-r48555", fileExtension: "pdf", key: "DDDDDDDE", contentType: "application/pdf", expected: "crs_r48555_pdf_structured_text", timeout: 240),
+                    (description: "raster text flow PDF", resource: "raster-text-flow", fileExtension: "pdf", key: "DDDDDDDF", contentType: "application/pdf", expected: "raster_text_flow_pdf_structured_text", timeout: 240),
+                    (description: "synthetic list links PDF", resource: "synthetic-list-links", fileExtension: "pdf", key: "DDDDDD10", contentType: "application/pdf", expected: "synthetic_list_links_pdf_structured_text", timeout: 240),
+                    (description: "Think Stats PDF", resource: "think-stats", fileExtension: "pdf", key: "DDDDDD11", contentType: "application/pdf", expected: "think_stats_pdf_structured_text", timeout: 240),
+                    (description: "PLOS 0236550 PDF", resource: "plos-0236550", fileExtension: "pdf", key: "DDDDDD12", contentType: "application/pdf", expected: "plos_0236550_pdf_structured_text", timeout: 240),
+                    (description: "synthetic excluded references PDF", resource: "synthetic-excluded-references", fileExtension: "pdf", key: "DDDDDD13", contentType: "application/pdf", expected: "synthetic_excluded_references_pdf_structured_text", timeout: 240),
+                    (description: "EPUB", resource: "1", fileExtension: "epub", key: "EEEEEEEE", contentType: "application/epub+zip", expected: "1_epub_structured_text", timeout: 30),
+                    (description: "advanced EPUB", resource: "1_advanced", fileExtension: "epub", key: "EEEEEEE1", contentType: "application/epub+zip", expected: "1_advanced_epub_structured_text", timeout: 60),
+                    (description: "EPUB 2", resource: "2", fileExtension: "epub", key: "EEEEEEE2", contentType: "application/epub+zip", expected: "2_epub_structured_text", timeout: 60),
+                    (description: "advanced EPUB 2", resource: "2_advanced", fileExtension: "epub", key: "EEEEEE2A", contentType: "application/epub+zip", expected: "2_advanced_epub_structured_text", timeout: 60),
+                    (description: "EPUB 3", resource: "3", fileExtension: "epub", key: "EEEEEEE3", contentType: "application/epub+zip", expected: "3_epub_structured_text", timeout: 60),
+                    (description: "snapshot HTML", resource: "1", fileExtension: "html", key: "FFFFFFFF", contentType: "text/html", expected: "1_html_structured_text", timeout: 20),
+                    (description: "snapshot HTML 2", resource: "2", fileExtension: "html", key: "FFFFFFF2", contentType: "text/html", expected: "2_html_structured_text", timeout: 20)
                 ]
                 let pdfStructuredTextFixtures = structuredTextFixtures.filter { $0.fileExtension == "pdf" }
                 let defaultRuntimeStructuredTextFixtures = structuredTextFixtures.filter { fixture in
@@ -678,7 +678,7 @@ final class DocumentWorkerControllerSpec: QuickSpec {
                 let fileName = "cmap"
                 let fileExtension = "pdf"
                 let contentType = "application/pdf"
-                let key = "bbbbbbbb"
+                let key = "BBBBBBBB"
                 let fileURL = Bundle(for: Self.self).url(forResource: fileName, withExtension: fileExtension)!
                 let data = try! Data(contentsOf: fileURL)
                 let libraryId = LibraryIdentifier.custom(.myLibrary)
@@ -716,7 +716,7 @@ final class DocumentWorkerControllerSpec: QuickSpec {
                 let fileName = "font_data"
                 let fileExtension = "pdf"
                 let contentType = "application/pdf"
-                let key = "cccccccc"
+                let key = "CCCCCCCC"
                 let fileURL = Bundle(for: Self.self).url(forResource: fileName, withExtension: fileExtension)!
                 let data = try! Data(contentsOf: fileURL)
                 let libraryId = LibraryIdentifier.custom(.myLibrary)
