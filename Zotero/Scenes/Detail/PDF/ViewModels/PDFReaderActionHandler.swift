@@ -532,7 +532,10 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             }
 
             return tuples.sorted(by: { lTuple, rTuple in
-                return (lTuple.1.creationDate ?? Date()).compare(rTuple.1.creationDate ?? Date()) == .orderedAscending
+                if lTuple.0.dateAdded != rTuple.0.dateAdded {
+                    return lTuple.0.dateAdded < rTuple.0.dateAdded
+                }
+                return lTuple.0.key < rTuple.0.key
             })
 
             func groupedAnnotationsByPage(from keys: Set<PDFReaderAnnotationKey>, state: PDFReaderState) -> [Int: [PDFAnnotation]] {
@@ -587,7 +590,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 guard let (oldestAnnotation, oldestDocumentAnnotation) = annotations.first, let oldestInkAnnotation = oldestDocumentAnnotation as? PSPDFKit.InkAnnotation else { return nil }
 
                 var lines: [[DrawingPoint]] = oldestInkAnnotation.lines ?? []
-                var lineWidthData: [CGFloat: (Int, Date)] = [oldestInkAnnotation.lineWidth: (1, (oldestInkAnnotation.creationDate ?? Date(timeIntervalSince1970: 0)))]
+                var lineWidthData: [CGFloat: (Int, Date)] = [oldestInkAnnotation.lineWidth: (1, oldestAnnotation.dateAdded)]
                 // TODO: - enable comment merging when ink annotations support commenting
 //                var comment = oldestAnnotation.comment
                 var tags: [Tag] = oldestAnnotation.tags
@@ -598,13 +601,9 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                     lines += inkAnnotation.lines ?? []
 
                     if let (count, date) = lineWidthData[documentAnnotation.lineWidth] {
-                        var newDate = date
-                        if let annotationDate = documentAnnotation.creationDate, annotationDate < date {
-                            newDate = annotationDate
-                        }
-                        lineWidthData[documentAnnotation.lineWidth] = ((count + 1), newDate)
+                        lineWidthData[documentAnnotation.lineWidth] = ((count + 1), min(date, annotation.dateAdded))
                     } else {
-                        lineWidthData[documentAnnotation.lineWidth] = (1, (documentAnnotation.creationDate ?? Date(timeIntervalSince1970: 0)))
+                        lineWidthData[documentAnnotation.lineWidth] = (1, annotation.dateAdded)
                     }
 
 //                    comment += "\n\n" + annotation.comment
