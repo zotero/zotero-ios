@@ -15,7 +15,7 @@ protocol AnnotationPopover: AnyObject {}
 protocol AnnotationPopoverAnnotationCoordinatorDelegate: AnyObject {
     func createShareAnnotationMenu(sender: UIButton) -> UIMenu?
     func showEdit(state: AnnotationPopoverState, saveAction: @escaping AnnotationEditSaveAction, deleteAction: @escaping AnnotationEditDeleteAction)
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, picked: @escaping ([Tag]) -> Void)
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, picked: @escaping ([Tag]) -> Void)
     func showFontSizePicker(picked: @escaping (CGFloat) -> Void)
     func didFinish()
 }
@@ -100,7 +100,7 @@ extension AnnotationPopoverCoordinator: AnnotationPopoverAnnotationCoordinatorDe
         self.navigationController?.pushViewController(controller, animated: true)
     }
 
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, picked: @escaping ([Tag]) -> Void) {
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, picked: @escaping ([Tag]) -> Void) {
         guard let dbStorage = self.controllers.userControllers?.dbStorage else { return }
 
         let state = TagPickerState(libraryId: libraryId, selectedTags: selected)

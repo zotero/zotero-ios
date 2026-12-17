@@ -10,8 +10,8 @@ import Foundation
 
 enum TagPickerAction {
     case load
-    case select(String)
-    case deselect(String)
+    case select(Tag.ID)
+    case deselect(Tag.ID)
     case search(String)
     case add(String)
 }

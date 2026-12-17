@@ -518,6 +518,9 @@ class HtmlEpubDocumentViewController: UIViewController {
 
         if let key = state.focusDocumentKey {
             selectInDocument(key: key)
+        } else if state.changes.contains(.selection), state.selectedAnnotationKey == nil, !state.selectionFromDocument {
+            // Deselected outside of the document, e.g. in the sidebar or when sidebar editing starts, so the document deselects as well.
+            deselectText()
         }
 
         if state.changes.contains(.activeTool) || state.changes.contains(.toolColor) {
@@ -748,7 +751,7 @@ class HtmlEpubDocumentViewController: UIViewController {
                 if let key = ids.first {
                     viewModel.process(action: .selectAnnotationFromDocument(key: key))
                 } else {
-                    viewModel.process(action: .deselectSelectedAnnotation)
+                    viewModel.process(action: .deselectSelectedAnnotationFromDocument)
                 }
 
             case "onSetSelectionPopup":

@@ -24,29 +24,20 @@ final class PDFReaderAnnotationProvider: PDFContainerAnnotationProvider {
         case failed
     }
 
-    private struct FilterContext: Hashable {
+    private struct FilterContext: Equatable {
         let term: String?
-        let colors: Set<String>
-        let tags: Set<String>
+        /// Filter to apply, empty if none is selected.
+        let filter: AnnotationsFilter
 
-        static let empty: Self = .init(term: nil, colors: [], tags: [])
-
-        var filter: AnnotationsFilter {
-            .init(colors: colors, tags: tags)
-        }
+        static let empty: Self = .init(term: nil, filter: nil)
 
         var isEmpty: Bool {
             return self == .empty
         }
 
-        init(term: String?, colors: Set<String>, tags: Set<String>) {
-            self.term = term
-            self.colors = colors
-            self.tags = tags
-        }
-
         init(term: String?, filter: AnnotationsFilter?) {
-            self.init(term: term, colors: filter?.colors ?? [], tags: filter?.tags ?? [])
+            self.term = term
+            self.filter = filter ?? .empty
         }
     }
 
@@ -345,19 +336,6 @@ final class PDFReaderAnnotationProvider: PDFContainerAnnotationProvider {
 
             orderedPageIndices.append(contentsOf: remainingPageIndices.sorted())
             for pageIndex in orderedPageIndices {
-                applyCurrentFilterForPage(at: pageIndex, notify: true)
-            }
-        }
-    }
-
-    public func refreshFilter(on pageIndices: Set<PageIndex>) {
-        performWrite { [weak self] in
-            guard let self, !currentFilterContext.isEmpty else { return }
-            let loadedPageIndices = pageIndices
-                .intersection(loadedFilePageIndices)
-                .intersection(loadedDocumentCachePageIndices)
-                .intersection(loadedDatabaseCachePageIndices)
-            for pageIndex in loadedPageIndices.sorted() {
                 applyCurrentFilterForPage(at: pageIndex, notify: true)
             }
         }

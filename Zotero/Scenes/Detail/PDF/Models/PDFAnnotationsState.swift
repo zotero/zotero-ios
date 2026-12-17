@@ -12,33 +12,27 @@ import OrderedCollections
 import PSPDFKit
 import RealmSwift
 
+typealias PDFAnnotationsAction = ReaderAnnotationsAction<PDFReaderAnnotationKey>
+typealias PDFAnnotationsOutputAction = ReaderAnnotationsOutputAction<PDFReaderAnnotationKey>
+typealias PDFAnnotationsActionHandler = ReaderAnnotationsActionHandler<PDFAnnotationsState>
+
 struct PDFAnnotationsState: ViewModelState {
-    struct Changes: OptionSet {
-        typealias RawValue = UInt16
-
-        let rawValue: UInt16
-
-        static let annotations = Changes(rawValue: 1 << 0)
-        static let selection = Changes(rawValue: 1 << 1)
-        static let activeComment = Changes(rawValue: 1 << 2)
-        static let sidebarEditing = Changes(rawValue: 1 << 3)
-        static let sidebarEditingSelection = Changes(rawValue: 1 << 4)
-        static let filter = Changes(rawValue: 1 << 5)
-        static let library = Changes(rawValue: 1 << 6)
-        static let appearance = Changes(rawValue: 1 << 7)
-    }
-
     let key: String
     let document: PSPDFKit.Document
     let userId: Int
     let username: String
+    let configuration: ReaderAnnotationsSidebarConfiguration
+    let source: PDFAnnotationsSource
 
     var library: Library
-    var settings: PDFSettings
+    var appearance: ReaderSettings.Appearance
     var interfaceStyle: UIUserInterfaceStyle
     var sortedKeys: OrderedSet<PDFReaderAnnotationKey>
+    var allKeys: OrderedSet<PDFReaderAnnotationKey>
+    var hiddenKeys: Set<PDFReaderAnnotationKey>
     var annotationPages: IndexSet
-    var snapshotKeys: OrderedSet<PDFReaderAnnotationKey>?
+    /// `true` if the listed annotations are at least two and have tags or differ in color, so that filtering them makes sense.
+    var isFilterAvailable: Bool
     var updatedAnnotationKeys: [PDFReaderAnnotationKey]?
     var selectedAnnotationKey: PDFReaderAnnotationKey?
     var selectionFromSidebar: Bool
@@ -51,10 +45,7 @@ struct PDFAnnotationsState: ViewModelState {
     var searchTerm: String?
     var filter: AnnotationsFilter?
     var databaseAnnotations: Results<RItem>?
-    var documentAnnotations: Results<RDocumentAnnotation>?
-    let documentAnnotationKeys: [PDFReaderAnnotationKey]
-    var documentAnnotationUniqueBaseColors: [String]
-    var changes: Changes
+    var changes: ReaderAnnotationsChanges
     var outgoingAction: PDFAnnotationsOutputAction?
 
     init(
@@ -62,8 +53,10 @@ struct PDFAnnotationsState: ViewModelState {
         document: PSPDFKit.Document,
         userId: Int,
         username: String,
+        configuration: ReaderAnnotationsSidebarConfiguration,
+        source: PDFAnnotationsSource,
         library: Library,
-        settings: PDFSettings,
+        appearance: ReaderSettings.Appearance,
         interfaceStyle: UIUserInterfaceStyle,
         annotationPages: IndexSet = IndexSet(),
         selectedAnnotationKey: PDFReaderAnnotationKey? = nil,
@@ -72,17 +65,16 @@ struct PDFAnnotationsState: ViewModelState {
         searchTerm: String? = nil,
         filter: AnnotationsFilter? = nil,
         databaseAnnotations: Results<RItem>? = nil,
-        documentAnnotations: Results<RDocumentAnnotation>? = nil,
-        documentAnnotationKeys: [PDFReaderAnnotationKey] = [],
-        documentAnnotationUniqueBaseColors: [String] = [],
-        changes: Changes = []
+        changes: ReaderAnnotationsChanges = []
     ) {
         self.key = key
         self.document = document
         self.userId = userId
         self.username = username
+        self.configuration = configuration
+        self.source = source
         self.library = library
-        self.settings = settings
+        self.appearance = appearance
         self.interfaceStyle = interfaceStyle
         self.annotationPages = annotationPages
         self.updatedAnnotationKeys = nil
@@ -96,14 +88,13 @@ struct PDFAnnotationsState: ViewModelState {
         self.searchTerm = searchTerm
         self.filter = filter
         self.databaseAnnotations = databaseAnnotations
-        self.documentAnnotations = documentAnnotations
-        self.documentAnnotationKeys = documentAnnotationKeys
-        self.documentAnnotationUniqueBaseColors = documentAnnotationUniqueBaseColors
         self.sortedKeys = []
-        self.snapshotKeys = nil
+        allKeys = []
+        hiddenKeys = []
+        isFilterAvailable = false
         self.changes = changes
         self.outgoingAction = nil
-        focusOnSelectionIfNeeded = true
+        focusOnSelectionIfNeeded = false
     }
 
     mutating func cleanup() {
@@ -113,25 +104,10 @@ struct PDFAnnotationsState: ViewModelState {
         selectionFromSidebar = false
         outgoingAction = nil
     }
-
-    func annotation(for key: PDFReaderAnnotationKey) -> PDFAnnotation? {
-        switch key.type {
-        case .database:
-            return databaseAnnotations?.filter(.key(key.key)).first.flatMap({ PDFDatabaseAnnotation(item: $0) })
-
-        case .document:
-            return documentAnnotations?.filter(.key(key.key)).first.flatMap({ PDFDocumentAnnotation(annotation: $0, displayName: displayName, username: username) })
-        }
-    }
 }
 
-extension PDFAnnotationsState: ReaderState {
+extension PDFAnnotationsState: ReaderAnnotationsState {
     var allowsPageLabelEditing: Bool {
         return true
-    }
-
-    var selectedReaderAnnotation: ReaderAnnotation? {
-        guard let selectedAnnotationKey else { return nil }
-        return annotation(for: selectedAnnotationKey)
     }
 }

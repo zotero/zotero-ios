@@ -8,6 +8,8 @@
 
 import UIKit
 import CocoaLumberjackSwift
+import OrderedCollections
+import RealmSwift
 import RxSwift
 
 protocol ReaderError: Error {
@@ -51,6 +53,125 @@ extension ReaderState {
     }
 }
 
+struct ReaderAnnotationsChanges: OptionSet {
+    typealias RawValue = UInt8
+
+    let rawValue: UInt8
+
+    static let annotations = ReaderAnnotationsChanges(rawValue: 1 << 0)
+    static let selection = ReaderAnnotationsChanges(rawValue: 1 << 1)
+    static let activeComment = ReaderAnnotationsChanges(rawValue: 1 << 2)
+    static let sidebarEditing = ReaderAnnotationsChanges(rawValue: 1 << 3)
+    static let sidebarEditingSelection = ReaderAnnotationsChanges(rawValue: 1 << 4)
+    static let filter = ReaderAnnotationsChanges(rawValue: 1 << 5)
+    static let library = ReaderAnnotationsChanges(rawValue: 1 << 6)
+    static let appearance = ReaderAnnotationsChanges(rawValue: 1 << 7)
+}
+
+/// State of a reader's annotations sidebar. Reader specific parts are provided by `source`, reader specific data is kept by each state.
+protocol ReaderAnnotationsState: ViewModelState, ReaderState {
+    associatedtype Source: ReaderAnnotationsSource
+    typealias Key = Source.Key
+
+    var configuration: ReaderAnnotationsSidebarConfiguration { get }
+    var source: Source { get }
+
+    var library: Library { get set }
+    var appearance: ReaderSettings.Appearance { get set }
+    var interfaceStyle: UIUserInterfaceStyle { get set }
+    /// Frozen annotations of the document, sorted by sort index. `nil` until the document is loaded.
+    var databaseAnnotations: Results<RItem>? { get set }
+    /// Keys of annotations shown in the sidebar, `allKeys` without `hiddenKeys`.
+    var sortedKeys: OrderedSet<Key> { get set }
+    /// Keys of all annotations which can be listed in the sidebar, ignoring `searchTerm` and `filter`.
+    var allKeys: OrderedSet<Key> { get set }
+    /// Keys of annotations hidden by `searchTerm` and `filter`, decided only when one of them changes.
+    var hiddenKeys: Set<Key> { get set }
+    /// `true` if the listed annotations are at least two and have tags or differ in color, so that filtering them makes sense.
+    var isFilterAvailable: Bool { get set }
+    var updatedAnnotationKeys: [Key]? { get set }
+    var selectedAnnotationKey: Key? { get set }
+    var selectionFromSidebar: Bool { get set }
+    var selectedAnnotationCommentActive: Bool { get set }
+    /// Selected annotations when annotations are being edited in sidebar.
+    var selectedAnnotationsDuringEditing: Set<Key> { get set }
+    var focusOnSelectionIfNeeded: Bool { get set }
+    var sidebarEditingEnabled: Bool { get set }
+    var deletionEnabled: Bool { get set }
+    /// Can be `true` only if merging is enabled in `configuration`.
+    var mergingEnabled: Bool { get set }
+    var searchTerm: String? { get set }
+    var filter: AnnotationsFilter? { get set }
+    var changes: ReaderAnnotationsChanges { get set }
+    var outgoingAction: ReaderAnnotationsOutputAction<Key>? { get set }
+    /// Pages with annotations, for readers which list annotations by page. Empty otherwise.
+    var annotationPages: IndexSet { get set }
+}
+
+extension ReaderAnnotationsState {
+    func annotation(for key: Key) -> Source.Annotation? {
+        return source.annotation(for: key, databaseAnnotations: databaseAnnotations)
+    }
+
+    func readerAnnotation(for key: Key) -> ReaderAnnotation? {
+        return source.readerAnnotation(for: key, databaseAnnotations: databaseAnnotations)
+    }
+
+    var selectedReaderAnnotation: ReaderAnnotation? {
+        guard let selectedAnnotationKey else { return nil }
+        return readerAnnotation(for: selectedAnnotationKey)
+    }
+}
+
+enum ReaderAnnotationsAction<Key: Hashable> {
+    case initializeSortedKeys
+    /// - parameter annotationPages: Pages with annotations, for readers which list annotations by page. Empty otherwise.
+    case setAnnotations(
+        changedAnnotationKeys: [Key]?,
+        selectedAnnotationKey: Key?,
+        selectionFromDocument: Bool,
+        databaseAnnotations: Results<RItem>?,
+        annotationPages: IndexSet
+    )
+    case setSelection(
+        selectedAnnotationKey: Key?,
+        selectionFromDocument: Bool
+    )
+    case setCommentActive(Bool)
+    case setSidebarEditingEnabled(Bool)
+    case selectAnnotationDuringEditing(Key)
+    case deselectAnnotationDuringEditing(Key)
+    /// Only performed if merging is enabled in the sidebar configuration.
+    case mergeSelectedAnnotations
+    case removeSelectedAnnotations
+    case setSearchTerm(String)
+    case setFilter(AnnotationsFilter?)
+    case setLibrary(Library)
+    case setAppearance(appearance: ReaderSettings.Appearance, interfaceStyle: UIUserInterfaceStyle)
+    case send(ReaderAnnotationsOutputAction<Key>)
+}
+
+/// Changes requested by the sidebar, which are performed by the reader.
+enum ReaderAnnotationsOutputAction<Key: Hashable> {
+    case setTags(key: Key, tags: [Tag])
+    /// `fontSize` and `pageLabel` are used only by readers which support them.
+    case updateAnnotationProperties(
+        key: Key,
+        type: AnnotationType,
+        color: String,
+        lineWidth: CGFloat,
+        fontSize: CGFloat,
+        pageLabel: String,
+        highlightText: NSAttributedString,
+        highlightFont: UIFont
+    )
+    case removeAnnotation(Key)
+    case setComment(key: Key, comment: NSAttributedString)
+    /// Only sent if merging is enabled in the sidebar configuration.
+    case mergeAnnotations(Set<Key>)
+    case removeAnnotations(Set<Key>)
+}
+
 protocol ReaderCoordinatorDelegate: AnyObject {
     func show(error: ReaderError)
     func showToolSettings(
@@ -64,7 +185,7 @@ protocol ReaderCoordinatorDelegate: AnyObject {
 }
 
 protocol ReaderSidebarCoordinatorDelegate: AnyObject {
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, userInterfaceStyle: UIUserInterfaceStyle?, picked: @escaping ([Tag]) -> Void)
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, userInterfaceStyle: UIUserInterfaceStyle?, picked: @escaping ([Tag]) -> Void)
     func showCellOptions(
         for annotation: ReaderAnnotation,
         userId: Int,
@@ -187,7 +308,7 @@ extension ReaderCoordinator {
 }
 
 extension ReaderCoordinator {
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, userInterfaceStyle: UIUserInterfaceStyle?, picked: @escaping ([Tag]) -> Void) {
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, userInterfaceStyle: UIUserInterfaceStyle?, picked: @escaping ([Tag]) -> Void) {
         guard let navigationController, let parentCoordinator = parentCoordinator as? DetailCoordinator else { return }
         parentCoordinator.showTagPicker(libraryId: libraryId, selected: selected, userInterfaceStyle: userInterfaceStyle, navigationController: navigationController, picked: picked)
     }
@@ -341,4 +462,46 @@ extension ReaderCoordinator {
 
 protocol ReaderViewController: UIViewController {
     var key: String { get }
+    var currentSystemUserInterfaceStyle: UIUserInterfaceStyle { get }
+
+    func updateInterface(to appearance: ReaderSettings.Appearance)
+    func presentedUserInterfaceStyle(for appearance: ReaderSettings.Appearance) -> UIUserInterfaceStyle
+    func updatePresentedReaderInterface(to appearance: ReaderSettings.Appearance)
+}
+
+extension ReaderViewController {
+    var currentSystemUserInterfaceStyle: UIUserInterfaceStyle {
+        // While a presented controller covers the reader (e.g. reading mode), the reader's view is not in a window, so the window scene is taken from the presented one.
+        let windowScene = view.window?.windowScene ?? navigationController?.presentedViewController?.view.window?.windowScene
+        return windowScene?.traitCollection.userInterfaceStyle ?? traitCollection.userInterfaceStyle
+    }
+
+    func updateInterface(to appearance: ReaderSettings.Appearance) {
+        navigationController?.overrideUserInterfaceStyle = appearance.userInterfaceStyle
+        updatePresentedReaderInterface(to: appearance)
+    }
+
+    func presentedUserInterfaceStyle(for appearance: ReaderSettings.Appearance) -> UIUserInterfaceStyle {
+        switch appearance {
+        case .automatic:
+            // Set explicitly, since the reader's interface style is changing at the same time, so it can't be inherited reliably.
+            return currentSystemUserInterfaceStyle
+
+        case .light, .sepia:
+            return .light
+
+        case .dark:
+            return .dark
+        }
+    }
+
+    func updatePresentedReaderInterface(to appearance: ReaderSettings.Appearance) {
+        guard let presented = navigationController?.presentedViewController else { return }
+        if let reader = (presented as? UINavigationController)?.viewControllers.first as? ReaderViewController {
+            // A presented reader (e.g. reading mode) shares the appearance, and applies it with its own rules, including to what it presents.
+            reader.updateInterface(to: appearance)
+            return
+        }
+        presented.overrideUserInterfaceStyle = presentedUserInterfaceStyle(for: appearance)
+    }
 }

@@ -123,15 +123,16 @@ class PDFSidebarViewController: UIViewController {
 
         func createAnnotationsController() -> PDFAnnotationsViewController {
             let initialState = viewModel.state
-            let annotationProvider = viewModel.handler.annotationProvider
             let annotationsViewModel = ViewModel(
                 initialState: PDFAnnotationsState(
                     key: initialState.key,
                     document: initialState.document,
                     userId: initialState.userId,
                     username: initialState.username,
+                    configuration: ReaderAnnotationsSidebarConfiguration(mergingEnabled: true),
+                    source: initialState.annotationsSource,
                     library: initialState.library,
-                    settings: initialState.settings,
+                    appearance: initialState.settings.appearance,
                     interfaceStyle: initialState.interfaceStyle,
                     annotationPages: initialState.annotationPages,
                     selectedAnnotationKey: initialState.selectedAnnotationKey,
@@ -139,10 +140,7 @@ class PDFSidebarViewController: UIViewController {
                     sidebarEditingEnabled: initialState.sidebarEditingEnabled,
                     searchTerm: initialState.searchTerm,
                     filter: initialState.filter,
-                    databaseAnnotations: initialState.databaseAnnotations,
-                    documentAnnotations: initialState.documentAnnotations,
-                    documentAnnotationKeys: annotationProvider?.keys ?? [],
-                    documentAnnotationUniqueBaseColors: annotationProvider?.uniqueBaseColors ?? []
+                    databaseAnnotations: initialState.databaseAnnotations
                 ),
                 handler: PDFAnnotationsActionHandler()
             )
@@ -157,11 +155,11 @@ class PDFSidebarViewController: UIViewController {
                     if state.changes.contains(.annotations) {
                         let updatesSelection = state.changes.contains(.selection) && state.selectionFromDocument
                         annotationsViewModel.process(action: .setAnnotations(
-                            annotationPages: state.annotationPages,
                             changedAnnotationKeys: state.changedAnnotationKeys,
                             selectedAnnotationKey: updatesSelection ? state.selectedAnnotationKey : nil,
                             selectionFromDocument: updatesSelection,
-                            databaseAnnotations: state.databaseAnnotations
+                            databaseAnnotations: state.databaseAnnotations,
+                            annotationPages: state.annotationPages
                         ))
                     } else if state.changes.contains(.selection), state.selectionFromDocument {
                         annotationsViewModel.process(action: .setSelection(
@@ -173,9 +171,7 @@ class PDFSidebarViewController: UIViewController {
                         annotationsViewModel.process(action: .setLibrary(state.library))
                     }
                     if state.changes.contains(.appearance) {
-                        annotationsViewModel.process(action: .setAppearance(settings: state.settings, interfaceStyle: state.interfaceStyle))
-                    } else if state.changes.contains(.settings) {
-                        annotationsViewModel.process(action: .setSettings(state.settings))
+                        annotationsViewModel.process(action: .setAppearance(appearance: state.settings.appearance, interfaceStyle: state.interfaceStyle))
                     }
                 })
                 .disposed(by: disposeBag)
@@ -203,11 +199,11 @@ class PDFSidebarViewController: UIViewController {
                     guard let action = state.outgoingAction else { return }
                     switch action {
                     case .setTags(let key, let tags):
-                        viewModel.process(action: .setTags(key: key, tags: tags))
+                        viewModel.process(action: .setTags(key: key.key, tags: tags))
 
                     case .updateAnnotationProperties(let key, let type, let color, let lineWidth, let fontSize, let pageLabel, let highlightText, let higlightFont):
                         viewModel.process(action: .updateAnnotationProperties(
-                            key: key,
+                            key: key.key,
                             type: type,
                             color: color,
                             lineWidth: lineWidth,
@@ -221,7 +217,7 @@ class PDFSidebarViewController: UIViewController {
                         viewModel.process(action: .removeAnnotation(key))
 
                     case .setComment(let key, let comment):
-                        viewModel.process(action: .setComment(key: key, comment: comment))
+                        viewModel.process(action: .setComment(key: key.key, comment: comment))
 
                     case .mergeAnnotations(let annotations):
                         viewModel.process(action: .mergeAnnotations(annotations))
@@ -293,7 +289,7 @@ class PDFSidebarViewController: UIViewController {
                         thumbnailsViewModel.process(action: .reloadThumbnails(state.changedAnnotationPages ?? []))
                     }
                     if state.changes.contains(.appearance) {
-                        thumbnailsViewModel.process(action: .setAppearance(.from(appearanceMode: state.settings.appearanceMode, interfaceStyle: state.interfaceStyle)))
+                        thumbnailsViewModel.process(action: .setAppearance(.from(appearanceMode: state.settings.appearance, interfaceStyle: state.interfaceStyle)))
                     }
                 })
                 .disposed(by: disposeBag)

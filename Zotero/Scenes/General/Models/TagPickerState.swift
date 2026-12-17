@@ -28,14 +28,14 @@ struct TagPickerState: ViewModelState {
 
     var tags: OrderedSet<Tag>
     var snapshot: OrderedSet<Tag>?
-    var selectedTags: Set<String>
+    var selectedTags: Set<Tag.ID>
     var searchTerm: String
     var showAddTagButton: Bool
     var addedTagName: String?
     var error: Error?
     var changes: Changes
 
-    init(libraryId: LibraryIdentifier, selectedTags: Set<String>, tags: [Tag] = []) {
+    init(libraryId: LibraryIdentifier, selectedTags: Set<Tag.ID>, tags: [Tag] = []) {
         self.libraryId = libraryId
         self.tags = OrderedSet(tags)
         self.searchTerm = ""

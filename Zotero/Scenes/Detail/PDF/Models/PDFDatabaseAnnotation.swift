@@ -10,7 +10,6 @@ import UIKit
 
 import CocoaLumberjackSwift
 import PSPDFKit
-import RxSwift
 
 struct PDFDatabaseAnnotation {
     let item: RItem
@@ -29,15 +28,8 @@ struct PDFDatabaseAnnotation {
         self.type = type
     }
 
-    var key: String {
-        return item.key
-    }
-
     var _page: Int? {
-        guard let rawValue = item.fieldValue(for: FieldKeys.Item.Annotation.Position.pageIndex) else {
-            DDLogError("PDFDatabaseAnnotation: \(key) missing page!")
-            return nil
-        }
+        guard let rawValue = item.fieldValue(for: FieldKeys.Item.Annotation.Position.pageIndex) else { return nil }
         guard let page = Int(rawValue) else {
             DDLogError("PDFDatabaseAnnotation: \(key) page incorrect format \(rawValue)")
             // Page is not an int, try double or fail
@@ -46,27 +38,8 @@ struct PDFDatabaseAnnotation {
         return page
     }
 
-    var _pageLabel: String? {
-        guard let label = item.fieldValue(for: FieldKeys.Item.Annotation.pageLabel) else {
-            DDLogError("PDFDatabaseAnnotation: \(key) missing page label!")
-            return nil
-        }
-        return label
-    }
-
     var lineWidth: CGFloat? {
         return (item.fields.filter(.key(FieldKeys.Item.Annotation.Position.lineWidth)).first?.value).flatMap(Double.init).flatMap(CGFloat.init)
-    }
-
-    func isAuthor(currentUserId: Int) -> Bool {
-        if item.libraryId == .custom(.myLibrary) {
-            return true
-        }
-        guard let user = item.createdBy else {
-            DDLogWarn("PDFDatabaseAnnotation: isAuthor for currentUserId: \(currentUserId) encountered nil user")
-            return false
-        }
-        return user.identifier == currentUserId
     }
 
     func author(displayName: String, username: String) -> String {
@@ -95,22 +68,6 @@ struct PDFDatabaseAnnotation {
         return L10n.unknown
     }
 
-    var _color: String? {
-        guard let color = item.fieldValue(for: FieldKeys.Item.Annotation.color) else {
-            DDLogError("PDFDatabaseAnnotation: \(key) missing color!")
-            return nil
-        }
-        return color
-    }
-
-    var comment: String {
-        return item.fieldValue(for: FieldKeys.Item.Annotation.comment) ?? ""
-    }
-
-    var text: String? {
-        return item.fields.filter(.key(FieldKeys.Item.Annotation.text)).first?.value
-    }
-
     var fontSize: CGFloat? {
         return (item.fields.filter(.key(FieldKeys.Item.Annotation.Position.fontSize)).first?.value).flatMap(Double.init).flatMap(CGFloat.init)
     }
@@ -120,39 +77,8 @@ struct PDFDatabaseAnnotation {
         return UInt(round(rotation))
     }
 
-    var sortIndex: String {
-        return item.annotationSortIndex
-    }
-
-    var dateAdded: Date {
-        return item.dateAdded
-    }
-
-    var dateModified: Date {
-        return item.dateModified
-    }
-
-    var tags: [Tag] {
-        return item.tags.map({ Tag(tag: $0) })
-    }
-
     var createdByUserId: Int? {
         return item.createdBy?.identifier
-    }
-
-    func editability(currentUserId: Int, library: Library) -> AnnotationEditability {
-        return editability(currentUserId: currentUserId, libraryId: library.identifier, metadataEditable: library.metadataEditable)
-    }
-
-    func editability(currentUserId: Int, libraryId: LibraryIdentifier, metadataEditable: Bool) -> AnnotationEditability {
-        guard metadataEditable else { return .notEditable }
-        switch libraryId {
-        case .custom:
-            return .editable
-
-        case .group:
-            return isAuthor(currentUserId: currentUserId) ? .editable : .notEditable
-        }
     }
 
     func rects(boundingBoxConverter: AnnotationBoundingBoxConverter) -> [CGRect] {
@@ -196,6 +122,8 @@ struct PDFDatabaseAnnotation {
     }
 }
 
+extension PDFDatabaseAnnotation: DatabaseReaderAnnotation {}
+
 extension PDFDatabaseAnnotation: PDFAnnotation {
     var readerKey: PDFReaderAnnotationKey {
         return .init(key: key, type: .database)
@@ -205,25 +133,7 @@ extension PDFDatabaseAnnotation: PDFAnnotation {
         return _page ?? 0
     }
 
-    var pageLabel: String {
-        return _pageLabel ?? ""
-    }
-    
     var color: String {
-        return _color ?? "#000000"
-    }
-
-    var isSyncable: Bool {
-        return true
-    }
-}
-
-extension RItem {
-    fileprivate func fieldValue(for key: String) -> String? {
-        let value = fields.filter(.key(key)).first?.value
-        if value == nil {
-            DDLogError("PDFDatabaseAnnotation: missing value for `\(key)`")
-        }
-        return value
+        return item.fieldValue(for: FieldKeys.Item.Annotation.color) ?? "#000000"
     }
 }

@@ -257,7 +257,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         }
 
         setupNavigationBar()
-        updateInterface(to: viewModel.state.settings)
+        updateInterface(to: viewModel.state.settings.appearance)
 
         func setupViews() {
             let topSafeAreaSpacer = UIView()
@@ -335,7 +335,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
                 item.rx.tap
                     .subscribe(onNext: { [weak self] _ in
                         guard let self else { return }
-                        coordinatorDelegate?.showReader(document: viewModel.state.document, userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle)
+                        coordinatorDelegate?.showReader(document: viewModel.state.document, userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle)
                     })
                     .disposed(by: disposeBag)
                 return item
@@ -540,7 +540,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         }
 
         if state.changes.contains(.appearance) {
-            updateInterface(to: state.settings)
+            updateInterface(to: state.settings.appearance)
         }
 
         if state.changes.contains(.settings) {
@@ -618,19 +618,6 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         }
     }
 
-    private func updateInterface(to settings: PDFSettings) {
-        switch settings.appearanceMode {
-        case .automatic:
-            navigationController?.overrideUserInterfaceStyle = .unspecified
-
-        case .light, .sepia:
-            navigationController?.overrideUserInterfaceStyle = .light
-
-        case .dark:
-            navigationController?.overrideUserInterfaceStyle = .dark
-        }
-    }
-
     func toggleToolOptions() {
         if let presented = navigationController?.presentedViewController,
            presented is AnnotationToolOptionsViewController || (presented as? UINavigationController)?.viewControllers.first is AnnotationToolOptionsViewController {
@@ -671,7 +658,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
             colorHex: colorHex,
             sizeValue: size,
             sourceItem: sourceItem,
-            userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle
+            userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle
         ) { [weak self] newColor, newSize in
             self?.viewModel.process(action: .setToolOptions(color: newColor, size: newSize.flatMap(CGFloat.init), tool: tool))
         }
@@ -679,7 +666,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
     private func updateUserInterfaceStyleIfNeeded(previousTraitCollection: UITraitCollection?) {
         guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
-        viewModel.process(action: .userInterfaceStyleChanged(traitCollection.userInterfaceStyle))
+        viewModel.process(action: .userInterfaceStyleChanged(currentSystemUserInterfaceStyle))
     }
 
     func showSearch(text: String?) {
@@ -689,7 +676,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
             documentController: documentController,
             text: text,
             sender: searchButton,
-            userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle
+            userInterfaceStyle: presentedUserInterfaceStyle(for: viewModel.state.settings.appearance)
         )
     }
 
@@ -731,9 +718,17 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
     private func createSettingsMenu() -> UIMenu {
         let sections = viewModel.state.settings.createMenuSections { [weak self] settings in
-            self?.viewModel.process(action: .setSettings(settings: settings))
+            self?.set(settings: settings)
         }
         return ReaderSettingsMenu.createMenu(sections: sections)
+    }
+
+    private func set(settings: PDFSettings) {
+        if settings.appearance == .automatic && viewModel.state.settings.appearance != .automatic {
+            // The stored interface style may be the one forced by the previous appearance, update it before the appearance changes.
+            viewModel.process(action: .userInterfaceStyleChanged(currentSystemUserInterfaceStyle))
+        }
+        viewModel.process(action: .setSettings(settings: settings))
     }
 
     /// Presents the structured text of this document in its own reader, full screen over this one. This reader is shown again when that one is
@@ -744,7 +739,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         viewModel.process(action: .setReadingModePresented(true))
         coordinatorDelegate.showReadingMode(
             document: viewModel.state.document,
-            userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle,
+            userInterfaceStyle: presentedUserInterfaceStyle(for: viewModel.state.settings.appearance),
             sourceContext: ReadingModeSourceContext(
                 isSidebarVisible: isSidebarVisible,
                 toolbarState: toolbarState,
@@ -752,7 +747,8 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
                 // Only annotations stored in the database exist in reading mode.
                 selectedAnnotationKey: viewModel.state.selectedAnnotationKey.flatMap({ $0.type == .database ? $0.key : nil }),
                 documentPassword: viewModel.state.unlockPassword,
-                appearance: viewModel.state.settings.appearanceMode,
+                appearance: viewModel.state.settings.appearance,
+                interfaceStyle: currentSystemUserInterfaceStyle,
                 // Closing the document in reading mode leaves this reader as well, which also dismisses reading mode
                 // presented on top of it. Turning reading mode off instead returns here.
                 close: { [weak self] in self?.close() },
@@ -766,10 +762,10 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
                 },
                 // Appearance is shared with reading mode, so a change there is applied (and stored) here as well.
                 appearanceChanged: { [weak self] appearance in
-                    guard let self, viewModel.state.settings.appearanceMode != appearance else { return }
+                    guard let self, viewModel.state.settings.appearance != appearance else { return }
                     var settings = viewModel.state.settings
-                    settings.appearanceMode = appearance
-                    viewModel.process(action: .setSettings(settings: settings))
+                    settings.appearance = appearance
+                    set(settings: settings)
                 },
                 // Reading position in reading mode is the reading position of this document. It's stored like a page change in this reader, which moves to
                 // that page when it's shown again.
@@ -1344,7 +1340,7 @@ extension PDFReaderViewController: ReadAloudViewDelegate {
             from: self,
             language: language,
             detectedLanguage: detectedLanguage,
-            userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle,
+            userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
             completion: completion
         )
     }
@@ -1354,7 +1350,7 @@ extension PDFReaderViewController: ReadAloudViewDelegate {
             for: currentVoice,
             language: language,
             detectedLanguage: detectedLanguage,
-            userInterfaceStyle: viewModel.state.settings.appearanceMode.userInterfaceStyle,
+            userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
             selectionChanged: selectionChanged
         )
     }

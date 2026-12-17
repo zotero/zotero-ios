@@ -153,18 +153,18 @@ final class ReadingModeHandler {
         if !isHandedOver {
             loadAndEnable()
         }
+    }
 
-        func loadAndEnable() {
-            loadSDTPack { [weak self] didLoad in
-                guard let self else { return }
-                guard didLoad else {
-                    DDLogError("ReadingModeHandler: could not load structured document text")
-                    state = .disabled
-                    onEnableFailed?()
-                    return
-                }
-                setReadingModeEnabled(true)
+    private func loadAndEnable() {
+        loadSDTPack { [weak self] didLoad in
+            guard let self else { return }
+            guard didLoad else {
+                DDLogError("ReadingModeHandler: could not load structured document text")
+                state = .disabled
+                onEnableFailed?()
+                return
             }
+            setReadingModeEnabled(true)
         }
     }
 
