@@ -194,6 +194,36 @@ final class DeletableObjectSpec: QuickSpec {
                 expect(realm.objects(RItem.self).filter(.key(itemKey, in: libraryId)).first).toNot(beNil())
             }
 
+            it("deletes submitted deletions and keeps items restored in the meantime") {
+                let restoredKey = "RESTORED"
+                let childKey = "CHILD001"
+                let deletedKey = "DELETED1"
+
+                try! realm.write {
+                    let restored = createItem(key: restoredKey)
+                    let child = createItem(key: childKey, rawType: ItemTypes.note, parent: restored)
+                    child.deleted = true
+                    let deleted = createItem(key: deletedKey)
+                    deleted.deleted = true
+
+                    realm.add(restored)
+                    realm.add(child)
+                    realm.add(deleted)
+                }
+
+                try! realm.write {
+                    let request = DeleteSubmittedObjectsDbRequest<RItem>(keys: [restoredKey, childKey, deletedKey], libraryId: libraryId)
+                    try! request.process(in: realm)
+                }
+
+                let restored = realm.objects(RItem.self).filter(.key(restoredKey, in: libraryId)).first
+                expect(restored).toNot(beNil())
+                expect(restored?.version).to(equal(0))
+                expect(restored?.isChanged).to(beTrue())
+                expect(realm.objects(RItem.self).filter(.key(childKey, in: libraryId)).first).to(beNil())
+                expect(realm.objects(RItem.self).filter(.key(deletedKey, in: libraryId)).first).to(beNil())
+            }
+
             it("clears only last read changes from remotely missing item updates") {
                 let lastReadKey = "LASTREAD"
                 let emptyKey = "EMPTY001"
