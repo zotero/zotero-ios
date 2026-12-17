@@ -49,7 +49,8 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
     /// Transparent horizontal padding added around the capsule so the bar button matches the standard bar button
     /// footprint and lines up evenly with the system bar buttons next to it.
     private var navbarHeadphonesHorizontalPadding: CGFloat {
-        max(0, (CheckboxButton.standardNavigationBarButtonSize - navbarHeadphonesButtonSize) / 2)
+        let standardNavigationBarButtonSize: CGFloat = 46
+        return max(0, (standardNavigationBarButtonSize - navbarHeadphonesButtonSize) / 2)
     }
     private weak var navbarItemContainer: UIView?
     private weak var navbarHeadphonesButtonRef: UIButton?
@@ -418,21 +419,16 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
                 }
                 return button
             } else {
-                let button = CheckboxButton(
+                return CheckboxButton(
                     image: image,
                     contentInsets: NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8),
                     cornerStyle: .capsule
                 )
-                button.deselectedTintColor = isEnabled ? Asset.Colors.zoteroBlueWithDarkMode.color : .gray
-                button.selectedBackgroundColor = Asset.Colors.zoteroBlue.color
-                button.selectedTintColor = .white
-                return button
             }
         }
     }
 
     func enableReadAloudButton() {
-        (navbarHeadphonesButtonRef as? CheckboxButton)?.deselectedTintColor = Asset.Colors.zoteroBlueWithDarkMode.color
         navbarHeadphonesButtonRef?.isEnabled = true
     }
 

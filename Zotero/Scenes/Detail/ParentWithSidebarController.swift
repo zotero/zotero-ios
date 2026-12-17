@@ -137,10 +137,7 @@ extension ParentWithSidebarController {
                 contentInsets: NSDirectionalEdgeInsets(top: 11, leading: 6, bottom: 9, trailing: 6)
             )
             checkbox.scalesLargeContentImage = true
-            checkbox.deselectedBackgroundColor = .clear
-            checkbox.deselectedTintColor = isDocumentLocked ? .gray : Asset.Colors.zoteroBlueWithDarkMode.color
-            checkbox.selectedBackgroundColor = Asset.Colors.zoteroBlue.color
-            checkbox.selectedTintColor = .white
+            checkbox.isEnabled = !isDocumentLocked
             checkbox.isSelected = !isDocumentLocked && isToolbarVisible
             checkbox.rx.controlEvent(.touchUpInside)
                 .subscribe(onNext: { [weak self, weak checkbox] _ in
