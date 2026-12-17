@@ -448,6 +448,9 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance) { (controller: Self, _: UITraitCollection) in
                 controller.viewModel.process(action: .userInterfaceStyleChanged(controller.currentSystemUserInterfaceStyle))
             }
+            registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (controller: Self, _: UITraitCollection) in
+                controller.readAloudHandler?.readAloudControlsShouldChange(isNavbarHidden: controller.isNavigationBarHidden)
+            }
             registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (controller: Self, _: UITraitCollection) in
                 controller.updateSidebarLayout()
             }
