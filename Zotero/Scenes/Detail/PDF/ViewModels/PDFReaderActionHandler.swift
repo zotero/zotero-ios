@@ -103,6 +103,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     /// Number of document changes per annotation key which were not written to the database yet. While an annotation has pending writes, the document
     /// is ahead of the database, so database changes of that annotation are not applied to the document.
     private var pendingDocumentWriteCountByKey: [String: Int] = [:]
+    /// Tags of annotations removed by a merge, which are set again when undo adds them back to the document.
+    private var tagsToRestoreByKey: [String: [Tag]] = [:]
 
     init(
         dbStorage: DbStorage,
@@ -557,6 +559,9 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
             let toDeleteDocumentAnnotations = annotations.dropFirst().map({ $0.1 })
 
+            let undoManager = viewModel.state.document.undoController.undoManager
+            undoManager.beginUndoGrouping()
+
             // Update PDF document with merged annotations
             viewModel.state.document.undoController.recordCommand(named: nil, in: { recorder in
                 recorder.record(changing: [oldestInkAnnotation]) {
@@ -580,6 +585,21 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                     viewModel.state.document.remove(annotations: toDeleteDocumentAnnotations)
                 }
             })
+
+            var removedTagsByKey: [String: [Tag]] = [:]
+            for (annotation, _) in annotations.dropFirst() where !annotation.tags.isEmpty {
+                removedTagsByKey[annotation.key] = annotation.tags
+            }
+            registerMergeTagsUndo(
+                key: oldestAnnotation.key,
+                tags: oldestAnnotation.tags,
+                redoTags: tags,
+                removedTagsByKey: removedTagsByKey,
+                restoresRemovedAnnotations: true,
+                viewModel: viewModel
+            )
+
+            undoManager.endUndoGrouping()
 
             // Update tags in merged annotation
             set(tags: tags, key: oldestAnnotation.key, viewModel: viewModel)
@@ -959,6 +979,33 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         update(annotation: annotation, contents: htmlComment, in: viewModel)
     }
 
+    /// Registers undo of tags changed by a merge, which alternates between undo and redo.
+    /// - parameter restoresRemovedAnnotations: `true` if this undo adds the annotations removed by the merge back.
+    private func registerMergeTagsUndo(
+        key: String,
+        tags: [Tag],
+        redoTags: [Tag],
+        removedTagsByKey: [String: [Tag]],
+        restoresRemovedAnnotations: Bool,
+        viewModel: ViewModel<PDFReaderActionHandler>
+    ) {
+        viewModel.state.document.undoController.undoManager.registerUndo(withTarget: self) { [weak viewModel] handler in
+            guard let viewModel else { return }
+            handler.set(tags: tags, key: key, viewModel: viewModel)
+            for (removedKey, removedTags) in removedTagsByKey {
+                handler.tagsToRestoreByKey[removedKey] = restoresRemovedAnnotations ? removedTags : nil
+            }
+            handler.registerMergeTagsUndo(
+                key: key,
+                tags: redoTags,
+                redoTags: tags,
+                removedTagsByKey: removedTagsByKey,
+                restoresRemovedAnnotations: !restoresRemovedAnnotations,
+                viewModel: viewModel
+            )
+        }
+    }
+
     private func set(tags: [Tag], key: String, viewModel: ViewModel<PDFReaderActionHandler>) {
         let request = EditTagsForItemDbRequest(key: key, libraryId: viewModel.state.library.identifier, tags: tags)
         perform(request: request) { [weak self, weak viewModel] error in
@@ -1251,6 +1298,10 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             update(viewModel: viewModel) { state in
                 state.error = .cantAddAnnotations
             }
+        }
+        for annotation in documentAnnotations {
+            guard let tags = tagsToRestoreByKey.removeValue(forKey: annotation.key) else { continue }
+            set(tags: tags, key: annotation.key, viewModel: viewModel)
         }
 
         func transformIfNeeded(annotations: [PSPDFKit.Annotation], state: PDFReaderState) -> (keptAsIs: [PSPDFKit.Annotation], toRemove: [PSPDFKit.Annotation], toAdd: [PSPDFKit.Annotation]) {
