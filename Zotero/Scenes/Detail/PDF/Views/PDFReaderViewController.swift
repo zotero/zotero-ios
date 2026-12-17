@@ -532,10 +532,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
             // Enable bar buttons across every logical group (leading, trailing-fixed and overflow).
             for item in navigationBarLeadingItems + navigationBarTrailingFixedItems + navigationBarOverflowItems {
                 item.isEnabled = true
-                if let checkbox = item.customView as? CheckboxButton {
-                    checkbox.deselectedTintColor = Asset.Colors.zoteroBlueWithDarkMode.color
-                    checkbox.isEnabled = true
-                }
+                (item.customView as? CheckboxButton)?.isEnabled = true
             }
             readAloudHandler?.enableReadAloudButton()
             interfaceVisibilityDidChange(to: !toolbarState.visible)

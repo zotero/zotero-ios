@@ -9,11 +9,9 @@
 import UIKit
 
 final class CheckboxButton: UIButton {
-    static let standardNavigationBarButtonSize: CGFloat = 46
-
-    var selectedBackgroundColor: UIColor = .clear
+    var selectedBackgroundColor: UIColor = Asset.Colors.zoteroBlue.color
     var deselectedBackgroundColor: UIColor = .clear
-    var selectedTintColor: UIColor = .black
+    var selectedTintColor: UIColor = .white
     var deselectedTintColor: UIColor = Asset.Colors.zoteroBlue.color
 
     private let useLayerBackground: Bool
@@ -56,7 +54,11 @@ final class CheckboxButton: UIButton {
             } else {
                 configuration.background.backgroundColor = bgColor
             }
-            configuration.baseForegroundColor = button.isSelected ? button.selectedTintColor : button.deselectedTintColor
+            if button.isSelected {
+                configuration.baseForegroundColor = button.selectedTintColor
+            } else {
+                configuration.baseForegroundColor = button.isEnabled ? button.deselectedTintColor : .gray
+            }
             button.configuration = configuration
         }
 
