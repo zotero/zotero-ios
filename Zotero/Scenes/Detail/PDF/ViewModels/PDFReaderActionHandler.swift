@@ -103,6 +103,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     /// Number of document changes per annotation key which were not written to the database yet. While an annotation has pending writes, the document
     /// is ahead of the database, so database changes of that annotation are not applied to the document.
     private var pendingDocumentWriteCountByKey: [String: Int] = [:]
+    /// Tags of annotations removed from the document. Document annotations don't have tags, they are set again when undo adds the annotations back.
+    private var tagsOfRemovedAnnotationsByKey: [String: [Tag]] = [:]
 
     init(
         dbStorage: DbStorage,
@@ -1253,6 +1255,10 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 state.error = .cantAddAnnotations
             }
         }
+        for annotation in documentAnnotations {
+            guard let tags = tagsOfRemovedAnnotationsByKey.removeValue(forKey: annotation.key) else { continue }
+            set(tags: tags, key: annotation.key, viewModel: viewModel)
+        }
 
         func transformIfNeeded(annotations: [PSPDFKit.Annotation], state: PDFReaderState) -> (keptAsIs: [PSPDFKit.Annotation], toRemove: [PSPDFKit.Annotation], toAdd: [PSPDFKit.Annotation]) {
             var keptAsIs: [PSPDFKit.Annotation] = []
@@ -1591,6 +1597,11 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         DDLogInfo("PDFReaderActionHandler: annotations deleted - \(annotations.map({ "\(type(of: $0));key=\($0.key ?? "nil");" }))")
 
         guard !keys.isEmpty else { return }
+
+        for key in keys {
+            guard let tags = viewModel.state.annotation(for: PDFReaderAnnotationKey(key: key, type: .database))?.tags, !tags.isEmpty else { continue }
+            tagsOfRemovedAnnotationsByKey[key] = tags
+        }
 
         let request = MarkObjectsAsDeletedDbRequest<RItem>(keys: keys, libraryId: viewModel.state.library.identifier)
         perform(request: request) { [weak self, weak viewModel] error in
