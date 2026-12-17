@@ -46,15 +46,25 @@ ExtensionScriptClass.prototype = {
             }
         }
 
-      	arguments.completionFunction({"hasDocument": true,
-                                      "title": document.title,
-                             	      "url": document.URL,
-                                      "contentType": document.contentType,
-                                      "html": document.documentElement.innerHTML,
-                                      "cookies": cookies,
-                                      "frames": frames,
-                                      "userAgent": window.navigator.userAgent,
-                                      "referrer": document.referrer});
+        var result = {"hasDocument": true,
+                      "title": document.title,
+                      "url": document.URL,
+                      "contentType": document.contentType,
+                      "html": document.documentElement.innerHTML,
+                      "cookies": cookies,
+                      "frames": frames,
+                      "userAgent": window.navigator.userAgent,
+                      "referrer": document.referrer};
+
+        if (document.head && document.body) {
+            let shell = document.documentElement.cloneNode(false);
+            shell.append(document.head.cloneNode(false), document.body.cloneNode(false));
+            result["html"] = shell.outerHTML;
+            result["head"] = document.head.innerHTML;
+            result["body"] = document.body.innerHTML;
+        }
+
+        arguments.completionFunction(result);
     }
 };
 
