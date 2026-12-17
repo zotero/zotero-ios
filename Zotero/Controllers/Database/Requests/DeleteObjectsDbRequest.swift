@@ -21,3 +21,20 @@ struct DeleteObjectsDbRequest<Obj: DeletableObject>: DbRequest {
         database.delete(deletable: objects)
     }
 }
+
+/// Deletes objects whose deletion was submitted to the backend. Objects which were restored locally in the meantime (e.g. by undo) are kept and marked as changed,
+/// so that they are created again by the next sync.
+struct DeleteSubmittedObjectsDbRequest<Obj: DeletableObject & Updatable>: DbRequest {
+    let keys: [String]
+    let libraryId: LibraryIdentifier
+
+    var needsWrite: Bool { return true }
+
+    func process(in database: Realm) throws {
+        let objects = database.objects(Obj.self).filter(.keys(keys, in: libraryId))
+        for object in objects where !object.isInvalidated && !object.deleted {
+            object.markAsChanged(in: database)
+        }
+        database.delete(deletable: objects.filter(.deleted(true)))
+    }
+}
