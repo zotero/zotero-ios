@@ -36,6 +36,12 @@ struct PerformItemDeletionsDbRequest: DbResponseRequest {
         for object in objects {
             guard !object.isInvalidated else { continue } // If object is invalidated it has already been removed by some parent before
 
+            if object.version == 0 && !object.deleted && object.isChanged {
+                // Item was created again locally after it was deleted remotely (e.g. its deletion was undone), it's kept and will be reinserted by sync
+                object.markAsChanged(in: database)
+                continue
+            }
+
             switch conflictMode {
             case .resolveConflicts:
                 if hasLocalChangesRequiringConflict(object) {

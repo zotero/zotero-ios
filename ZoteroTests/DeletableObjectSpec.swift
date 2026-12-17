@@ -44,6 +44,7 @@ final class DeletableObjectSpec: QuickSpec {
                 item.key = key
                 item.rawType = rawType
                 item.customLibraryKey = .myLibrary
+                item.version = 1
                 item.parent = parent
                 item.createdBy = user
                 item.lastModifiedBy = user
@@ -170,6 +171,26 @@ final class DeletableObjectSpec: QuickSpec {
                 expect(conflicts.count).to(equal(1))
                 expect(conflicts.first?.0).to(equal(itemKey))
                 expect(conflicts.first?.1).to(equal("Changed Item"))
+                expect(realm.objects(RItem.self).filter(.key(itemKey, in: libraryId)).first).toNot(beNil())
+            }
+
+            it("keeps remotely deleted items created again locally without conflicts") {
+                let itemKey = "ITEM0001"
+
+                try! realm.write {
+                    let item = createItem(key: itemKey)
+                    item.version = 0
+                    item.changes.append(RObjectChange.create(changes: RItemChanges.fields))
+                    realm.add(item)
+                }
+
+                var conflicts: [(String, String)] = []
+                try! realm.write {
+                    let request = PerformItemDeletionsDbRequest(libraryId: libraryId, keys: [itemKey], conflictMode: .resolveConflicts)
+                    conflicts = try! request.process(in: realm)
+                }
+
+                expect(conflicts).to(beEmpty())
                 expect(realm.objects(RItem.self).filter(.key(itemKey, in: libraryId)).first).toNot(beNil())
             }
 
