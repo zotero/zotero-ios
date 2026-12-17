@@ -153,7 +153,7 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
 
                 case .speaking, .paused, .initializing, .loading:
                     reloadReadAloudButton(isSelected: true, state: state, remainingTime: speechManager.remainingTime.value)
-                    showOverlayIfNeeded(forType: currentOverlayType(controller: self), state: state)
+                    showOverlayIfNeeded(forType: overlayType(isNavbarHidden: self.delegate?.isNavigationBarHidden ?? true), state: state)
                 }
                 updateReadAloudButtonMenu(state: state, remainingTime: speechManager.remainingTime.value)
                 if #available(iOS 17.4, *),
@@ -575,14 +575,9 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
         }
     }
 
-    private func currentOverlayType(controller: ReadAloudViewHandler<Delegate>) -> ReadAloudControlsView<Delegate>.Kind {
-        if controller.isFormSheet {
-            return .bottomToolbar
-        } else if !(controller.delegate?.isNavigationBarHidden ?? true) {
-            return .navbar
-        } else {
-            return .annotationToolbar
-        }
+    private func overlayType(isNavbarHidden: Bool) -> ReadAloudControlsView<Delegate>.Kind {
+        if isFormSheet { return .bottomToolbar }
+        return isNavbarHidden ? .annotationToolbar : .navbar
     }
 
     private func reloadReadAloudButton(isSelected: Bool?, state: SpeechState, remainingTime: TimeInterval?) {
@@ -594,16 +589,8 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
 
     func readAloudControlsShouldChange(isNavbarHidden: Bool) {
         guard activeOverlay != nil else { return }
-        let type: ReadAloudControlsView<Delegate>.Kind
-        if isFormSheet {
-            type = .bottomToolbar
-        } else if !isNavbarHidden {
-            type = .navbar
-        } else {
-            type = .annotationToolbar
-        }
         let state = speechManager.state.value
-        showOverlayIfNeeded(forType: type, state: state)
+        showOverlayIfNeeded(forType: overlayType(isNavbarHidden: isNavbarHidden), state: state)
         updateReadAloudButtonMenu(state: state, remainingTime: speechManager.remainingTime.value)
         repositionHighlighterOverlayIfNeeded()
     }
