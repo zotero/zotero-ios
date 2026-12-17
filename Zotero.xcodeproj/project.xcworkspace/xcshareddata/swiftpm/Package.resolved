@@ -96,8 +96,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PSPDFKit/PSPDFKit-SP",
       "state" : {
-        "revision" : "7027051a724f6e61e4ee479fcaedb31a55b06bd0",
-        "version" : "27.2.0"
+        "revision" : "9fb4771aca8ec45eb8e54d104980927eeb9ca845",
+        "version" : "27.3.0"
       }
     },
     {
