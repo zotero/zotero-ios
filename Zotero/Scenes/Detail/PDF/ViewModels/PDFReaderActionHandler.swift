@@ -1486,6 +1486,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                     libraryId: viewModel.state.library.identifier,
                     rects: rects,
                     isNextPagePart: true,
+                    sortIndex: nil,
                     boundingBoxConverter: boundingBoxConverter
                 )
                 perform(writeRequests: [request]) { [weak self, weak viewModel] error in
@@ -1499,10 +1500,20 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             return
         }
 
+        let sortIndex = { AnnotationConverter.sortIndex(from: annotation, boundingBoxConverter: boundingBoxConverter) }
+
         if let inkAnnotation = annotation as? PSPDFKit.InkAnnotation {
             if hasChanges([.paths, .boundingBox]) {
                 let paths = AnnotationConverter.paths(from: inkAnnotation)
-                requests.append(EditAnnotationPathsDbRequest(key: key, libraryId: viewModel.state.library.identifier, paths: paths, boundingBoxConverter: boundingBoxConverter))
+                requests.append(
+                    EditAnnotationPathsDbRequest(
+                        key: key,
+                        libraryId: viewModel.state.library.identifier,
+                        paths: paths,
+                        sortIndex: sortIndex(),
+                        boundingBoxConverter: boundingBoxConverter
+                    )
+                )
             }
 
             if hasChanges(.lineWidth) {
@@ -1514,7 +1525,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             var editFontSize = hasChanges([.fontSize])
             // FreeTextAnnotation has only `boundingBox` change, not paired with paths or rects.
             if hasChanges([.boundingBox]), let rects = AnnotationConverter.rects(from: annotation) {
-                requests.append(EditAnnotationRectsDbRequest(key: key, libraryId: viewModel.state.library.identifier, rects: rects, boundingBoxConverter: boundingBoxConverter))
+                requests.append(EditAnnotationRectsDbRequest(key: key, libraryId: viewModel.state.library.identifier, rects: rects, sortIndex: sortIndex(), boundingBoxConverter: boundingBoxConverter))
                 // Font size may change due to the user resizing the bounding box, but it is not communicated properly in the PSPDFKit notification.
                 // Therefore, we always edit font size in this case, even if it didn't change.
                 editFontSize = true
@@ -1529,7 +1540,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 requests.append(EditAnnotationFontSizeDbRequest(key: key, libraryId: viewModel.state.library.identifier, size: roundedFontSize))
             }
         } else if hasChanges([.boundingBox, .rects]), let rects = AnnotationConverter.rects(from: annotation) {
-            requests.append(EditAnnotationRectsDbRequest(key: key, libraryId: viewModel.state.library.identifier, rects: rects, boundingBoxConverter: boundingBoxConverter))
+            requests.append(EditAnnotationRectsDbRequest(key: key, libraryId: viewModel.state.library.identifier, rects: rects, sortIndex: sortIndex(), boundingBoxConverter: boundingBoxConverter))
         }
 
         if hasChanges(.color) {
@@ -2046,6 +2057,14 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         let pageCount = viewModel.state.document.pageCount
 
         DDLogInfo("PDFReaderActionHandler: database annotation changed")
+
+        // Annotations are sorted by sort index, an annotation whose sort index changed is reported as deleted and inserted.
+        let insertedKeys = Set(insertions.compactMap({ $0 < objects.count ? objects[$0].key : nil }))
+        let movedDeletions = deletions.filter({ $0 < databaseAnnotations.count && insertedKeys.contains(databaseAnnotations[$0].key) })
+        let movedKeys = Set(movedDeletions.map({ databaseAnnotations[$0].key }))
+        let deletions = deletions.filter({ !movedDeletions.contains($0) })
+        let insertions = insertions.filter({ $0 >= objects.count || !movedKeys.contains(objects[$0].key) })
+        let modifications = modifications + movedDeletions.filter({ !modifications.contains($0) })
 
         var texts = viewModel.state.texts
         var comments = viewModel.state.comments
