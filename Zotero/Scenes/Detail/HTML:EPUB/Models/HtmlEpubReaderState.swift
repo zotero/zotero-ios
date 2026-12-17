@@ -37,6 +37,7 @@ struct HtmlEpubReaderState: ViewModelState {
         static let lastReadAloudPosition = Changes(rawValue: 1 << 18)
         static let zoomReset = Changes(rawValue: 1 << 19)
         static let canZoomReset = Changes(rawValue: 1 << 20)
+        static let navigationHistory = Changes(rawValue: 1 << 21)
     }
 
     /// What the reader displays.
@@ -236,6 +237,9 @@ struct HtmlEpubReaderState: ViewModelState {
     var scale: Double?
     /// Whether the document is zoomed, as reported by the view.
     var canZoomReset: Bool
+    /// Whether the view has locations to go back or forward to, after following a link or another navigation within the document.
+    var canNavigateBack: Bool
+    var canNavigateForward: Bool
 
     var readerFile: File {
         readerDirectory.copy(withName: "view", ext: "html")
@@ -296,6 +300,8 @@ struct HtmlEpubReaderState: ViewModelState {
         documentSearchResults = []
         scale = nil
         canZoomReset = false
+        canNavigateBack = false
+        canNavigateForward = false
 
         switch libraryId {
         case .custom:
