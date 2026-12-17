@@ -104,6 +104,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     /// is ahead of the database, so database changes of that annotation are not applied to the document.
     private var pendingDocumentWriteCountByKey: [String: Int] = [:]
     /// Tags of annotations removed from the document. Document annotations don't have tags, they are set again when undo adds the annotations back.
+    /// Tags are kept after they're restored and updated with tag changes made in this reader, because the state may not have them yet when the annotation is removed again.
     private var tagsOfRemovedAnnotationsByKey: [String: [Tag]] = [:]
 
     init(
@@ -963,6 +964,9 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     }
 
     private func set(tags: [Tag], key: String, viewModel: ViewModel<PDFReaderActionHandler>) {
+        if tagsOfRemovedAnnotationsByKey[key] != nil {
+            tagsOfRemovedAnnotationsByKey[key] = tags
+        }
         let request = EditTagsForItemDbRequest(key: key, libraryId: viewModel.state.library.identifier, tags: tags)
         perform(request: request) { [weak self, weak viewModel] error in
             guard let error, let self, let viewModel else { return }
@@ -1256,7 +1260,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             }
         }
         for annotation in documentAnnotations {
-            guard let tags = tagsOfRemovedAnnotationsByKey.removeValue(forKey: annotation.key) else { continue }
+            guard let tags = tagsOfRemovedAnnotationsByKey[annotation.key] else { continue }
             set(tags: tags, key: annotation.key, viewModel: viewModel)
         }
 
@@ -1598,7 +1602,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
 
         guard !keys.isEmpty else { return }
 
-        for key in keys {
+        for key in keys where tagsOfRemovedAnnotationsByKey[key] == nil {
             guard let tags = viewModel.state.annotation(for: PDFReaderAnnotationKey(key: key, type: .database))?.tags, !tags.isEmpty else { continue }
             tagsOfRemovedAnnotationsByKey[key] = tags
         }
