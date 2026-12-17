@@ -56,16 +56,6 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
     private weak var navbarHeadphonesWarningDot: UIView?
     private weak var navbarBridgeView: UIView?
     private var navbarContainerTrailingConstraint: NSLayoutConstraint?
-    /// Plain bar button item used instead of the custom view on phones (see `usesPlainNavbarItem`). Only one of `navbarPlainItem` and
-    /// `navbarHeadphonesButtonRef` is ever set.
-    private weak var navbarPlainItem: UIBarButtonItem?
-    private let navbarPlainItemImageSystemName = "headphones"
-    /// On phones the read-aloud controls are always shown in the bottom toolbar, never embedded in the navigation bar item, so the item doesn't
-    /// need a custom view. A plain item can also be presented in a vertical navigation bar (e.g. iPhone Duo), which a custom view item can't.
-    private var usesPlainNavbarItem: Bool {
-        guard #available(iOS 27.0, *) else { return false }
-        return UIDevice.current.userInterfaceIdiom == .phone
-    }
     private unowned let viewController: UIViewController
     private unowned let documentContainer: UIView
     private unowned let dbStorage: DbStorage
@@ -192,35 +182,17 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
     }
 
     private func updateReadAloudButtonMenu(state: SpeechState, remainingTime: TimeInterval?) {
-        let button = navbarHeadphonesButtonRef
-        let item = navbarPlainItem
-        guard button != nil || item != nil else { return }
-        let currentMenu = button?.menu ?? item?.menu
-        let menu: UIMenu?
+        guard let button = navbarHeadphonesButtonRef else { return }
         if (!state.isStopped || state.isOutOfCredits) && activeOverlay?.type != .bottomToolbar {
             let contentState = makeMenuContentState(state: state, remainingTime: remainingTime)
-            if let currentMenu, contentState == currentMenuContentState {
-                menu = currentMenu
-            } else {
-                menu = createReadAloudMenu()
-                currentMenuContentState = contentState
-            }
-        } else {
-            menu = nil
+            guard button.menu == nil || contentState != currentMenuContentState else { return }
+            button.menu = createReadAloudMenu()
+            button.showsMenuAsPrimaryAction = true
+            currentMenuContentState = contentState
+        } else if button.menu != nil {
+            button.menu = nil
+            button.showsMenuAsPrimaryAction = false
             currentMenuContentState = nil
-        }
-        guard menu !== currentMenu else { return }
-
-        if let button {
-            button.menu = menu
-            button.showsMenuAsPrimaryAction = menu != nil
-        }
-        if let item {
-            item.menu = menu
-            // A bar button item with both a primary action and a menu performs the action on tap and shows the menu only on long press, so the
-            // primary action is removed while there is a menu, to show it on tap. A bar button item also can't present its menu programmatically,
-            // so unlike the custom button, it doesn't open its menu by itself when out of credits.
-            item.primaryAction = menu == nil ? createToggleReadAloudAction() : nil
         }
 
         func makeMenuContentState(state: SpeechState, remainingTime: TimeInterval?) -> MenuContentState {
@@ -372,13 +344,10 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
     }
 
     func createReadAloudButton(isSelected: Bool, isEnabled: Bool = true) -> UIBarButtonItem {
-        if usesPlainNavbarItem {
-            return createPlainItem()
-        }
-
         let button = createHeadphonesButton()
         button.translatesAutoresizingMaskIntoConstraints = false
         button.showsLargeContentViewer = true
+        button.largeContentTitle = L10n.Speech.title
         button.accessibilityLabel = L10n.Accessibility.Speech.showSpeech
         button.isSelected = isSelected
         button.isEnabled = isEnabled
@@ -420,6 +389,10 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
 
         let item = UIBarButtonItem(customView: container)
         item.tag = navbarButtonTag
+        // On phones, playback controls stay in the bottom toolbar so the button fits in a vertical bar.
+        if #available(iOS 27.1, *), UIDevice.current.userInterfaceIdiom == .phone {
+            item.axisBehavior = .verticalPreferred
+        }
         navbarItemContainer = container
         navbarHeadphonesButtonRef = button
         navbarHeadphonesWarningDot = warningDot
@@ -456,69 +429,11 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
                 return button
             }
         }
-
-        func createPlainItem() -> UIBarButtonItem {
-            // The title isn't shown with the image, but is used by the overflow menu and the large content viewer. Both are also set on the item
-            // itself, not only on its primary action, since the primary action is removed while the item shows a menu.
-            let item = UIBarButtonItem(
-                title: L10n.Speech.title,
-                image: UIImage(systemName: navbarPlainItemImageSystemName),
-                primaryAction: createToggleReadAloudAction()
-            )
-            item.accessibilityLabel = L10n.Accessibility.Speech.showSpeech
-            item.tag = navbarButtonTag
-            item.isEnabled = isEnabled
-            updateSelection(of: item, isSelected: isSelected)
-            updateWarningBadge(
-                of: item,
-                isVisible: showsRemainingTimeWarning(state: speechManager.state.value, remainingTime: speechManager.remainingTime.value)
-            )
-            navbarPlainItem = item
-            return item
-        }
     }
 
     func enableReadAloudButton() {
-        navbarPlainItem?.isEnabled = true
         (navbarHeadphonesButtonRef as? CheckboxButton)?.deselectedTintColor = Asset.Colors.zoteroBlueWithDarkMode.color
         navbarHeadphonesButtonRef?.isEnabled = true
-    }
-
-    private func createToggleReadAloudAction() -> UIAction {
-        return UIAction(title: L10n.Speech.title, image: UIImage(systemName: navbarPlainItemImageSystemName)) { [weak self] _ in
-            self?.toggleReadAloud()
-        }
-    }
-
-    /// Selection follows the speech state, rather than toggling on tap (`changesSelectionAsPrimaryAction`), since starting read aloud can be
-    /// cancelled (e.g. in onboarding) or fail.
-    private func updateSelection(of item: UIBarButtonItem, isSelected: Bool) {
-        item.isSelected = isSelected
-        item.tintColor = isSelected ? Asset.Colors.zoteroBlue.color : nil
-    }
-
-    /// Plain item counterpart of the custom view's warning dot.
-    private func updateWarningBadge(of item: UIBarButtonItem, isVisible: Bool) {
-        guard #available(iOS 27.0, *) else { return }
-        // `UIBarButtonItem.Badge` is main actor isolated, unlike most of UIKit, and this handler isn't. Dispatching to the main queue runs the
-        // closure on the main actor, without a runtime check that would trap in release builds. Updates are applied in order, so the last one wins.
-        DispatchQueue.main.async { [weak item] in
-            guard let item else { return }
-            let badge: UIBarButtonItem.Badge?
-            if isVisible {
-                var indicator = UIBarButtonItem.Badge.indicator()
-                indicator.backgroundColor = .systemRed
-                badge = indicator
-            } else {
-                badge = nil
-            }
-            guard item.badge != badge else { return }
-            item.badge = badge
-            // A vertical navigation bar (e.g. iPhone Duo) doesn't redraw an item whose badge changes while it's shown, unlike a horizontal one.
-            // Toggling the item's visibility makes it redraw, without visible flicker.
-            item.isHidden = true
-            item.isHidden = false
-        }
     }
 
     private func showsRemainingTimeWarning(state: SpeechState, remainingTime: TimeInterval?) -> Bool {
@@ -673,15 +588,8 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
     private func reloadReadAloudButton(isSelected: Bool?, state: SpeechState, remainingTime: TimeInterval?) {
         if let isSelected {
             navbarHeadphonesButtonRef?.isSelected = isSelected
-            if let navbarPlainItem {
-                updateSelection(of: navbarPlainItem, isSelected: isSelected)
-            }
         }
-        let showsWarning = showsRemainingTimeWarning(state: state, remainingTime: remainingTime)
-        navbarHeadphonesWarningDot?.isHidden = !showsWarning
-        if let navbarPlainItem {
-            updateWarningBadge(of: navbarPlainItem, isVisible: showsWarning)
-        }
+        navbarHeadphonesWarningDot?.isHidden = !showsRemainingTimeWarning(state: state, remainingTime: remainingTime)
     }
 
     func readAloudControlsShouldChange(isNavbarHidden: Bool) {
