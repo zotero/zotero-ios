@@ -42,14 +42,24 @@ final class ReadAloudControlsStackView<Delegate: SpeechManagerDelegate>: UIStack
         pauseButton.accessibilityLabel = L10n.Accessibility.Speech.pause
         pauseButton.isHidden = !speechManager.state.value.isSpeaking
 
+        let forwardSymbolName: String
+        let backwardSymbolName: String
+        if #available(iOS 18.0, *) {
+            forwardSymbolName = "plus.arrow.trianglehead.clockwise"
+            backwardSymbolName = "minus.arrow.trianglehead.counterclockwise"
+        } else {
+            forwardSymbolName = "goforward.plus"
+            backwardSymbolName = "gobackward.minus"
+        }
+
         var forwardConfig = UIButton.Configuration.plain()
-        forwardConfig.image = UIImage(systemName: "plus.arrow.trianglehead.clockwise", withConfiguration: imageConfiguration)
+        forwardConfig.image = UIImage(systemName: forwardSymbolName, withConfiguration: imageConfiguration)
         let forwardButton = UIButton(configuration: forwardConfig)
         forwardButton.accessibilityLabel = L10n.Accessibility.Speech.forward
         forwardButton.isEnabled = speechManager.state.value.isSpeaking
 
         var backwardConfig = UIButton.Configuration.plain()
-        backwardConfig.image = UIImage(systemName: "minus.arrow.trianglehead.counterclockwise", withConfiguration: imageConfiguration)
+        backwardConfig.image = UIImage(systemName: backwardSymbolName, withConfiguration: imageConfiguration)
         let backwardButton = UIButton(configuration: backwardConfig)
         backwardButton.accessibilityLabel = L10n.Accessibility.Speech.backward
         backwardButton.isEnabled = speechManager.state.value.isSpeaking
