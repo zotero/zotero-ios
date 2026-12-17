@@ -9,7 +9,7 @@
 import UIKit
 
 protocol AnnotationsFilterPopoverToAnnotationsFilterCoordinatorDelegate: AnyObject {
-    func showTagPicker(with tags: [Tag], selected: Set<String>, completed: @escaping (Set<String>) -> Void)
+    func showTagPicker(with tags: [Tag], selected: Set<Tag.ID>, completed: @escaping ([Tag]) -> Void)
 }
 
 final class AnnotationsFilterPopoverCoordinator: NSObject, Coordinator {
@@ -52,17 +52,11 @@ final class AnnotationsFilterPopoverCoordinator: NSObject, Coordinator {
 }
 
 extension AnnotationsFilterPopoverCoordinator: AnnotationsFilterPopoverToAnnotationsFilterCoordinatorDelegate {
-    func showTagPicker(with tags: [Tag], selected: Set<String>, completed: @escaping (Set<String>) -> Void) {
+    func showTagPicker(with tags: [Tag], selected: Set<Tag.ID>, completed: @escaping ([Tag]) -> Void) {
         guard let dbStorage = self.controllers.userControllers?.dbStorage else { return }
         let state = TagPickerState(libraryId: .custom(.myLibrary), selectedTags: selected, tags: tags)
         let handler = TagPickerActionHandler(dbStorage: dbStorage)
-        let controller = TagPickerViewController(viewModel: ViewModel(initialState: state, handler: handler), saveAction: { picked in
-            var tagNames: Set<String> = []
-            for tag in picked {
-                tagNames.insert(tag.name)
-            }
-            completed(tagNames)
-        })
+        let controller = TagPickerViewController(viewModel: ViewModel(initialState: state, handler: handler), saveAction: completed)
         controller.preferredContentSize = CGSize(width: 300, height: 500)
         self.navigationController?.pushViewController(controller, animated: true)
     }

@@ -8,6 +8,7 @@
 
 import Foundation
 
+import CocoaLumberjackSwift
 import RealmSwift
 
 struct RItemChanges: OptionSet {
@@ -29,8 +30,11 @@ extension RItemChanges {
     static let tags = RItemChanges(rawValue: 1 << 5)
     static let creators = RItemChanges(rawValue: 1 << 6)
     static let relations = RItemChanges(rawValue: 1 << 7)
+    /// Rect geometry of an annotation changed - both `RItem.rects` and `RItem.nextPageRects`, since they are submitted together as
+    /// part of `annotationPosition`.
     static let rects = RItemChanges(rawValue: 1 << 8)
     static let paths = RItemChanges(rawValue: 1 << 9)
+    static let lastRead = RItemChanges(rawValue: 1 << 10)
 }
 
 final class RItem: Object {
@@ -51,9 +55,53 @@ final class RItem: Object {
         "publicationTitle",
         "hasPublicationTitle",
         "children.backendMd5",
+        // Local changes of attachments which decide the main attachment (synced changes rewrite `backendMd5` above).
+        "children.trash",
+        "children.deleted",
+        "children.syncState",
         "tags"
     ]
     static let observableKeypathsForItemDetail: [String] = ["version", "changeType", "children.version"]
+    /// Properties which make up an annotation in the readers. Observing only these keeps writes to the parent attachment (e.g. its last read date or
+    /// sync state) from reporting every annotation as modified.
+    static let observableKeypathsForAnnotations: [String] = [
+        "key",
+        "rawType",
+        "annotationType",
+        "annotationSortIndex",
+        "deleted",
+        "syncState",
+        "dateAdded",
+        "dateModified",
+        "createdBy",
+        "createdBy.identifier",
+        "createdBy.name",
+        "createdBy.username",
+        "fields",
+        "fields.key",
+        "fields.value",
+        "tags",
+        "tags.type",
+        "tags.tag",
+        "tags.tag.name",
+        "tags.tag.color",
+        "tags.tag.emojiGroup",
+        "rects",
+        "rects.minX",
+        "rects.minY",
+        "rects.maxX",
+        "rects.maxY",
+        "nextPageRects",
+        "nextPageRects.minX",
+        "nextPageRects.minY",
+        "nextPageRects.maxX",
+        "nextPageRects.maxY",
+        "paths",
+        "paths.sortIndex",
+        "paths.coordinates",
+        "paths.coordinates.value",
+        "paths.coordinates.sortIndex"
+    ]
 
     @Persisted(indexed: true) var key: String
     @Persisted var rawType: String
@@ -79,6 +127,8 @@ final class RItem: Object {
     @Persisted var changesSyncPaused: Bool
     /// Date indicating when this item was moved to trash
     @Persisted var trashDate: Date?
+    /// For attachment items only, indicates when attachment has been read / opened
+    @Persisted(indexed: true) var lastRead: Date?
 
     // MARK: - Attachment data
     @Persisted var backendMd5: String
@@ -86,6 +136,9 @@ final class RItem: Object {
     @Persisted var fileCompressed: Bool
     // MARK: - Annotation data
     @Persisted var rects: List<RRect>
+    /// Rects on the page following the annotation's `pageIndex`. Non-empty only for highlights and underlines which span a page
+    /// break, in which case `rects` contain the part on the first page.
+    @Persisted var nextPageRects: List<RRect>
     @Persisted var paths: List<RPath>
     // MARK: - Derived data
     /// Localized type based on current localization of device, used for sorting
@@ -121,6 +174,8 @@ final class RItem: Object {
     /// Indicates whether this instance has nonempty publicationTitle, helper variable, used in sorting so that we can show items with titles
     /// first and sort them in any order we want (asd/desc) and all other items later
     @Persisted var hasPublicationTitle: Bool
+    /// Most recent lastRead date considering both the item's own lastRead and all children's lastRead dates. Used for sorting in recently read collection.
+    @Persisted var effectiveLastRead: Date?
     /// Type of annotation
     @Persisted var annotationType: String
     /// Sort index for annotations
@@ -144,6 +199,10 @@ final class RItem: Object {
     @Persisted var deleted: Bool
     /// Comment (for annotations) or note (for notes) text without HTML tags
     @Persisted var htmlFreeContent: String?
+    /// Selected override speech language for this item
+    @Persisted var speechLanguage: String?
+    /// Last reader scale selected for this item. This value is local only.
+    @Persisted var readerScale: Double?
 
     var doi: String? {
         return self.fields.filter(.key(FieldKeys.Item.doi)).first.flatMap({ field -> String? in
@@ -217,10 +276,35 @@ final class RItem: Object {
         self.hasParsedDate = false
     }
 
+    func updateEffectiveLastRead() {
+        switch rawType {
+        case ItemTypes.annotation:
+            return
+
+        case ItemTypes.attachment:
+            effectiveLastRead = lastRead
+
+        default:
+            let childrenMaxLastRead = children.compactMap(\.lastRead).max()
+            let dates = [lastRead, childrenMaxLastRead].compactMap({ $0 })
+            effectiveLastRead = dates.max()
+        }
+        parent?.updateEffectiveLastRead()
+    }
+
     func updateCreatorSummary() {
         self.creatorSummary = CreatorSummaryFormatter.summary(for: self.creators)
         self.sortCreatorSummary = self.creatorSummary?.lowercased()
         self.hasCreatorSummary = self.creatorSummary != nil
+    }
+
+    /// Value of a field which the item is expected to have. A missing field is logged.
+    func fieldValue(for key: String) -> String? {
+        let value = fields.filter(.key(key)).first?.value
+        if value == nil {
+            DDLogError("RItem: \(rawType) \(self.key) missing value for `\(key)`")
+        }
+        return value
     }
 }
 

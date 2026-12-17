@@ -19,6 +19,7 @@ final class AttachmentDownloader: NSObject {
         case incompatibleAttachment
         case zipDidntContainRequestedFile
         case cantUnzipSnapshot
+        case invalidZipDownload
         case cancelled
     }
 
@@ -90,6 +91,7 @@ final class AttachmentDownloader: NSObject {
     }
 
     private static let maxConcurrentDownloads = 4
+    private static let signedFileHost = "files.zotero.net"
     private static let sessionId = "AttachmentDownloaderBackgroundSession"
     private let userId: Int
     private unowned let apiClient: ApiClient
@@ -153,13 +155,7 @@ final class AttachmentDownloader: NSObject {
         let configuration = URLSessionConfiguration.default
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         #else
-        session = URLSessionCreator.createSession(
-            for: Self.sessionId,
-            forwardingDelegate: self,
-            forwardingTaskDelegate: self,
-            forwardingDownloadDelegate: self,
-            httpMaximumConnectionsPerHost: Self.maxConcurrentDownloads
-        )
+        session = URLSessionCreator.createDownloadSession(for: Self.sessionId, delegate: self, httpMaximumConnectionsPerHost: Self.maxConcurrentDownloads)
         session.getAllTasks { [weak self] tasks in
             guard let self else { return }
             let tasksGroupedByIdentifier = Dictionary(grouping: tasks, by: { $0.taskIdentifier })
@@ -425,6 +421,7 @@ final class AttachmentDownloader: NSObject {
                     let file = Files.attachmentFile(in: attachment.libraryId, key: attachment.key, filename: filename, contentType: contentType)
                     if file.ext == "pdf" && fileStorage.has(file) && !fileStorage.isPdf(file: file) {
                         // Check whether downloaded file is actually a PDF, otherwise remove it. Fixes #483.
+                        removeDerivedSidecars(for: file.createUrl(), using: fileStorage.fileManager)
                         try? fileStorage.remove(file)
                         DDLogInfo("AttachmentDownloader: download remote file \(attachment.key). Fixed local PDF.")
                     } else {
@@ -519,6 +516,7 @@ final class AttachmentDownloader: NSObject {
                     return
                 }
                 // Remove other contents of folder so that zip extraction doesn't fail
+                removeDerivedSidecars(for: file.createUrl(), using: fileStorage.fileManager)
                 let files: [File] = try fileStorage.contentsOfDirectory(at: zipFile.directory)
                 for file in files {
                     guard file.name != zipFile.name || file.ext != zipFile.ext else { continue }
@@ -804,14 +802,13 @@ final class AttachmentDownloader: NSObject {
                 DDLogError("AttachmentDownloader: could not remove unsuccessful task creation from db - \(error)")
             }
         }
-        startNextDownloadIfPossible()
     }
 
     private func startNextDownloadIfPossible() {
-        guard activeDownloads.count < Self.maxConcurrentDownloads && !queue.isEmpty else { return }
-
-        let enqueuedDownload = queue.removeFirst()
-        startDownloadTask(for: enqueuedDownload.download, downloadTaskTuple: createDownloadTask(from: enqueuedDownload))
+        while activeDownloads.count < Self.maxConcurrentDownloads && !queue.isEmpty {
+            let enqueuedDownload = queue.removeFirst()
+            startDownloadTask(for: enqueuedDownload.download, downloadTaskTuple: createDownloadTask(from: enqueuedDownload))
+        }
     }
 
     private func retryDownload(_ download: Download, after activeDownload: ActiveDownload) {
@@ -852,7 +849,7 @@ final class AttachmentDownloader: NSObject {
                     self?.retryDownload(download, after: activeDownload)
                 }
                 return
-            } else if fileStorage.has(activeDownload.file) {
+            } else if shouldUseExistingFileOnFailure(error, activeDownload: activeDownload) {
                 DDLogError("AttachmentDownloader: failed to download remotely changed attachment \(activeDownload.taskId) - \(error)")
                 errors[download] = nil
                 observable.on(.next(Update(download: download, kind: .ready(compressed: compressed))))
@@ -875,6 +872,11 @@ final class AttachmentDownloader: NSObject {
                     DDLogError("AttachmentDownloader: could not remove download from db - \(error)")
                 }
             }
+        }
+
+        func shouldUseExistingFileOnFailure(_ error: Swift.Error, activeDownload: ActiveDownload) -> Bool {
+            guard fileStorage.has(activeDownload.file) else { return false }
+            return (error as? AttachmentDownloader.Error) != .invalidZipDownload
         }
     }
 
@@ -904,6 +906,7 @@ extension AttachmentDownloader: URLSessionDownloadDelegate {
             return
         }
 
+        let downloadedFile = Files.file(from: location)
         let error: Swift.Error?
         var retryDelay: RetryDelay?
         switch statusCode {
@@ -916,22 +919,33 @@ extension AttachmentDownloader: URLSessionDownloadDelegate {
         case 404:
             error = createError(from: downloadTask, statusCode: 404, response: "Not Found")
 
+        case 410:
+            error = createError(from: downloadTask, statusCode: 410, response: "Gone")
+            // The signed files.zotero.net URL, which the API `/file` request redirects to, can expire before it's used (e.g. when the background session retries it
+            // after a dropped connection). Retrying the task would hit the expired URL again, so retry the original `/file` request to get a freshly signed URL.
+            if activeDownload.retryIfNeeded, downloadTask.currentRequest?.url?.host == Self.signedFileHost {
+                retryDelay = .progressive()
+            }
+
         case 429:
             error = createError(from: downloadTask, statusCode: 429, response: "Too Many Requests")
             if activeDownload.retryIfNeeded {
-                let response = downloadTask.response as? HTTPURLResponse
-                let retryAfter = response?.value(forHTTPHeaderField: "Retry-After")
-                if let interval = retryAfter.flatMap({ TimeInterval($0) }) {
-                    retryDelay = .constant(interval)
-                } else if let retryDate = retryAfter.flatMap({ DateFormatter().date(from: $0) }) {
-                    retryDelay = .constant(retryDate.timeIntervalSinceNow)
-                } else {
-                    retryDelay = .progressive()
-                }
+                retryDelay = retryAfterDelay(for: downloadTask)
             }
 
+        case 500..<600 where statusCode != 507:
+            // Retry server errors like other API requests do. Ignore 507, if WebDAV server is full, retrying won't help.
+            error = createError(from: downloadTask, statusCode: statusCode, response: HTTPURLResponse.localizedString(forStatusCode: statusCode))
+            if activeDownload.retryIfNeeded {
+                retryDelay = retryAfterDelay(for: downloadTask)
+            }
+
+        case 200..<300:
+            error = checkFileResponse(for: downloadedFile, fileStorage: fileStorage, downloadTask: downloadTask)
+
         default:
-            error = checkFileResponse(for: Files.file(from: location), fileStorage: fileStorage, downloadTask: downloadTask)
+            // Any other non-2xx response is a failure, otherwise the response body would be stored as the attachment file.
+            error = createError(from: downloadTask, statusCode: statusCode, response: HTTPURLResponse.localizedString(forStatusCode: statusCode))
         }
         if let data = activeDownload.logData {
             logResponse(for: data, task: downloadTask, error: error)
@@ -939,7 +953,7 @@ extension AttachmentDownloader: URLSessionDownloadDelegate {
         DDLogInfo("AttachmentDownloader: didFinishDownloadingTo \(downloadTask.taskIdentifier)")
 
         if let error {
-            try? fileStorage.remove(Files.file(from: location))
+            try? fileStorage.remove(downloadedFile)
             accessQueue.sync(flags: .barrier) { [weak self] in
                 self?.finish(activeDownload: activeDownload, download: download, compressed: nil, result: .failure(error), retryDelay: retryDelay)
             }
@@ -954,6 +968,13 @@ extension AttachmentDownloader: URLSessionDownloadDelegate {
             isCompressed = isCompressed || _isCompressed
         }
         if isCompressed {
+            if !fileStorage.isZip(file: downloadedFile) {
+                try? fileStorage.remove(downloadedFile)
+                accessQueue.sync(flags: .barrier) { [weak self] in
+                    self?.finish(activeDownload: activeDownload, download: download, compressed: nil, result: .failure(AttachmentDownloader.Error.invalidZipDownload), retryDelay: nil)
+                }
+                return
+            }
             zipFile = activeDownload.file.copy(withExt: "zip")
         } else {
             shouldExtractAfterDownload = false
@@ -961,6 +982,7 @@ extension AttachmentDownloader: URLSessionDownloadDelegate {
 
         do {
             // If there is some older version of given file, remove so that it can be replaced
+            removeDerivedSidecars(for: activeDownload.file.createUrl(), using: fileStorage.fileManager)
             if let zipFile, fileStorage.has(zipFile) {
                 try fileStorage.remove(zipFile)
             }
@@ -988,6 +1010,14 @@ extension AttachmentDownloader: URLSessionDownloadDelegate {
             accessQueue.sync(flags: .barrier) { [weak self] in
                 self?.finish(activeDownload: activeDownload, download: download, compressed: isCompressed, result: .failure(error), retryDelay: nil)
             }
+        }
+
+        func retryAfterDelay(for downloadTask: URLSessionDownloadTask) -> RetryDelay {
+            let retryAfter = (downloadTask.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+            if let interval = RetryDelay.retryAfterInterval(from: retryAfter) {
+                return .constant(interval)
+            }
+            return .progressive()
         }
 
         func checkFileResponse(for file: File, fileStorage: FileStorage, downloadTask: URLSessionDownloadTask) -> Swift.Error? {
