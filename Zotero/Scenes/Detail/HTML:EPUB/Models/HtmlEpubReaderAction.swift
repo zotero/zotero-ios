@@ -60,4 +60,5 @@ enum HtmlEpubReaderAction {
     )
     case userInterfaceStyleChanged(UIUserInterfaceStyle)
     case resetZoom
+    case setDefaultScale
 }

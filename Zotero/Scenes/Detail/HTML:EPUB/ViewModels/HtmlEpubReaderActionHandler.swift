@@ -191,6 +191,9 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 state.changes = .zoomReset
             }
 
+        case .setDefaultScale:
+            setDefaultScale(in: viewModel)
+
         case .changeIdleTimerDisabled(let disabled):
             if disabled {
                 idleTimerController.startCustomIdleTimer()
@@ -396,6 +399,25 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         }
     }
 
+    private func setDefaultScale(in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+        guard let type = viewModel.state.documentType else { return }
+        let scale = viewModel.state.scale
+        Defaults.shared.htmlEpubDefaultScales[type] = scale
+        update(viewModel: viewModel) { state in
+            state.defaultScale = scale
+            state.changes = .defaultScale
+        }
+        storeScale(nil, in: viewModel)
+    }
+
+    private func storeScale(_ scale: Double?, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+        let request = SetReaderScaleDbRequest(key: viewModel.state.key, libraryId: viewModel.state.library.identifier, scale: scale)
+        perform(request: request) { error in
+            guard let error else { return }
+            DDLogError("HtmlEpubReaderActionHandler: can't store reader scale - \(error)")
+        }
+    }
+
     private func setViewState(params: [String: Any], in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
         guard let state = params["state"] as? [String: Any] else {
             DDLogError("HtmlEpubReaderActionHandler: invalid params - \(params)")
@@ -407,21 +429,11 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         // there, so neither page nor scale are written here.
         guard !viewModel.state.kind.isStandaloneReadingMode else { return }
 
-        if let scale = state["scale"] as? Double {
-            let readerScale = scale == 1 ? nil : scale
-            if readerScale != viewModel.state.scale {
-                let request = SetReaderScaleDbRequest(key: viewModel.state.key, libraryId: viewModel.state.library.identifier, scale: readerScale)
-                perform(request: request) { [weak self, weak viewModel] error in
-                    guard let self, let viewModel else { return }
-                    if let error {
-                        DDLogError("HtmlEpubReaderActionHandler: can't store reader scale - \(error)")
-                    } else {
-                        update(viewModel: viewModel, notifyListeners: false) { state in
-                            state.scale = readerScale
-                        }
-                    }
-                }
+        if let scale = state["scale"] as? Double, scale != viewModel.state.scale {
+            update(viewModel: viewModel, notifyListeners: false) { state in
+                state.scale = scale
             }
+            storeScale(scale == viewModel.state.defaultScale ? nil : scale, in: viewModel)
         }
 
         let page: String
@@ -862,7 +874,8 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                     annotationsJson: json,
                     page: page,
                     initialPageIndex: nil,
-                    scale: item.readerScale ?? 1,
+                    scale: item.readerScale,
+                    defaultScale: Defaults.shared.htmlEpubDefaultScales[type] ?? 1,
                     selectedAnnotationKey: selectedAnnotationKey
                 )
 
@@ -876,7 +889,8 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                     annotationsJson: json,
                     page: nil,
                     initialPageIndex: viewModel.state.initialPageIndex,
-                    scale: 1,
+                    scale: nil,
+                    defaultScale: 1,
                     selectedAnnotationKey: selectedAnnotationKey
                 )
             }
@@ -895,7 +909,9 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 state.library = library
                 state.documentData = documentData
                 state.lastReadAloudPosition = lastReadAloudPosition
-                state.scale = item.readerScale
+                state.documentType = state.kind.isStandaloneReadingMode ? nil : documentData.type
+                state.scale = documentData.scale ?? documentData.defaultScale
+                state.defaultScale = documentData.defaultScale
                 state.itemToken = itemToken
                 state.annotationsToken = annotationsToken
                 state.libraryToken = libraryToken

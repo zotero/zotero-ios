@@ -542,6 +542,10 @@ class HtmlEpubDocumentViewController: UIViewController {
             webViewHandler.call(javascript: "window._view.zoomReset();").subscribe().disposed(by: disposeBag)
         }
 
+        if state.changes.contains(.defaultScale) {
+            webViewHandler.call(javascript: "setDefaultScale({ scale: \(state.defaultScale) });").subscribe().disposed(by: disposeBag)
+        }
+
         func search(term: String) {
             webViewHandler.call(javascript: "search({ term: \(WebViewEncoder.encodeForJavascript(term.data(using: .utf8))) });")
                 .observe(on: MainScheduler.instance)
@@ -588,17 +592,21 @@ class HtmlEpubDocumentViewController: UIViewController {
                 javascript += ", url: '\(url.absoluteString.replacingOccurrences(of: "'", with: #"\'"#))'"
             }
             javascript += ", annotations: \(data.annotationsJson), colorScheme: '\(appearance.htmlEpubValue)', \(appearance.htmlEpubThemeOption)"
-            var viewState = "scale: \(data.scale)"
+            javascript += ", defaultScale: \(data.defaultScale)"
+            var viewState: [String] = []
+            if let scale = data.scale {
+                viewState.append("scale: \(scale)")
+            }
             if let page = data.page {
                 switch page {
                 case .html(let scrollYPercent):
-                    viewState += ", scrollYPercent: \(scrollYPercent)"
+                    viewState.append("scrollYPercent: \(scrollYPercent)")
 
                 case .epub(let cfi):
-                    viewState += ", cfi: '\(cfi)'"
+                    viewState.append("cfi: '\(cfi)'")
                 }
             }
-            javascript += ", viewState: {\(viewState)}"
+            javascript += ", viewState: {\(viewState.joined(separator: ", "))}"
             if let key = data.selectedAnnotationKey {
                 javascript += ", selectedAnnotationIDs: ['\(key)']"
             }

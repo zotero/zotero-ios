@@ -288,6 +288,7 @@
 "pdf.next_viewport" = "Next Viewport";
 
 "reader.settings.zoom.reset" = "Reset Zoom";
+"reader.settings.zoom.set_default" = "Use as Default Zoom";
 
 "accessibility_popup.show_reader" = "Reading Mode";
 "accessibility_popup.show_speech" = "Read Aloud";
