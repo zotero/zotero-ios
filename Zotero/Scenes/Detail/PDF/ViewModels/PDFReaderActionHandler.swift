@@ -104,6 +104,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     /// is ahead of the database, so database changes of that annotation are not applied to the document.
     private var pendingDocumentWriteCountByKey: [String: Int] = [:]
     /// Tags of deleted annotations, read when they were marked as deleted. They're added back if undo creates an annotation again after its deletion was synced.
+    /// Accessed only on `backgroundQueue`.
     private var tagsOfDeletedAnnotationsByKey: [String: [Tag]] = [:]
 
     init(
@@ -1238,26 +1239,36 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             return documentAnnotation
         }
 
-        var restoredTagsByKey: [String: [Tag]] = [:]
-        for annotation in documentAnnotations {
-            restoredTagsByKey[annotation.key] = tagsOfDeletedAnnotationsByKey.removeValue(forKey: annotation.key)
-        }
-        let request = CreateOrEditPDFAnnotationsDbRequest(
-            attachmentKey: viewModel.state.key,
-            libraryId: viewModel.state.library.identifier,
-            annotations: documentAnnotations,
-            restoredTagsByKey: restoredTagsByKey,
-            userId: viewModel.state.userId,
-            schemaController: schemaController,
-            boundingBoxConverter: boundingBoxConverter
-        )
-        perform(request: request) { [weak self, weak viewModel] error in
-            guard let error, let self, let viewModel else { return }
+        let attachmentKey = viewModel.state.key
+        let libraryId = viewModel.state.library.identifier
+        let userId = viewModel.state.userId
+        backgroundQueue.async { [weak self, weak viewModel] in
+            guard let self else { return }
 
-            DDLogError("PDFReaderActionHandler: can't add annotations - \(error)")
+            var restoredTagsByKey: [String: [Tag]] = [:]
+            for annotation in documentAnnotations {
+                restoredTagsByKey[annotation.key] = tagsOfDeletedAnnotationsByKey.removeValue(forKey: annotation.key)
+            }
+            let request = CreateOrEditPDFAnnotationsDbRequest(
+                attachmentKey: attachmentKey,
+                libraryId: libraryId,
+                annotations: documentAnnotations,
+                restoredTagsByKey: restoredTagsByKey,
+                userId: userId,
+                schemaController: schemaController,
+                boundingBoxConverter: boundingBoxConverter
+            )
+            do {
+                try dbStorage.perform(request: request, on: backgroundQueue)
+            } catch let error {
+                DDLogError("PDFReaderActionHandler: can't add annotations - \(error)")
 
-            update(viewModel: viewModel) { state in
-                state.error = .cantAddAnnotations
+                DispatchQueue.main.async { [weak self, weak viewModel] in
+                    guard let self, let viewModel else { return }
+                    update(viewModel: viewModel) { state in
+                        state.error = .cantAddAnnotations
+                    }
+                }
             }
         }
 
@@ -1600,20 +1611,22 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         guard !keys.isEmpty else { return }
 
         let request = MarkAnnotationsAsDeletedDbRequest(keys: keys, libraryId: viewModel.state.library.identifier)
-        perform(request: request, invalidateRealm: true) { [weak self, weak viewModel] result in
-            guard let self, let viewModel else { return }
+        backgroundQueue.async { [weak self, weak viewModel] in
+            guard let self else { return }
 
-            switch result {
-            case .success(let tagsByKey):
+            do {
+                let tagsByKey = try dbStorage.perform(request: request, on: backgroundQueue, invalidateRealm: true)
                 for key in keys {
                     tagsOfDeletedAnnotationsByKey[key] = tagsByKey[key]
                 }
-
-            case .failure(let error):
+            } catch let error {
                 DDLogError("PDFReaderActionHandler: can't remove annotations \(keys) - \(error)")
 
-                update(viewModel: viewModel) { state in
-                    state.error = .cantDeleteAnnotation
+                DispatchQueue.main.async { [weak self, weak viewModel] in
+                    guard let self, let viewModel else { return }
+                    update(viewModel: viewModel) { state in
+                        state.error = .cantDeleteAnnotation
+                    }
                 }
             }
         }
