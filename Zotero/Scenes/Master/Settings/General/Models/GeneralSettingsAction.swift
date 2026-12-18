@@ -13,4 +13,5 @@ enum GeneralSettingsAction {
     case setShowCollectionItemCounts(Bool)
     case setOpenLinksInExternalBrowser(Bool)
     case setAutoEmptyTrashThreshold(Int)
+    case setLanguage(String?)
 }
