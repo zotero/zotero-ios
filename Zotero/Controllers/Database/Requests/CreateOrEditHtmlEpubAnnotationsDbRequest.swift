@@ -108,8 +108,8 @@ class CreateOrEditHtmlEpubAnnotationsDbRequest: CreateOrEditReaderAnnotationsDbR
         }
     }
 
-    override func addTags(for annotation: HtmlEpubAnnotation, to item: RItem, database: Realm) {
-        super.addTags(for: annotation, to: item, database: database)
+    override func addTags(for annotation: HtmlEpubAnnotation, to item: RItem, isNew: Bool, database: Realm) {
+        super.addTags(for: annotation, to: item, isNew: isNew, database: database)
 
         let allTags = database.objects(RTag.self)
         for tag in annotation.tags {

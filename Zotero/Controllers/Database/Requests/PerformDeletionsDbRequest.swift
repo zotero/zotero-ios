@@ -36,6 +36,14 @@ struct PerformItemDeletionsDbRequest: DbResponseRequest {
         for object in objects {
             guard !object.isInvalidated else { continue } // If object is invalidated it has already been removed by some parent before
 
+            if object.rawType == ItemTypes.annotation && object.version == 0 && object.isChanged {
+                // Annotation was created again by undo after its deletion was synced. If it was deleted again it's removed, otherwise it's kept and reinserted by sync.
+                if object.deleted {
+                    context.delete(object, in: database)
+                }
+                continue
+            }
+
             switch conflictMode {
             case .resolveConflicts:
                 if hasLocalChangesRequiringConflict(object) {
