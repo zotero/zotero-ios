@@ -12,9 +12,11 @@ struct GeneralSettingsState: ViewModelState {
     /// Language code chosen for Zotero, `nil` means the system language is used.
     var language: String?
     var isLanguageRestartPending: Bool
+    var usesSystemLanguagePicker: Bool
 
     init() {
         language = AppLanguage.override
+        usesSystemLanguagePicker = AppLanguage.isSystemPickerAvailable
         // Reading `overrideAtLaunch` here makes sure it's captured before the user can change the language.
         isLanguageRestartPending = language != AppLanguage.overrideAtLaunch
     }

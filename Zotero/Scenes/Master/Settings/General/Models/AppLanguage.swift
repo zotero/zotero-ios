@@ -46,6 +46,16 @@ enum AppLanguage {
         }
     }
 
+    /// Languages from Language & Region settings, without Zotero's own override.
+    static var deviceLanguages: [String] {
+        return CFPreferencesCopyValue(key as CFString, kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String] ?? Locale.preferredLanguages
+    }
+
+    /// iOS shows the language option in Settings > Apps > Zotero only when the device has more than one language.
+    static var isSystemPickerAvailable: Bool {
+        return deviceLanguages.count > 1
+    }
+
     static var isRestartPending: Bool {
         return override != overrideAtLaunch
     }

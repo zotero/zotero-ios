@@ -15,9 +15,13 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         Form {
-            Section(footer: viewModel.state.isLanguageRestartPending ? Text(L10n.Settings.General.languageRestartMessage) : nil) {
+            Section(footer: languageFooter) {
                 Button {
-                    coordinatorDelegate?.showLanguageSettings(viewModel: viewModel)
+                    if viewModel.state.usesSystemLanguagePicker {
+                        coordinatorDelegate?.showSystemLanguageSettings()
+                    } else {
+                        coordinatorDelegate?.showLanguageSettings(viewModel: viewModel)
+                    }
                 } label: {
                     SettingsListButtonRow(
                         text: L10n.Settings.General.language,
@@ -54,5 +58,12 @@ struct GeneralSettingsView: View {
             }
         }
         .navigationBarTitle(L10n.Settings.General.title)
+    }
+
+    private var languageFooter: Text? {
+        if viewModel.state.usesSystemLanguagePicker {
+            return Text(L10n.Settings.General.languageSystemSettingsFooter)
+        }
+        return viewModel.state.isLanguageRestartPending ? Text(L10n.Settings.General.languageRestartMessage) : nil
     }
 }

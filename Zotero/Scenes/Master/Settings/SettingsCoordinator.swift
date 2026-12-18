@@ -26,6 +26,7 @@ protocol SettingsCoordinatorDelegate: AnyObject {
     func showSavingSettings()
     func showGeneralSettings()
     func showLanguageSettings(viewModel: ViewModel<GeneralSettingsActionHandler>)
+    func showSystemLanguageSettings()
     func dismiss()
     func showLogoutAlert(viewModel: ViewModel<SyncSettingsActionHandler>)
     func showSchemePicker(viewModel: ViewModel<SyncSettingsActionHandler>)
@@ -336,6 +337,11 @@ extension SettingsCoordinator: SettingsCoordinatorDelegate {
 
     func showLanguageSettings(viewModel: ViewModel<GeneralSettingsActionHandler>) {
         pushDefaultSize(view: LanguageSettingsView().environmentObject(viewModel))
+    }
+
+    func showSystemLanguageSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
     }
     
     func showAnnotationToolsSettings() {
