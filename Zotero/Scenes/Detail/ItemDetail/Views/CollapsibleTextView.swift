@@ -23,6 +23,8 @@ final class CollapsibleTextView: UITextView {
     private var originalString: NSAttributedString?
     private var maxWidth: CGFloat = 0
     private var collapsedContextMenuInteraction: UIContextMenuInteraction?
+    private weak var toggleTapGestureRecognizer: UITapGestureRecognizer?
+    private let toggleTapDelegate = ToggleTapDelegate()
 
     private var isShowingCollapsedVersion: Bool {
         return isCollapsed && hasCollapsedVersion
@@ -52,6 +54,36 @@ final class CollapsibleTextView: UITextView {
         backgroundColor = .clear
         delegate = self
         linkTextAttributes = [.foregroundColor: Asset.Colors.zoteroBlue.color]
+
+        let toggleTap = UITapGestureRecognizer(target: self, action: #selector(handleToggleTap))
+        toggleTapDelegate.textView = self
+        toggleTap.delegate = toggleTapDelegate
+        addGestureRecognizer(toggleTap)
+        toggleTapGestureRecognizer = toggleTap
+    }
+
+    @objc private func handleToggleTap() {
+        // Link taps wait for UITextView's double-tap recognizer to fail. Reset the text view's recognizers so the pending link tap doesn't toggle again.
+        for recognizer in gestureRecognizers ?? [] where recognizer !== toggleTapGestureRecognizer && recognizer.isEnabled {
+            recognizer.isEnabled = false
+            recognizer.isEnabled = true
+        }
+        onToggle?()
+    }
+
+    fileprivate func isOnToggleLink(_ point: CGPoint) -> Bool {
+        guard let attributedText, attributedText.length > 0 else { return false }
+        var isOnLink = false
+        attributedText.enumerateAttribute(.link, in: NSRange(location: 0, length: attributedText.length)) { value, range, stop in
+            guard (value as? URL) == Self.toggleURL else { return }
+            stop.pointee = true
+            guard let start = position(from: beginningOfDocument, offset: range.location),
+                  let end = position(from: start, offset: range.length),
+                  let textRange = textRange(from: start, to: end)
+            else { return }
+            isOnLink = selectionRects(for: textRange).contains(where: { $0.rect.insetBy(dx: -8, dy: -8).contains(point) })
+        }
+        return isOnLink
     }
 
     func set(text: NSAttributedString, isCollapsed: Bool, maxWidth: CGFloat) {
@@ -195,6 +227,19 @@ final class CollapsibleTextView: UITextView {
                 return height <= lineHeight
             }
         }
+    }
+}
+
+private final class ToggleTapDelegate: NSObject, UIGestureRecognizerDelegate {
+    weak var textView: CollapsibleTextView?
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let textView else { return false }
+        return textView.isOnToggleLink(gestureRecognizer.location(in: textView))
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return true
     }
 }
 
