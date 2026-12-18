@@ -52,9 +52,9 @@ struct SubmitDeletionSyncAction: SyncAction {
                         requests.insert(DeleteObjectsDbRequest<RCollection>(keys: self.keys, libraryId: self.libraryId), at: 0)
 
                     case .item, .trash:
-                        requests.insert(DeleteSubmittedItemsDbRequest(keys: self.keys, libraryId: self.libraryId), at: 0)
+                        requests.insert(DeleteSubmittedAnnotationsDbRequest(keys: self.keys, libraryId: self.libraryId), at: 0)
                         if self.webDavEnabled {
-                            // This one needs to happen before `DeleteSubmittedItemsDbRequest`, because it reads item keys and checks whether they are actually attachment items
+                            // This one needs to happen before `DeleteSubmittedAnnotationsDbRequest`, because it reads item keys and checks whether they are actually attachment items
                             didCreateDeletions = try coordinator.perform(request: CreateWebDavDeletionsDbRequest(keys: self.keys, libraryId: self.libraryId))
                         }
 

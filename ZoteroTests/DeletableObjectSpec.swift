@@ -237,7 +237,7 @@ final class DeletableObjectSpec: QuickSpec {
                 }
 
                 try! realm.write {
-                    let request = DeleteSubmittedItemsDbRequest(keys: [restoredKey, deletedKey, itemKey], libraryId: libraryId)
+                    let request = DeleteSubmittedAnnotationsDbRequest(keys: [restoredKey, deletedKey, itemKey], libraryId: libraryId)
                     try! request.process(in: realm)
                 }
 

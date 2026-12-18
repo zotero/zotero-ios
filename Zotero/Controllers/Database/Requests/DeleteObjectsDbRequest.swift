@@ -24,7 +24,7 @@ struct DeleteObjectsDbRequest<Obj: DeletableObject>: DbRequest {
 
 /// Deletes items whose deletion was submitted to the backend. Annotations restored locally in the meantime (by undo) are kept and marked as changed,
 /// so that they are created again by the next sync.
-struct DeleteSubmittedItemsDbRequest: DbRequest {
+struct DeleteSubmittedAnnotationsDbRequest: DbRequest {
     let keys: [String]
     let libraryId: LibraryIdentifier
 
