@@ -12,18 +12,44 @@ import CocoaLumberjackSwift
 import RealmSwift
 
 class CreateOrEditPDFAnnotationsDbRequest: CreateOrEditReaderAnnotationsDbRequest<PDFDocumentAnnotation> {
+    /// Tags of annotations restored after their deletion, which are added to them if they don't have tags anymore.
+    let restoredTagsByKey: [String: [Tag]]
     let boundingBoxConverter: AnnotationBoundingBoxConverter
 
     init(
         attachmentKey: String,
         libraryId: LibraryIdentifier,
         annotations: [PDFDocumentAnnotation],
+        restoredTagsByKey: [String: [Tag]] = [:],
         userId: Int,
         schemaController: SchemaController,
         boundingBoxConverter: AnnotationBoundingBoxConverter
     ) {
+        self.restoredTagsByKey = restoredTagsByKey
         self.boundingBoxConverter = boundingBoxConverter
         super.init(attachmentKey: attachmentKey, libraryId: libraryId, annotations: annotations, userId: userId, schemaController: schemaController)
+    }
+
+    override func addTags(for annotation: PDFDocumentAnnotation, to item: RItem, database: Realm) {
+        // Document annotations don't have tags, tags of PDF annotations are only changed by `EditTagsForItemDbRequest`.
+        guard item.tags.isEmpty, let tags = restoredTagsByKey[annotation.key], !tags.isEmpty else { return }
+
+        let allTags = database.objects(RTag.self)
+        for tag in tags {
+            let rTag: RTag
+            if let existing = allTags.filter(.name(tag.name, in: libraryId)).first {
+                rTag = existing
+            } else {
+                rTag = .create(name: tag.name, color: tag.color, libraryId: libraryId)
+                database.add(rTag)
+            }
+
+            let rTypedTag = RTypedTag()
+            rTypedTag.type = tag.type
+            database.add(rTypedTag)
+            rTypedTag.item = item
+            rTypedTag.tag = rTag
+        }
     }
 
     override func addFields(for annotation: PDFDocumentAnnotation, to item: RItem, database: Realm) {

@@ -166,5 +166,119 @@ final class PDFAnnotationReconciliationSpec: QuickSpec {
                 expect(native.contents).to(equal(annotation.comment))
             }
         }
+
+        describe("restoring deleted PDF annotations") {
+            let libraryId: LibraryIdentifier = .custom(.myLibrary)
+            let attachmentKey = "AAAAAAAA"
+            let annotationKey = "CCCCCCCC"
+            var realm: Realm!
+            var document: Document!
+
+            beforeEach {
+                realm = try! Realm(configuration: .init(inMemoryIdentifier: UUID().uuidString))
+                let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 400))
+                document = Document(dataProviders: [DataContainerProvider(data: renderer.pdfData { $0.beginPage() })])
+                try! realm.write {
+                    let attachment = RItem()
+                    attachment.key = attachmentKey
+                    attachment.rawType = ItemTypes.attachment
+                    attachment.customLibraryKey = .myLibrary
+                    realm.add(attachment)
+
+                    let item = RItem()
+                    item.key = annotationKey
+                    item.rawType = ItemTypes.annotation
+                    item.annotationType = AnnotationType.note.rawValue
+                    item.customLibraryKey = .myLibrary
+                    item.parent = attachment
+                    realm.add(item)
+
+                    let tag = RTag.create(name: "orange", color: "#ff8c19", libraryId: libraryId)
+                    realm.add(tag)
+                    let typedTag = RTypedTag()
+                    typedTag.type = .automatic
+                    realm.add(typedTag)
+                    typedTag.item = item
+                    typedTag.tag = tag
+                }
+            }
+
+            afterEach {
+                document = nil
+                realm = nil
+            }
+
+            func createAnnotationAgain(restoredTagsByKey: [String: [Tag]]) {
+                let annotation = PDFDocumentAnnotation(
+                    key: annotationKey,
+                    type: .note,
+                    page: 0,
+                    pageLabel: "1",
+                    rects: [CGRect(x: 30, y: 40, width: 22, height: 22)],
+                    paths: [],
+                    lineWidth: nil,
+                    author: "",
+                    isAuthor: true,
+                    color: "#ffd400",
+                    comment: "",
+                    text: nil,
+                    fontSize: nil,
+                    rotation: nil,
+                    sortIndex: "00000|000000|00040",
+                    dateAdded: Date(),
+                    dateModified: Date(),
+                    nextPageRects: nil
+                )
+                let request = CreateOrEditPDFAnnotationsDbRequest(
+                    attachmentKey: attachmentKey,
+                    libraryId: libraryId,
+                    annotations: [annotation],
+                    restoredTagsByKey: restoredTagsByKey,
+                    userId: 1,
+                    schemaController: TestControllers.schemaController,
+                    boundingBoxConverter: document
+                )
+                try! realm.write {
+                    try! request.process(in: realm)
+                }
+            }
+
+            it("keeps tags of an annotation restored before its deletion is synced") {
+                var tagsByKey: [String: [Tag]] = [:]
+                try! realm.write {
+                    tagsByKey = try! MarkAnnotationsAsDeletedDbRequest(keys: [annotationKey], libraryId: libraryId).process(in: realm)
+                }
+                expect(tagsByKey[annotationKey]?.map({ $0.name })).to(equal(["orange"]))
+
+                createAnnotationAgain(restoredTagsByKey: [:])
+
+                let item = realm.objects(RItem.self).filter(.key(annotationKey, in: libraryId)).first
+                expect(item?.deleted).to(beFalse())
+                expect(item?.tags.count).to(equal(1))
+                expect(item?.tags.first?.tag?.name).to(equal("orange"))
+                expect(item?.tags.first?.type).to(equal(.automatic))
+            }
+
+            it("adds tags back to an annotation restored after its deletion is synced") {
+                var tagsByKey: [String: [Tag]] = [:]
+                try! realm.write {
+                    tagsByKey = try! MarkAnnotationsAsDeletedDbRequest(keys: [annotationKey], libraryId: libraryId).process(in: realm)
+                    let item = realm.objects(RItem.self).filter(.key(annotationKey, in: libraryId)).first!
+                    realm.delete(realm.objects(RTag.self))
+                    realm.delete(item.tags)
+                    realm.delete(item)
+                }
+
+                createAnnotationAgain(restoredTagsByKey: tagsByKey)
+
+                let item = realm.objects(RItem.self).filter(.key(annotationKey, in: libraryId)).first
+                expect(item).toNot(beNil())
+                expect(item?.tags.count).to(equal(1))
+                expect(item?.tags.first?.tag?.name).to(equal("orange"))
+                expect(item?.tags.first?.tag?.color).to(equal("#ff8c19"))
+                expect(item?.tags.first?.type).to(equal(.automatic))
+                expect(item?.changedFields.contains(.tags)).to(beTrue())
+            }
+        }
     }
 }
