@@ -174,45 +174,70 @@ final class DeletableObjectSpec: QuickSpec {
                 expect(realm.objects(RItem.self).filter(.key(itemKey, in: libraryId)).first).toNot(beNil())
             }
 
-            it("keeps remotely deleted items created again locally without conflicts") {
+            it("keeps remotely deleted annotations created again locally without conflicts") {
+                let annotationKey = "ANNOT001"
                 let itemKey = "ITEM0001"
 
                 try! realm.write {
+                    let annotation = createItem(key: annotationKey, rawType: ItemTypes.annotation)
+                    annotation.version = 0
+                    annotation.changes.append(RObjectChange.create(changes: RItemChanges.fields))
                     let item = createItem(key: itemKey)
                     item.version = 0
                     item.changes.append(RObjectChange.create(changes: RItemChanges.fields))
+                    realm.add(annotation)
                     realm.add(item)
                 }
 
                 var conflicts: [(String, String)] = []
                 try! realm.write {
-                    let request = PerformItemDeletionsDbRequest(libraryId: libraryId, keys: [itemKey], conflictMode: .resolveConflicts)
+                    let request = PerformItemDeletionsDbRequest(libraryId: libraryId, keys: [annotationKey, itemKey], conflictMode: .resolveConflicts)
+                    conflicts = try! request.process(in: realm)
+                }
+
+                expect(conflicts.map({ $0.0 })).to(equal([itemKey]))
+                expect(realm.objects(RItem.self).filter(.key(annotationKey, in: libraryId)).first).toNot(beNil())
+            }
+
+            it("deletes remotely deleted annotations created again and deleted locally without conflicts") {
+                let annotationKey = "ANNOT001"
+
+                try! realm.write {
+                    let annotation = createItem(key: annotationKey, rawType: ItemTypes.annotation)
+                    annotation.version = 0
+                    annotation.deleted = true
+                    annotation.changes.append(RObjectChange.create(changes: RItemChanges.fields))
+                    realm.add(annotation)
+                }
+
+                var conflicts: [(String, String)] = []
+                try! realm.write {
+                    let request = PerformItemDeletionsDbRequest(libraryId: libraryId, keys: [annotationKey], conflictMode: .resolveConflicts)
                     conflicts = try! request.process(in: realm)
                 }
 
                 expect(conflicts).to(beEmpty())
-                expect(realm.objects(RItem.self).filter(.key(itemKey, in: libraryId)).first).toNot(beNil())
+                expect(realm.objects(RItem.self).filter(.key(annotationKey, in: libraryId)).first).to(beNil())
             }
 
-            it("deletes submitted deletions and keeps items restored in the meantime") {
+            it("deletes submitted deletions and keeps annotations restored in the meantime") {
                 let restoredKey = "RESTORED"
-                let childKey = "CHILD001"
                 let deletedKey = "DELETED1"
+                let itemKey = "ITEM0001"
 
                 try! realm.write {
-                    let restored = createItem(key: restoredKey)
-                    let child = createItem(key: childKey, rawType: ItemTypes.note, parent: restored)
-                    child.deleted = true
-                    let deleted = createItem(key: deletedKey)
+                    let restored = createItem(key: restoredKey, rawType: ItemTypes.annotation)
+                    let deleted = createItem(key: deletedKey, rawType: ItemTypes.annotation)
                     deleted.deleted = true
+                    let item = createItem(key: itemKey)
 
                     realm.add(restored)
-                    realm.add(child)
                     realm.add(deleted)
+                    realm.add(item)
                 }
 
                 try! realm.write {
-                    let request = DeleteSubmittedObjectsDbRequest<RItem>(keys: [restoredKey, childKey, deletedKey], libraryId: libraryId)
+                    let request = DeleteSubmittedItemsDbRequest(keys: [restoredKey, deletedKey, itemKey], libraryId: libraryId)
                     try! request.process(in: realm)
                 }
 
@@ -220,8 +245,8 @@ final class DeletableObjectSpec: QuickSpec {
                 expect(restored).toNot(beNil())
                 expect(restored?.version).to(equal(0))
                 expect(restored?.isChanged).to(beTrue())
-                expect(realm.objects(RItem.self).filter(.key(childKey, in: libraryId)).first).to(beNil())
                 expect(realm.objects(RItem.self).filter(.key(deletedKey, in: libraryId)).first).to(beNil())
+                expect(realm.objects(RItem.self).filter(.key(itemKey, in: libraryId)).first).to(beNil())
             }
 
             it("clears only last read changes from remotely missing item updates") {

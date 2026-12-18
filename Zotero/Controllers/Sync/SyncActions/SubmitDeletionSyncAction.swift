@@ -49,17 +49,17 @@ struct SubmitDeletionSyncAction: SyncAction {
 
                     switch self.object {
                     case .collection:
-                        requests.insert(DeleteSubmittedObjectsDbRequest<RCollection>(keys: self.keys, libraryId: self.libraryId), at: 0)
+                        requests.insert(DeleteObjectsDbRequest<RCollection>(keys: self.keys, libraryId: self.libraryId), at: 0)
 
                     case .item, .trash:
-                        requests.insert(DeleteSubmittedObjectsDbRequest<RItem>(keys: self.keys, libraryId: self.libraryId), at: 0)
+                        requests.insert(DeleteSubmittedItemsDbRequest(keys: self.keys, libraryId: self.libraryId), at: 0)
                         if self.webDavEnabled {
-                            // This one needs to happen before `DeleteSubmittedObjectsDbRequest`, because it reads item keys and checks whether they are actually attachment items
+                            // This one needs to happen before `DeleteSubmittedItemsDbRequest`, because it reads item keys and checks whether they are actually attachment items
                             didCreateDeletions = try coordinator.perform(request: CreateWebDavDeletionsDbRequest(keys: self.keys, libraryId: self.libraryId))
                         }
 
                     case .search:
-                        requests.insert(DeleteSubmittedObjectsDbRequest<RSearch>(keys: self.keys, libraryId: self.libraryId), at: 0)
+                        requests.insert(DeleteObjectsDbRequest<RSearch>(keys: self.keys, libraryId: self.libraryId), at: 0)
 
                     case .settings:
                         // RLastReadDate setting is synced in user library, but it's stored for group libraries, the key is in format "lastRead_g<id>_<key>", so we extract group ids and remove appropriate objects
