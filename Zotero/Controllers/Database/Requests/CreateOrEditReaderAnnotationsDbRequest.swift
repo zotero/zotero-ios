@@ -38,11 +38,13 @@ class CreateOrEditReaderAnnotationsDbRequest<Annotation: ReaderAnnotation>: DbRe
 
     func create(annotation: Annotation, parent: RItem, in database: Realm) {
         let item: RItem
+        let isNew: Bool
 
         if let _item = database.objects(RItem.self).uniqueObject(key: annotation.key, libraryId: libraryId) {
             // If item exists and was already deleted locally and not yet synced, we re-add the item
             item = _item
             item.deleted = false
+            isNew = false
         } else {
             // If item didn't exist, create it
             item = RItem()
@@ -52,6 +54,7 @@ class CreateOrEditReaderAnnotationsDbRequest<Annotation: ReaderAnnotation>: DbRe
             item.libraryId = libraryId
             item.dateAdded = annotation.dateAdded
             database.add(item)
+            isNew = true
         }
 
         item.annotationType = annotation.type.rawValue
@@ -70,7 +73,7 @@ class CreateOrEditReaderAnnotationsDbRequest<Annotation: ReaderAnnotation>: DbRe
         }
 
         addFields(for: annotation, to: item, database: database)
-        addTags(for: annotation, to: item, database: database)
+        addTags(for: annotation, to: item, isNew: isNew, database: database)
         // We need to submit tags on creation even if they are empty, so we need to mark them as changed
         var changes: RItemChanges = [.parent, .fields, .type, .tags]
         addAdditionalProperties(for: annotation, to: item, changes: &changes, database: database)
@@ -113,7 +116,7 @@ class CreateOrEditReaderAnnotationsDbRequest<Annotation: ReaderAnnotation>: DbRe
         }
     }
 
-    func addTags(for annotation: Annotation, to item: RItem, database: Realm) {
+    func addTags(for annotation: Annotation, to item: RItem, isNew: Bool, database: Realm) {
         if !item.tags.isEmpty {
             database.delete(item.tags)
         }

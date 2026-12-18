@@ -12,7 +12,7 @@ import CocoaLumberjackSwift
 import RealmSwift
 
 class CreateOrEditPDFAnnotationsDbRequest: CreateOrEditReaderAnnotationsDbRequest<PDFDocumentAnnotation> {
-    /// Tags of annotations restored after their deletion, which are added to them if they don't have tags anymore.
+    /// Tags of deleted annotations, which are added to them if undo creates them again after their deletion was synced.
     let restoredTagsByKey: [String: [Tag]]
     let boundingBoxConverter: AnnotationBoundingBoxConverter
 
@@ -30,9 +30,9 @@ class CreateOrEditPDFAnnotationsDbRequest: CreateOrEditReaderAnnotationsDbReques
         super.init(attachmentKey: attachmentKey, libraryId: libraryId, annotations: annotations, userId: userId, schemaController: schemaController)
     }
 
-    override func addTags(for annotation: PDFDocumentAnnotation, to item: RItem, database: Realm) {
+    override func addTags(for annotation: PDFDocumentAnnotation, to item: RItem, isNew: Bool, database: Realm) {
         // Document annotations don't have tags, tags of PDF annotations are only changed by `EditTagsForItemDbRequest`.
-        guard item.tags.isEmpty, let tags = restoredTagsByKey[annotation.key], !tags.isEmpty else { return }
+        guard isNew, let tags = restoredTagsByKey[annotation.key], !tags.isEmpty else { return }
 
         let allTags = database.objects(RTag.self)
         for tag in tags {

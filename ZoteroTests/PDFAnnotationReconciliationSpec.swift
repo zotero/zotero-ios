@@ -259,6 +259,21 @@ final class PDFAnnotationReconciliationSpec: QuickSpec {
                 expect(item?.tags.first?.type).to(equal(.automatic))
             }
 
+            it("doesn't add tags back to an existing annotation whose tags were removed") {
+                var tagsByKey: [String: [Tag]] = [:]
+                try! realm.write {
+                    tagsByKey = try! MarkAnnotationsAsDeletedDbRequest(keys: [annotationKey], libraryId: libraryId).process(in: realm)
+                    let item = realm.objects(RItem.self).filter(.key(annotationKey, in: libraryId)).first!
+                    realm.delete(item.tags)
+                }
+
+                createAnnotationAgain(restoredTagsByKey: tagsByKey)
+
+                let item = realm.objects(RItem.self).filter(.key(annotationKey, in: libraryId)).first
+                expect(item?.deleted).to(beFalse())
+                expect(item?.tags).to(beEmpty())
+            }
+
             it("adds tags back to an annotation restored after its deletion is synced") {
                 var tagsByKey: [String: [Tag]] = [:]
                 try! realm.write {
