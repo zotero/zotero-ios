@@ -363,7 +363,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             documentController.pageRegionRenderer = pageRegionRenderer
             documentController.view.translatesAutoresizingMaskIntoConstraints = false
 
-            let annotationToolbar = AnnotationToolbarViewController(tools: Defaults.shared.htmlEpubAnnotationTools.map({ $0.type }), undoRedoEnabled: false, size: navigationBarHeight)
+            let annotationToolbar = AnnotationToolbarViewController(tools: Defaults.shared.htmlEpubAnnotationTools.map({ $0.type }), undoRedoEnabled: false)
             annotationToolbar.delegate = self
 
             let pageIndicator = UIView()
@@ -498,7 +498,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
         guard let documentController else { return }
 
-        if documentController.view.frame.width < AnnotationToolbarHandler.minToolbarWidth && toolbarState.visible && toolbarState.position == .top {
+        if documentController.view.frame.width < AnnotationToolbarLayout.minimumWidth && toolbarState.visible && toolbarState.position == .top {
             closeAnnotationToolbar()
         }
     }
@@ -731,7 +731,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
     private func currentContainerInsets(forToolbarState state: AnnotationToolbarHandler.State? = nil) -> NSDirectionalEdgeInsets {
         let state = state ?? toolbarState
-        let toolbarHeight = isTopToolbarVisible(forToolbarState: state) ? (annotationToolbarController?.size ?? 0) : 0
+        let toolbarHeight = isTopToolbarVisible(forToolbarState: state) ? AnnotationToolbarLayout.horizontal.thickness : 0
         // A hidden navigation bar keeps its height, so it can't be part of the inset while the interface is hidden -
         // the document fills the screen and only the toolbar, if it's still shown, insets the content.
         let top = isNavigationBarHidden ? toolbarHeight : (statusBarHeight + navigationBarHeight + toolbarHeight)
@@ -838,7 +838,7 @@ extension HtmlEpubReaderViewController: AnnotationToolbarDelegate {
             return isCompactWidth
 
         case .vertical:
-            return view.frame.height <= 650
+            return view.frame.height <= AnnotationToolbarLayout.compactHeightLimit
         }
     }
 

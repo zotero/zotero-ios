@@ -46,10 +46,6 @@ final class AnnotationToolbarHandler: NSObject {
 
     private unowned let controller: AnnotationToolbarViewController
     private unowned let delegate: AnnotationToolbarHandlerDelegate
-    static let toolbarCompactInset: CGFloat = 12
-    static let toolbarFullInset: CGFloat = 20
-    static let minToolbarWidth: CGFloat = 300
-    static let annotationToolbarDragHandleHeight: CGFloat = 50
     private let previewBackgroundColor: UIColor
     private let previewDashColor: UIColor
     private let previewSelectedBackgroundColor: UIColor
@@ -127,7 +123,7 @@ final class AnnotationToolbarHandler: NSObject {
             toolbarTop = toolbarView.topAnchor.constraint(equalTo: containerView.topAnchor)
             toolbarPreviewsOverlayLeading = previewsOverlay.leadingAnchor.constraint(equalTo: containerView.leadingAnchor)
             toolbarPreviewsOverlayTrailing = containerView.trailingAnchor.constraint(equalTo: previewsOverlay.trailingAnchor)
-            let pinnedPreviewHeight = pinnedPreview.heightAnchor.constraint(equalToConstant: controller.size)
+            let pinnedPreviewHeight = pinnedPreview.heightAnchor.constraint(equalToConstant: AnnotationToolbarLayout.horizontal.thickness)
             let leadingPreviewHeight = leadingPreview.heightAnchor.constraint(equalToConstant: 50)
             let trailingPreviewHeight = trailingPreview.heightAnchor.constraint(equalToConstant: 50)
 
@@ -149,16 +145,16 @@ final class AnnotationToolbarHandler: NSObject {
                 // In between top dash
                 inbetweenTopDash.heightAnchor.constraint(equalToConstant: 2 / UIScreen.main.scale),
                 // Top preview
-                topPreview.heightAnchor.constraint(equalToConstant: controller.size),
+                topPreview.heightAnchor.constraint(equalToConstant: AnnotationToolbarLayout.horizontal.thickness),
                 // Leading preview
-                leadingPreview.topAnchor.constraint(equalTo: topPreviewContainer.bottomAnchor, constant: Self.toolbarCompactInset),
-                leadingPreview.leadingAnchor.constraint(equalTo: previewsOverlay.safeAreaLayoutGuide.leadingAnchor, constant: Self.toolbarFullInset),
-                leadingPreview.widthAnchor.constraint(equalToConstant: controller.size),
+                leadingPreview.topAnchor.constraint(equalTo: topPreviewContainer.bottomAnchor, constant: AnnotationToolbarLayout.compactInset),
+                leadingPreview.leadingAnchor.constraint(equalTo: previewsOverlay.safeAreaLayoutGuide.leadingAnchor, constant: AnnotationToolbarLayout.regularInset),
+                leadingPreview.widthAnchor.constraint(equalToConstant: AnnotationToolbarLayout.vertical.thickness),
                 leadingPreviewHeight,
                 // Trailing preview
-                trailingPreview.topAnchor.constraint(equalTo: topPreviewContainer.bottomAnchor, constant: Self.toolbarCompactInset),
-                previewsOverlay.safeAreaLayoutGuide.trailingAnchor.constraint(equalTo: trailingPreview.trailingAnchor, constant: Self.toolbarFullInset),
-                trailingPreview.widthAnchor.constraint(equalToConstant: controller.size),
+                trailingPreview.topAnchor.constraint(equalTo: topPreviewContainer.bottomAnchor, constant: AnnotationToolbarLayout.compactInset),
+                previewsOverlay.safeAreaLayoutGuide.trailingAnchor.constraint(equalTo: trailingPreview.trailingAnchor, constant: AnnotationToolbarLayout.regularInset),
+                trailingPreview.widthAnchor.constraint(equalToConstant: AnnotationToolbarLayout.vertical.thickness),
                 trailingPreviewHeight
             ])
 
@@ -277,7 +273,7 @@ final class AnnotationToolbarHandler: NSObject {
         delegate.layoutIfNeeded()
         delegate.topDidChange(forToolbarState: state)
 
-        delegate.hideSidebarIfNeeded(forPosition: state.position, isToolbarSmallerThanMinWidth: controller.view.frame.width < Self.minToolbarWidth, animated: animated)
+        delegate.hideSidebarIfNeeded(forPosition: state.position, isToolbarSmallerThanMinWidth: controller.view.frame.width < AnnotationToolbarLayout.minimumWidth, animated: animated)
 
         let navigationBarHidden = !statusBarVisible || state.position == .pinned
 
@@ -364,7 +360,7 @@ final class AnnotationToolbarHandler: NSObject {
         toolbarPreviewsOverlayTrailing.constant = delegate.additionalToolbarInsets.trailing
 
         func setupLeadingConstraints(isCompact: Bool, statusBarVisible: Bool) {
-            let inset = isCompact ? Self.toolbarCompactInset : Self.toolbarFullInset
+            let inset = isCompact ? AnnotationToolbarLayout.compactInset : AnnotationToolbarLayout.regularInset
             toolbarTrailing.isActive = false
             toolbarLeading.isActive = true
             toolbarLeading.constant = inset + max(delegate.containerView.safeAreaInsets.left, delegate.additionalToolbarInsets.leading)
@@ -373,7 +369,7 @@ final class AnnotationToolbarHandler: NSObject {
         }
 
         func setupTrailingConstraints(isCompact: Bool, statusBarVisible: Bool) {
-            let inset = isCompact ? Self.toolbarCompactInset : Self.toolbarFullInset
+            let inset = isCompact ? AnnotationToolbarLayout.compactInset : AnnotationToolbarLayout.regularInset
             toolbarLeading.isActive = false
             toolbarTrailing.isActive = true
             toolbarTrailing.constant = inset + max(delegate.containerView.safeAreaInsets.right, delegate.additionalToolbarInsets.trailing)
@@ -484,7 +480,7 @@ final class AnnotationToolbarHandler: NSObject {
             let xPos = point.x - xMin
             if isSwipe(fromVelocity: velocity) {
                 // Move in direction of swipe
-                if abs(velocity.y) > abs(velocity.x) && xMax >= Self.minToolbarWidth {
+                if abs(velocity.y) > abs(velocity.x) && xMax >= AnnotationToolbarLayout.minimumWidth {
                     return .top
                 }
                 return velocity.x < 0 ? .leading : .trailing
@@ -555,7 +551,7 @@ final class AnnotationToolbarHandler: NSObject {
                 delegate.topDidChange(forToolbarState: newState)
                 delegate.setNeedsLayout()
 
-                delegate.hideSidebarIfNeeded(forPosition: newPosition, isToolbarSmallerThanMinWidth: controller.view.frame.width < Self.minToolbarWidth, animated: true)
+                delegate.hideSidebarIfNeeded(forPosition: newPosition, isToolbarSmallerThanMinWidth: controller.view.frame.width < AnnotationToolbarLayout.minimumWidth, animated: true)
 
                 if !navigationBarHidden && delegate.isNavigationBarHidden {
                     delegate.setNavigationBar(hidden: false, animated: false)
@@ -601,7 +597,7 @@ final class AnnotationToolbarHandler: NSObject {
                     delegate.layoutIfNeeded()
                     delegate.topDidChange(forToolbarState: newState)
 
-                    delegate.hideSidebarIfNeeded(forPosition: newPosition, isToolbarSmallerThanMinWidth: controller.view.frame.width < Self.minToolbarWidth, animated: true)
+                    delegate.hideSidebarIfNeeded(forPosition: newPosition, isToolbarSmallerThanMinWidth: controller.view.frame.width < AnnotationToolbarLayout.minimumWidth, animated: true)
 
                     UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: velocity, options: [], animations: { [weak self] in
                         guard let self else { return }
@@ -684,24 +680,24 @@ final class AnnotationToolbarHandler: NSObject {
 
         func updatePositionOverlayViews(currentHeight: CGFloat, containerView: UIView, additionalInsets: NSDirectionalEdgeInsets, position: State.Position, statusBarVisible: Bool) {
             let xMax = containerView.frame.size.width - additionalInsets.leading - additionalInsets.trailing
-            let topToolbarsAvailable = xMax >= Self.minToolbarWidth
+            let topToolbarsAvailable = xMax >= AnnotationToolbarLayout.minimumWidth
             let verticalHeight: CGFloat
             switch position {
             case .leading, .trailing:
                 // Position the preview so that the bottom of preview matches actual bottom of toolbar, add offset for dashed border
-                let offset = controller.size + (statusBarVisible ? 0 : controller.size)
+                let offset = AnnotationToolbarLayout.horizontal.thickness * (statusBarVisible ? 1 : 2)
                 verticalHeight = currentHeight - offset + (DashedView.dashWidth * 2) + 1
 
             case .top, .pinned:
                 let yMax = containerView.frame.size.height - additionalInsets.top - additionalInsets.bottom
-                verticalHeight = min(yMax - currentHeight - (position == .pinned ? delegate.navigationBarHeight : 0), AnnotationToolbarViewController.estimatedVerticalHeight)
+                verticalHeight = min(yMax - currentHeight - (position == .pinned ? delegate.navigationBarHeight : 0), AnnotationToolbarLayout.estimatedVerticalHeight)
             }
 
             toolbarPinnedPreview.isHidden = !topToolbarsAvailable || (position == .top && !statusBarVisible)
             inbetweenTopDashedView.isHidden = toolbarPinnedPreview.isHidden
             if !toolbarPinnedPreview.isHidden {
                 // Change height based on current position so that preview is shown around currently visible toolbar
-                let baseHeight = position == .pinned ? controller.size : delegate.navigationBarHeight
+                let baseHeight = position == .pinned ? AnnotationToolbarLayout.horizontal.thickness : delegate.navigationBarHeight
                 toolbarPinnedPreviewHeight.constant = baseHeight + topOffsets(statusBarVisible: statusBarVisible).statusBarHeight - (position == .top ? 1 : 0)
             }
             toolbarTopPreview.isHidden = !topToolbarsAvailable
@@ -767,11 +763,11 @@ extension AnnotationToolbarHandler: UIGestureRecognizerDelegate {
         switch delegate.toolbarState.position {
         case .pinned, .top:
             currentLocation = location.x
-            border = controller.view.frame.width - Self.annotationToolbarDragHandleHeight
+            border = controller.view.frame.width - AnnotationToolbarLayout.dragHandleLength
 
         case .leading, .trailing:
             currentLocation = location.y
-            border = controller.view.frame.height - Self.annotationToolbarDragHandleHeight
+            border = controller.view.frame.height - AnnotationToolbarLayout.dragHandleLength
         }
         return currentLocation >= border
     }

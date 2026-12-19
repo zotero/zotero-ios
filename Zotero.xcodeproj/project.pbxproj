@@ -1222,6 +1222,7 @@
 		B3CAD66228D31EFB007E1905 /* RObjectChange.swift in Sources */ = {isa = PBXBuildFile; fileRef = B32989D528D1D94F009B61F3 /* RObjectChange.swift */; };
 		B3CAE1182B0E38BA0000F8CA /* EmojiExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3CAE1172B0E38BA0000F8CA /* EmojiExtractor.swift */; };
 		B3CC280B2AA8A8EC00886856 /* AnnotationToolbarHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3CC280A2AA8A8EC00886856 /* AnnotationToolbarHandler.swift */; };
+		6142A0712FDB456300C73404 /* AnnotationToolbarLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6142A0702FDB456300C73404 /* AnnotationToolbarLayout.swift */; };
 		B3CCB8D829B72F9B0097520B /* AnnotationEditCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3CCB8D729B72F9B0097520B /* AnnotationEditCoordinator.swift */; };
 		B3CCB8DA29B73DED0097520B /* UnlockPDFViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3CCB8D929B73DED0097520B /* UnlockPDFViewController.swift */; };
 		B3CD66BF29E800E3008180C7 /* ItemsFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3CD66BE29E800E3008180C7 /* ItemsFilter.swift */; };
@@ -2605,6 +2606,7 @@
 		B3C9D60B24DA9DEA003EA1EE /* CollectionsSearchActionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsSearchActionHandler.swift; sourceTree = "<group>"; };
 		B3CAE1172B0E38BA0000F8CA /* EmojiExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmojiExtractor.swift; sourceTree = "<group>"; };
 		B3CC280A2AA8A8EC00886856 /* AnnotationToolbarHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationToolbarHandler.swift; sourceTree = "<group>"; };
+		6142A0702FDB456300C73404 /* AnnotationToolbarLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationToolbarLayout.swift; sourceTree = "<group>"; };
 		B3CCB8D729B72F9B0097520B /* AnnotationEditCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationEditCoordinator.swift; sourceTree = "<group>"; };
 		B3CCB8D929B73DED0097520B /* UnlockPDFViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockPDFViewController.swift; sourceTree = "<group>"; };
 		B3CD66BE29E800E3008180C7 /* ItemsFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemsFilter.swift; sourceTree = "<group>"; };
@@ -3717,6 +3719,7 @@
 				B3482E57257E3ED1008E817A /* Annotation View */,
 				B3B953D32459B62D00FC96DB /* AnnotationCell.swift */,
 				B3CC280A2AA8A8EC00886856 /* AnnotationToolbarHandler.swift */,
+				6142A0702FDB456300C73404 /* AnnotationToolbarLayout.swift */,
 				B340ECA5290FDC9F00EE920D /* AnnotationToolbarViewController.swift */,
 				B38B24B826E7664400BDD1BB /* AnnotationToolOptionsViewController.swift */,
 				614B328130A7A61E00B96104 /* CheckboxButton.swift */,
@@ -5952,6 +5955,7 @@
 				B39D33712400150B00EF2ACB /* CreateAttachmentsDbRequest.swift in Sources */,
 				B3A081E125D2D8050088EC24 /* CollectionEditHostingViewController.swift in Sources */,
 				B3CC280B2AA8A8EC00886856 /* AnnotationToolbarHandler.swift in Sources */,
+				6142A0712FDB456300C73404 /* AnnotationToolbarLayout.swift in Sources */,
 				B336FE812A2F6D9E00B52F4A /* UploadFixSyncAction.swift in Sources */,
 				B3486B8B26CFAFEA0036A267 /* SingleCitationAction.swift in Sources */,
 				614B328230A7A61E00B96104 /* CheckboxButton.swift in Sources */,
