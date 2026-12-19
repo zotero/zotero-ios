@@ -51,41 +51,8 @@ class AnnotationToolbarViewController: UIViewController {
         var isHidden: Bool
     }
 
-    // MARK: - Constants
-
-    static let estimatedVerticalHeight: CGFloat = 500
-    private static let buttonSpacing: CGFloat = 12
-    private static let buttonCompactSpacing: CGFloat = 8
-    private static let pickerToToolsGap: CGFloat = 8
-    private static let pickerToToolsCompactGap: CGFloat = 4
-    private static let toolsToAdditionalOffset: CGFloat = 20
-    private static let buttonContentInsets: NSDirectionalEdgeInsets = UIDevice.current.userInterfaceIdiom == .pad
-        ? NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
-        : NSDirectionalEdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2)
-
-    /// Horizontal layout: top/bottom padding of all items inside the toolbar.
-    private static let horizontalCrossAxisInset: CGFloat = 8
-    /// Horizontal layout: left inset of the tools stack from safe area when no leading view.
-    private static let horizontalToolsLeadingInset: CGFloat = 20
-    /// Horizontal layout: right inset of the additional buttons stack from safe area.
-    private static let horizontalAdditionalTrailingInset: CGFloat = 15
-    /// Horizontal layout: left inset of the leading view from the view's left edge.
-    private static let horizontalLeadingViewInset: CGFloat = 15
-    /// Horizontal layout: minimum gap between the leading view and the tools stack.
-    private static let horizontalLeadingViewToToolsGap: CGFloat = 8
-
-    /// Vertical layout: left/right padding of all items inside the toolbar.
-    private static let verticalCrossAxisInset: CGFloat = 8
-    /// Vertical layout: top inset of the tools stack (or leading view) from the view's top edge.
-    private static let verticalToolsTopInset: CGFloat = 15
-    /// Vertical layout: bottom inset of the additional buttons stack from the view's bottom edge.
-    private static let verticalAdditionalBottomInset: CGFloat = 8
-    /// Vertical layout: minimum gap between the leading view and the tools stack.
-    private static let verticalLeadingViewToToolsGap: CGFloat = 20
-
     // MARK: - Public
 
-    let size: CGFloat
     weak var delegate: AnnotationToolbarDelegate?
     private(set) weak var colorPickerButton: UIButton!
     private(set) weak var undoButton: UIButton?
@@ -102,6 +69,10 @@ class AnnotationToolbarViewController: UIViewController {
     private var lastSeenMaxAvailableSize: CGFloat = 0
     private var lastGestureRecognizerTouch: UITouch?
 
+    private var layout: AnnotationToolbarLayout {
+        return rotation == .horizontal ? .horizontal : .vertical
+    }
+
     private var isCompactSize: Bool {
         return delegate?.isCompactSize(for: rotation) ?? false
     }
@@ -115,15 +86,13 @@ class AnnotationToolbarViewController: UIViewController {
 
     // MARK: - Constraints
 
-    private var fixedDimensionConstraint: NSLayoutConstraint!
     private var layoutConstraints: [NSLayoutConstraint] = []
     private weak var pickerToToolsGapConstraint: NSLayoutConstraint?
     private weak var toolsToAdditionalSeparatorConstraint: NSLayoutConstraint?
 
     // MARK: - Init
 
-    init(tools: [AnnotationTool], undoRedoEnabled: Bool, size: CGFloat) {
-        self.size = size
+    init(tools: [AnnotationTool], undoRedoEnabled: Bool) {
         self.toolButtons = tools.map({ ToolButton(type: $0, title: $0.name, accessibilityLabel: $0.accessibilityLabel, image: $0.image, isHidden: false) })
         self.undoRedoEnabled = undoRedoEnabled
         self.disposeBag = DisposeBag()
@@ -146,10 +115,6 @@ class AnnotationToolbarViewController: UIViewController {
         view.setContentHuggingPriority(.required, for: .vertical)
 
         setupSubviews()
-
-        fixedDimensionConstraint = view.heightAnchor.constraint(equalToConstant: size)
-        fixedDimensionConstraint.priority = .required
-        fixedDimensionConstraint.isActive = true
 
         applyLayout()
     }
@@ -331,25 +296,16 @@ class AnnotationToolbarViewController: UIViewController {
         toolsStackView.axis = stackAxis
         additionalStackView.axis = stackAxis
 
-        fixedDimensionConstraint.isActive = false
-        switch rotation {
-        case .horizontal:
-            fixedDimensionConstraint = view.heightAnchor.constraint(equalToConstant: size)
-
-        case .vertical:
-            fixedDimensionConstraint = view.widthAnchor.constraint(equalToConstant: size)
-        }
-        fixedDimensionConstraint.priority = .required
-        fixedDimensionConstraint.isActive = true
-
         NSLayoutConstraint.deactivate(layoutConstraints)
         layoutConstraints.removeAll(keepingCapacity: true)
 
         switch rotation {
         case .horizontal:
+            layoutConstraints.append(view.heightAnchor.constraint(equalToConstant: layout.thickness))
             buildHorizontalConstraints()
 
         case .vertical:
+            layoutConstraints.append(view.widthAnchor.constraint(equalToConstant: layout.thickness))
             buildVerticalConstraints()
         }
 
@@ -363,15 +319,15 @@ class AnnotationToolbarViewController: UIViewController {
     private func applyCompactSizeStyling() {
         let compact = isCompactSize
         lastAppliedIsCompactSize = compact
-        let spacing: CGFloat = compact ? Self.buttonCompactSpacing : Self.buttonSpacing
+        let spacing = layout.buttonSpacing(isCompact: compact)
         toolsStackView.spacing = spacing
         additionalStackView.spacing = spacing
-        pickerToToolsGapConstraint?.constant = compact ? Self.pickerToToolsCompactGap : Self.pickerToToolsGap
-        toolsToAdditionalSeparatorConstraint?.constant = Self.toolsToAdditionalOffset
+        pickerToToolsGapConstraint?.constant = layout.pickerToToolsGap(isCompact: compact)
+        toolsToAdditionalSeparatorConstraint?.constant = layout.toolsToAdditionalGap
     }
 
     private func buildHorizontalConstraints() {
-        let cross = Self.horizontalCrossAxisInset
+        let cross = layout.crossAxisInset
         let pickerGap = colorPickerButton.leadingAnchor.constraint(equalTo: toolsStackView.trailingAnchor)
         let separator = additionalStackView.leadingAnchor.constraint(greaterThanOrEqualTo: colorPickerButton.trailingAnchor)
         pickerToToolsGapConstraint = pickerGap
@@ -389,26 +345,26 @@ class AnnotationToolbarViewController: UIViewController {
             // with a minimum gap from the picker (this is the visual separator).
             pickerGap,
             separator,
-            view.safeAreaLayoutGuide.trailingAnchor.constraint(equalTo: additionalStackView.trailingAnchor, constant: Self.horizontalAdditionalTrailingInset)
+            view.safeAreaLayoutGuide.trailingAnchor.constraint(equalTo: additionalStackView.trailingAnchor, constant: layout.additionalInset)
         ])
 
         if let leadingView {
             // Leading view pinned to the left; tools are centered horizontally (matching legacy visual behavior).
             layoutConstraints.append(contentsOf: [
-                leadingView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Self.horizontalLeadingViewInset),
+                leadingView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: layout.leadingViewInset),
                 leadingView.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor),
                 view.bottomAnchor.constraint(greaterThanOrEqualTo: leadingView.bottomAnchor),
                 leadingView.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-                toolsStackView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingView.trailingAnchor, constant: Self.horizontalLeadingViewToToolsGap),
+                toolsStackView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingView.trailingAnchor, constant: layout.leadingViewToToolsGap),
                 toolsStackView.centerXAnchor.constraint(equalTo: view.centerXAnchor)
             ])
         } else {
-            layoutConstraints.append(toolsStackView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: Self.horizontalToolsLeadingInset))
+            layoutConstraints.append(toolsStackView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: layout.toolsInset))
         }
     }
 
     private func buildVerticalConstraints() {
-        let cross = Self.verticalCrossAxisInset
+        let cross = layout.crossAxisInset
         let pickerGap = colorPickerButton.topAnchor.constraint(equalTo: toolsStackView.bottomAnchor)
         // Vertical mode: toolbar height is intrinsic to content, so the separator must be an exact distance —
         // a `>=` leaves the height under-constrained and Auto Layout can keep it at its previous (larger) value
@@ -429,7 +385,7 @@ class AnnotationToolbarViewController: UIViewController {
             // Picker is below tools; additional buttons are below the picker with a minimum gap (visual separator).
             pickerGap,
             separator,
-            view.bottomAnchor.constraint(equalTo: additionalStackView.bottomAnchor, constant: Self.verticalAdditionalBottomInset)
+            view.bottomAnchor.constraint(equalTo: additionalStackView.bottomAnchor, constant: layout.additionalInset)
         ])
 
         if let leadingView {
@@ -437,41 +393,41 @@ class AnnotationToolbarViewController: UIViewController {
                 leadingView.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor),
                 view.trailingAnchor.constraint(greaterThanOrEqualTo: leadingView.trailingAnchor),
                 leadingView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-                leadingView.topAnchor.constraint(equalTo: view.topAnchor, constant: Self.verticalToolsTopInset),
-                toolsStackView.topAnchor.constraint(greaterThanOrEqualTo: leadingView.bottomAnchor, constant: Self.verticalLeadingViewToToolsGap)
+                leadingView.topAnchor.constraint(equalTo: view.topAnchor, constant: layout.leadingViewInset),
+                toolsStackView.topAnchor.constraint(greaterThanOrEqualTo: leadingView.bottomAnchor, constant: layout.leadingViewToToolsGap)
             ])
         } else {
-            layoutConstraints.append(toolsStackView.topAnchor.constraint(equalTo: view.topAnchor, constant: Self.verticalToolsTopInset))
+            layoutConstraints.append(toolsStackView.topAnchor.constraint(equalTo: view.topAnchor, constant: layout.toolsInset))
         }
     }
 
     // Computes the size budget available for the tools stack (along the variable axis) after subtracting everything else.
     private func availableToolsSize(maxAvailableSize: CGFloat) -> CGFloat {
-        let pickerGap: CGFloat = isCompactSize ? Self.pickerToToolsCompactGap : Self.pickerToToolsGap
+        let pickerGap = layout.pickerToToolsGap(isCompact: isCompactSize)
 
         switch rotation {
         case .horizontal:
             let pickerSize = colorPickerButton.frame.width
             let additionalSize = additionalStackView.frame.width
-            let rightSide = pickerGap + pickerSize + Self.toolsToAdditionalOffset + additionalSize + Self.horizontalAdditionalTrailingInset
+            let rightSide = pickerGap + pickerSize + layout.toolsToAdditionalGap + additionalSize + layout.additionalInset
 
             if let leadingView {
                 // Tools are centered, so each side of the center must accommodate the larger of leadingSide / rightSide.
-                let leadingSide = Self.horizontalLeadingViewInset + leadingView.frame.width + Self.horizontalLeadingViewToToolsGap
+                let leadingSide = layout.leadingViewInset + leadingView.frame.width + layout.leadingViewToToolsGap
                 return maxAvailableSize - 2 * max(leadingSide, rightSide)
             }
-            return maxAvailableSize - Self.horizontalToolsLeadingInset - rightSide
+            return maxAvailableSize - layout.toolsInset - rightSide
 
         case .vertical:
             let pickerSize = colorPickerButton.frame.height
             let additionalSize = additionalStackView.frame.height
-            let bottomSide = pickerGap + pickerSize + Self.toolsToAdditionalOffset + additionalSize + Self.verticalAdditionalBottomInset
+            let bottomSide = pickerGap + pickerSize + layout.toolsToAdditionalGap + additionalSize + layout.additionalInset
 
             if let leadingView {
-                let topSide = Self.verticalToolsTopInset + leadingView.frame.height + Self.verticalLeadingViewToToolsGap
+                let topSide = layout.leadingViewInset + leadingView.frame.height + layout.leadingViewToToolsGap
                 return maxAvailableSize - topSide - bottomSide
             }
-            return maxAvailableSize - Self.verticalToolsTopInset - bottomSide
+            return maxAvailableSize - layout.toolsInset - bottomSide
         }
     }
 
@@ -520,7 +476,7 @@ class AnnotationToolbarViewController: UIViewController {
     }
 
     private func makeToolButton(for tool: ToolButton) -> CheckboxButton {
-        let button = CheckboxButton(image: tool.image.withRenderingMode(.alwaysTemplate), contentInsets: Self.buttonContentInsets)
+        let button = CheckboxButton(image: tool.image.withRenderingMode(.alwaysTemplate), contentInsets: layout.buttonContentInsets)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.showsLargeContentViewer = true
         button.accessibilityLabel = tool.accessibilityLabel
@@ -546,7 +502,7 @@ class AnnotationToolbarViewController: UIViewController {
 
     private func makeMoreButton() -> UIButton {
         var config = UIButton.Configuration.plain()
-        config.contentInsets = Self.buttonContentInsets
+        config.contentInsets = layout.buttonContentInsets
         config.image = UIImage(systemName: "ellipsis")?.withRenderingMode(.alwaysTemplate)
         let button = UIButton(type: .custom)
         button.configuration = config
@@ -564,7 +520,7 @@ class AnnotationToolbarViewController: UIViewController {
 
     private func makeColorPickerButton() -> UIButton {
         var config = UIButton.Configuration.plain()
-        config.contentInsets = Self.buttonContentInsets
+        config.contentInsets = layout.buttonContentInsets
         config.image = UIImage(systemName: "circle.fill")?.applyingSymbolConfiguration(.init(scale: .large))
         let button = UIButton()
         button.configuration = config
@@ -604,7 +560,7 @@ class AnnotationToolbarViewController: UIViewController {
 
         if undoRedoEnabled {
             var undoConfig = UIButton.Configuration.plain()
-            undoConfig.contentInsets = Self.buttonContentInsets
+            undoConfig.contentInsets = layout.buttonContentInsets
             undoConfig.image = UIImage(systemName: "arrow.uturn.left")?.applyingSymbolConfiguration(.init(scale: .large))
             let undo = UIButton(type: .custom)
             undo.configuration = undoConfig
@@ -622,7 +578,7 @@ class AnnotationToolbarViewController: UIViewController {
             items.append(undo)
 
             var redoConfig = UIButton.Configuration.plain()
-            redoConfig.contentInsets = Self.buttonContentInsets
+            redoConfig.contentInsets = layout.buttonContentInsets
             redoConfig.image = UIImage(systemName: "arrow.uturn.right")?.applyingSymbolConfiguration(.init(scale: .large))
             let redo = UIButton(type: .custom)
             redo.configuration = redoConfig
@@ -641,7 +597,7 @@ class AnnotationToolbarViewController: UIViewController {
         }
 
         var closeConfig = UIButton.Configuration.plain()
-        closeConfig.contentInsets = Self.buttonContentInsets
+        closeConfig.contentInsets = layout.buttonContentInsets
         closeConfig.image = UIImage(systemName: "xmark.circle")?.applyingSymbolConfiguration(.init(scale: .large))
         let close = UIButton(type: .custom)
         close.configuration = closeConfig

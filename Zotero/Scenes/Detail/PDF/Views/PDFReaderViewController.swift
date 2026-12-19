@@ -281,7 +281,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
             documentController.coordinatorDelegate = coordinatorDelegate
             documentController.view.translatesAutoresizingMaskIntoConstraints = false
 
-            let annotationToolbar = AnnotationToolbarViewController(tools: Defaults.shared.pdfAnnotationTools.map({ $0.type }), undoRedoEnabled: true, size: navigationBarHeight)
+            let annotationToolbar = AnnotationToolbarViewController(tools: Defaults.shared.pdfAnnotationTools.map({ $0.type }), undoRedoEnabled: true)
             annotationToolbar.delegate = self
 
             let intraDocumentNavigationHandler = IntraDocumentNavigationButtonsHandler(
@@ -477,7 +477,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
         guard let documentController else { return }
 
-        if documentController.view.frame.width < AnnotationToolbarHandler.minToolbarWidth && toolbarState.visible && toolbarState.position == .top {
+        if documentController.view.frame.width < AnnotationToolbarLayout.minimumWidth && toolbarState.visible && toolbarState.position == .top {
             closeAnnotationToolbar()
         }
     }
@@ -982,7 +982,7 @@ extension PDFReaderViewController: AnnotationToolbarHandlerDelegate {
     }
 
     func topDidChange(forToolbarState state: AnnotationToolbarHandler.State) {
-        guard let annotationToolbarHandler, let annotationToolbarController else { return }
+        guard let annotationToolbarHandler else { return }
         let (statusBarOffset, _, totalOffset) = annotationToolbarHandler.topOffsets(statusBarVisible: statusBarVisible)
 
         let baseOffset: CGFloat
@@ -991,10 +991,10 @@ extension PDFReaderViewController: AnnotationToolbarHandlerDelegate {
         } else {
             switch state.position {
             case .pinned:
-                baseOffset = statusBarOffset + annotationToolbarController.size
+                baseOffset = statusBarOffset + AnnotationToolbarLayout.horizontal.thickness
 
             case .top:
-                baseOffset = totalOffset + annotationToolbarController.size
+                baseOffset = totalOffset + AnnotationToolbarLayout.horizontal.thickness
 
             case .trailing, .leading:
                 baseOffset = totalOffset
@@ -1031,7 +1031,7 @@ extension PDFReaderViewController: AnnotationToolbarDelegate {
             return isCompactWidth
 
         case .vertical:
-            return view.frame.height <= 650
+            return view.frame.height <= AnnotationToolbarLayout.compactHeightLimit
         }
     }
 
@@ -1040,7 +1040,7 @@ extension PDFReaderViewController: AnnotationToolbarDelegate {
 
         switch toolbarState.position {
         case .top, .pinned:
-            return isCompactWidth ? documentController.view.frame.size.width : (documentController.view.frame.size.width - (2 * AnnotationToolbarHandler.toolbarFullInset))
+            return isCompactWidth ? documentController.view.frame.size.width : (documentController.view.frame.size.width - (2 * AnnotationToolbarLayout.regularInset))
 
         case .trailing, .leading:
             let interfaceIsHidden = navigationController?.isNavigationBarHidden ?? false
@@ -1058,7 +1058,7 @@ extension PDFReaderViewController: AnnotationToolbarDelegate {
                     documentAvailableHeight = min(forwardButton.frame.minY, documentAvailableHeight)
                 }
             }
-            return documentAvailableHeight - (2 * AnnotationToolbarHandler.toolbarCompactInset)
+            return documentAvailableHeight - (2 * AnnotationToolbarLayout.compactInset)
         }
     }
 
