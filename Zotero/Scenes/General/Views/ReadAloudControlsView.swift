@@ -49,9 +49,7 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
         fatalError("init(coder:) has not been implemented")
     }
 
-    func update(toRotation rotation: AnnotationToolbarViewController.Rotation, usesGlass: Bool) {
-        backgroundColor = usesGlass ? .clear : .systemGray6
-        tintColor = usesGlass ? .label : nil
+    func update(toRotation rotation: AnnotationToolbarViewController.Rotation) {
         switch rotation {
         case .horizontal:
             widthConstraint?.constant = 150
@@ -68,6 +66,11 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
     // MARK: - Setup
 
     private func setupAnnotationToolbar(controls: ReadAloudControlsStackView<Delegate>) {
+        if #available(iOS 26.0, *) {
+            tintColor = .label
+        } else {
+            backgroundColor = .systemGray6
+        }
         for case let button as UIButton in controls.arrangedSubviews {
             let circular = button === controls.backwardButton || button === controls.forwardButton
             button.pointerStyleProvider = AnnotationToolbarLayout.pointerStyleProvider(circular: circular)

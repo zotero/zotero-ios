@@ -13,9 +13,7 @@ import RxSwift
 protocol AnnotationToolbarHandlerDelegate: AnyObject {
     var toolbarState: AnnotationToolbarHandler.State { get set }
     var statusBarVisible: Bool { get set }
-    var statusBarHeight: CGFloat { get }
     var isNavigationBarHidden: Bool { get }
-    var navigationBarHeight: CGFloat { get }
     var isCompactWidth: Bool { get }
     var containerView: UIView { get }
     var additionalToolbarInsets: NSDirectionalEdgeInsets { get }
@@ -46,6 +44,10 @@ final class AnnotationToolbarHandler: NSObject {
 
     private unowned let controller: AnnotationToolbarViewController
     private unowned let delegate: AnnotationToolbarHandlerDelegate
+    private var navigationBarHeight: CGFloat {
+        return controller.navigationController?.navigationBar.bounds.height ?? 0
+    }
+
     private let previewBackgroundColor: UIColor
     private let previewDashColor: UIColor
     private let previewSelectedBackgroundColor: UIColor
@@ -56,7 +58,7 @@ final class AnnotationToolbarHandler: NSObject {
     private var toolbarTop: NSLayoutConstraint!
     private var toolbarLeading: NSLayoutConstraint!
     private var toolbarTrailing: NSLayoutConstraint!
-    private var toolbarTrailingSafeArea: NSLayoutConstraint!
+    private var horizontalConstraints: [NSLayoutConstraint] = []
     weak var dragHandleLongPressRecognizer: UILongPressGestureRecognizer!
     private weak var toolbarPreviewsOverlay: UIView!
     private var toolbarPreviewsOverlayLeading: NSLayoutConstraint!
@@ -241,10 +243,59 @@ final class AnnotationToolbarHandler: NSObject {
         return controller.delegate?.isCompactSize(for: rotation) ?? false
     }
 
-    func topOffsets(statusBarVisible: Bool) -> (statusBarHeight: CGFloat, navigationBarHeight: CGFloat, total: CGFloat) {
-        let statusBarOffset = statusBarVisible || UIDevice.current.userInterfaceIdiom != .pad ? delegate.statusBarHeight : 0
-        let navigationBarOffset = statusBarVisible ? delegate.navigationBarHeight : 0
-        return (statusBarOffset, navigationBarOffset, statusBarOffset + navigationBarOffset)
+    func documentTopOffset(for state: State) -> CGFloat {
+        let offsets = topOffsets(statusBarVisible: delegate.statusBarVisible)
+        guard state.visible else { return offsets.total }
+        switch state.position {
+        case .leading, .trailing:
+            return offsets.total
+
+        case .top:
+            return offsets.total + AnnotationToolbarLayout.horizontalBarHeight
+
+        case .pinned:
+            return offsets.safeTop + AnnotationToolbarLayout.horizontalBarHeight
+        }
+    }
+
+    // UIKit can move the bar without another layout pass in the reader when the window shrinks.
+    func navigationBarDidLayout() {
+        let state = delegate.toolbarState
+        guard state.visible, !controller.view.isHidden, toolbarInitialFrame == nil, state.position == .top || state.position == .pinned else { return }
+
+        let top = horizontalToolbarTop(isPinned: state.position == .pinned, statusBarVisible: delegate.statusBarVisible)
+        guard toolbarTop.constant != top else { return }
+        toolbarTop.constant = top
+        delegate.topDidChange(forToolbarState: state)
+    }
+
+    private func horizontalToolbarTop(isPinned: Bool, statusBarVisible: Bool) -> CGFloat {
+        let offsets = topOffsets(statusBarVisible: statusBarVisible)
+        return (isPinned ? offsets.safeTop : offsets.total) + AnnotationToolbarLayout.horizontalBarPadding
+    }
+
+    private func topOffsets(statusBarVisible: Bool) -> (safeTop: CGFloat, total: CGFloat) {
+        let container = delegate.containerView
+        let navigationController = controller.navigationController
+        // The reader's own safe area can still include the navigation bar while it is being hidden.
+        let safeTop: CGFloat
+        if !statusBarVisible && UIDevice.current.userInterfaceIdiom == .pad {
+            safeTop = 0
+        } else if let root = navigationController?.viewIfLoaded ?? container.window {
+            let point = CGPoint(x: 0, y: root.safeAreaInsets.top)
+            safeTop = max(0, root.convert(point, to: container).y)
+        } else {
+            safeTop = 0
+        }
+
+        guard statusBarVisible, let navigationController else { return (safeTop, safeTop) }
+        let bar = navigationController.navigationBar
+        let bottom = bar.convert(bar.bounds, to: container).maxY
+        // When leaving Pinned, the navigation bar may still be offscreen until the animation starts.
+        if navigationController.isNavigationBarHidden || bottom <= safeTop {
+            return (safeTop, safeTop + navigationBarHeight)
+        }
+        return (safeTop, bottom)
     }
 
     // MARK: - Actions
@@ -334,27 +385,20 @@ final class AnnotationToolbarHandler: NSObject {
     }
 
     private func setConstraints(for position: State.Position, statusBarVisible: Bool) {
-        let rotation: AnnotationToolbarViewController.Rotation
-        switch position {
-        case .top, .pinned:
-            rotation = .horizontal
-
-        case .leading, .trailing:
-            rotation = .vertical
-        }
-        let isCompact = isCompactSize(for: rotation)
+        NSLayoutConstraint.deactivate(horizontalConstraints)
+        horizontalConstraints.removeAll()
         switch position {
         case .leading:
-            setupLeadingConstraints(isCompact: isCompact, statusBarVisible: statusBarVisible)
+            setupLeadingConstraints(isCompact: isCompactSize(for: .vertical), statusBarVisible: statusBarVisible)
 
         case .trailing:
-            setupTrailingConstraints(isCompact: isCompact, statusBarVisible: statusBarVisible)
+            setupTrailingConstraints(isCompact: isCompactSize(for: .vertical), statusBarVisible: statusBarVisible)
 
         case .top:
-            setupTopConstraints(isCompact: isCompact, isPinned: false, statusBarVisible: statusBarVisible)
+            setupTopConstraints(isPinned: false, statusBarVisible: statusBarVisible)
 
         case .pinned:
-            setupTopConstraints(isCompact: isCompact, isPinned: true, statusBarVisible: statusBarVisible)
+            setupTopConstraints(isPinned: true, statusBarVisible: statusBarVisible)
         }
         toolbarPreviewsOverlayLeading.constant = delegate.additionalToolbarInsets.leading
         toolbarPreviewsOverlayTrailing.constant = delegate.additionalToolbarInsets.trailing
@@ -377,13 +421,44 @@ final class AnnotationToolbarHandler: NSObject {
             controller.set(rotation: .vertical)
         }
 
-        func setupTopConstraints(isCompact: Bool, isPinned: Bool, statusBarVisible: Bool) {
-            toolbarTrailing.isActive = true
-            toolbarTrailing.constant = max(0, delegate.additionalToolbarInsets.trailing)
-            toolbarLeading.isActive = true
-            toolbarLeading.constant = max(0, delegate.additionalToolbarInsets.leading)
-            let topOffsets = topOffsets(statusBarVisible: statusBarVisible)
-            toolbarTop.constant = isPinned ? topOffsets.statusBarHeight : topOffsets.total
+        func setupTopConstraints(isPinned: Bool, statusBarVisible: Bool) {
+            let leading = max(0, delegate.additionalToolbarInsets.leading)
+            let trailing = max(0, delegate.additionalToolbarInsets.trailing)
+            if #available(iOS 26.0, *) {
+                toolbarLeading.isActive = false
+                toolbarTrailing.isActive = false
+                let container = delegate.containerView
+                let margins = container.layoutMarginsGuide
+                let start = controller.view.leadingAnchor.constraint(equalTo: margins.leadingAnchor, constant: leading)
+                let end = margins.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor, constant: trailing)
+                horizontalConstraints = [start, end]
+                if isPinned || !statusBarVisible {
+                    // The reader's margins can still start below the navigation bar when entering Pinned.
+                    // Ask its enclosing navigation controller about the window controls at the top of the window.
+                    let root: UIView
+                    if let navigationView = controller.navigationController?.viewIfLoaded, container.isDescendant(of: navigationView) {
+                        root = navigationView
+                    } else {
+                        root = container
+                    }
+                    // On iPadOS 26, the toolbar can still overlap the window controls (traffic lights)
+                    // in windowed mode. This guide leaves room for them on iPadOS 27.
+                    let corners = root.layoutGuide(for: .margins(cornerAdaptation: .horizontal))
+                    start.priority = UILayoutPriority(999)
+                    end.priority = UILayoutPriority(999)
+                    horizontalConstraints.append(contentsOf: [
+                        controller.view.leadingAnchor.constraint(greaterThanOrEqualTo: corners.leadingAnchor),
+                        corners.trailingAnchor.constraint(greaterThanOrEqualTo: controller.view.trailingAnchor)
+                    ])
+                }
+                NSLayoutConstraint.activate(horizontalConstraints)
+            } else {
+                toolbarLeading.constant = leading
+                toolbarTrailing.constant = trailing
+                toolbarLeading.isActive = true
+                toolbarTrailing.isActive = true
+            }
+            toolbarTop.constant = horizontalToolbarTop(isPinned: isPinned, statusBarVisible: statusBarVisible)
             controller.set(rotation: .horizontal)
         }
     }
@@ -690,15 +765,15 @@ final class AnnotationToolbarHandler: NSObject {
 
             case .top, .pinned:
                 let yMax = containerView.frame.size.height - additionalInsets.top - additionalInsets.bottom
-                verticalHeight = min(yMax - currentHeight - (position == .pinned ? delegate.navigationBarHeight : 0), AnnotationToolbarLayout.estimatedVerticalHeight)
+                verticalHeight = min(yMax - currentHeight - (position == .pinned ? navigationBarHeight : 0), AnnotationToolbarLayout.estimatedVerticalHeight)
             }
 
             toolbarPinnedPreview.isHidden = !topToolbarsAvailable || (position == .top && !statusBarVisible)
             inbetweenTopDashedView.isHidden = toolbarPinnedPreview.isHidden
             if !toolbarPinnedPreview.isHidden {
                 // Change height based on current position so that preview is shown around currently visible toolbar
-                let baseHeight = position == .pinned ? AnnotationToolbarLayout.horizontal.thickness : delegate.navigationBarHeight
-                toolbarPinnedPreviewHeight.constant = baseHeight + topOffsets(statusBarVisible: statusBarVisible).statusBarHeight - (position == .top ? 1 : 0)
+                let baseHeight = position == .pinned ? AnnotationToolbarLayout.horizontal.thickness : navigationBarHeight
+                toolbarPinnedPreviewHeight.constant = baseHeight + topOffsets(statusBarVisible: statusBarVisible).safeTop - (position == .top ? 1 : 0)
             }
             toolbarTopPreview.isHidden = !topToolbarsAvailable
             toolbarLeadingPreviewHeight.constant = verticalHeight

@@ -14,7 +14,7 @@ protocol ParentWithSidebarDocumentController: UIViewController {
     func disableAnnotationTools()
 }
 
-protocol ParentWithSidebarController: UIViewController {
+protocol ParentWithSidebarController: UIViewController, NavigationBarLayoutObserver {
     associatedtype DocumentController: ParentWithSidebarDocumentController
     associatedtype SidebarController: UIViewController
 
@@ -51,6 +51,10 @@ protocol ParentWithSidebarController: UIViewController {
 }
 
 extension ParentWithSidebarController {
+    func navigationBarDidLayout() {
+        annotationToolbarHandler?.navigationBarDidLayout()
+    }
+
     /// The sidebar is shown over the document in compact width readers, otherwise it is shown next to the document (moving it).
     var isSidebarOverlay: Bool {
         return ReaderLayout.isCompactWidth(size: view.bounds.size)

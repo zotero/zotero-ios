@@ -104,14 +104,10 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     weak var sidebarController: HtmlEpubSidebarViewController?
     weak var sidebarControllerLeft: NSLayoutConstraint?
     weak var sidebarControllerWidth: NSLayoutConstraint?
-    var navigationBarHeight: CGFloat {
-        return self.navigationController?.navigationBar.frame.height ?? 0.0
-    }
     private(set) var isCompactWidth: Bool
     var navigationBarLeadingItems: [UIBarButtonItem] = []
     var navigationBarTrailingFixedItems: [UIBarButtonItem] = []
     var navigationBarOverflowItems: [UIBarButtonItem] = []
-    var statusBarHeight: CGFloat
     private var lastLayoutSize: CGSize?
     private var lastContainerInsets: NSDirectionalEdgeInsets?
     private var isChangingInterfaceVisibility: Bool
@@ -226,18 +222,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         isCompactWidth = compactSize
         disposeBag = DisposeBag()
         isChangingInterfaceVisibility = false
-        statusBarHeight = UIApplication
-            .shared
-            .connectedScenes
-            .filter({ $0.activationState == .foregroundActive })
-            .compactMap({ $0 as? UIWindowScene })
-            .first?
-            .windows
-            .first(where: { $0.isKeyWindow })?
-            .windowScene?
-            .statusBarManager?
-            .statusBarFrame
-            .height ?? 0
         super.init(nibName: nil, bundle: nil)
     }
     
@@ -491,8 +475,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         let layoutSize = view.bounds.size
         let isSizeChange = lastLayoutSize != layoutSize
         lastLayoutSize = layoutSize
-        updateStatusBarHeight(allowZero: isSizeChange)
-        if isSizeChange || !isChangingInterfaceVisibility || isTopToolbarVisible(forToolbarState: toolbarState) {
+        if isSizeChange || !isChangingInterfaceVisibility || isHorizontalToolbarVisible(forToolbarState: toolbarState) {
             updateContainerInsets()
         }
 
@@ -516,12 +499,10 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             guard let self else { return }
             // View has its new size here.
             updateSidebarLayout()
-            updateStatusBarHeight(allowZero: true)
             annotationToolbarHandler?.viewWillTransitionToNewSize()
             updateContainerInsets(force: true)
         }, completion: { [weak self] _ in
             guard let self else { return }
-            updateStatusBarHeight(allowZero: true)
             updateContainerInsets(force: true)
         })
     }
@@ -722,25 +703,19 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         sourceContext.close()
     }
 
-    private func updateStatusBarHeight(allowZero: Bool = false) {
-        guard let newStatusBarHeight = (view.scene as? UIWindowScene)?.statusBarManager?.statusBarFrame.height else { return }
-        let shouldUpdate = newStatusBarHeight > 0 || allowZero
-        guard shouldUpdate else { return }
-        statusBarHeight = newStatusBarHeight
-    }
-
     private func currentContainerInsets(forToolbarState state: AnnotationToolbarHandler.State? = nil) -> NSDirectionalEdgeInsets {
         let state = state ?? toolbarState
-        let toolbarHeight = isTopToolbarVisible(forToolbarState: state) ? AnnotationToolbarLayout.horizontal.thickness : 0
-        // A hidden navigation bar keeps its height, so it can't be part of the inset while the interface is hidden -
-        // the document fills the screen and only the toolbar, if it's still shown, insets the content.
-        let top = isNavigationBarHidden ? toolbarHeight : (statusBarHeight + navigationBarHeight + toolbarHeight)
-
+        let top: CGFloat
+        if isHorizontalToolbarVisible(forToolbarState: state), let annotationToolbarHandler {
+            top = annotationToolbarHandler.documentTopOffset(for: state)
+        } else {
+            top = isNavigationBarHidden ? 0 : view.safeAreaInsets.top
+        }
         return NSDirectionalEdgeInsets(top: top, leading: 0, bottom: 0, trailing: 0)
     }
 
-    private func isTopToolbarVisible(forToolbarState state: AnnotationToolbarHandler.State) -> Bool {
-        return state.visible && viewModel.state.library.metadataEditable && state.position == .top
+    private func isHorizontalToolbarVisible(forToolbarState state: AnnotationToolbarHandler.State) -> Bool {
+        return state.visible && viewModel.state.library.metadataEditable && (state.position == .top || state.position == .pinned)
     }
 
     private func updateContainerInsets(forToolbarState state: AnnotationToolbarHandler.State? = nil, force: Bool = false) {
@@ -748,6 +723,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         guard force || (insets != lastContainerInsets) else { return }
 
         lastContainerInsets = insets
+        speechHighlighterTopConstraint?.constant = insets.top + ReadAloudHighlighterOverlayView.topSpacing
         documentController?.containerInsets = insets
     }
 
@@ -798,12 +774,13 @@ extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
     }
     
     func annotationToolbarWillChange(state: AnnotationToolbarHandler.State, statusBarVisible: Bool) {
+        readAloudHandler?.readAloudControlsShouldChange(isNavbarHidden: !statusBarVisible || (state.visible && state.position == .pinned))
         updateContainerInsets(forToolbarState: state)
     }
 
     func topDidChange(forToolbarState state: AnnotationToolbarHandler.State) {
         documentControllerTop.constant = 0
-        if isChangingInterfaceVisibility && !isTopToolbarVisible(forToolbarState: state) {
+        if isChangingInterfaceVisibility && !isHorizontalToolbarVisible(forToolbarState: state) {
             return
         }
         updateContainerInsets(forToolbarState: state)
@@ -911,8 +888,8 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
     }
 
     func toggleInterfaceVisibility() {
-        let isHidden = !(navigationController?.navigationBar.isHidden ?? false)
         let shouldChangeNavigationBarVisibility = !toolbarState.visible || toolbarState.position != .pinned
+        let isHidden = shouldChangeNavigationBarVisibility ? !isNavigationBarHidden : statusBarVisible
 
         if !isHidden && shouldChangeNavigationBarVisibility && navigationController?.navigationBar.isHidden == true {
             navigationController?.setNavigationBarHidden(false, animated: false)
@@ -946,7 +923,9 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
             toggleSidebar(animated: true)
         }
 
-        readAloudHandler?.readAloudControlsShouldChange(isNavbarHidden: isHidden)
+        if shouldChangeNavigationBarVisibility {
+            readAloudHandler?.readAloudControlsShouldChange(isNavbarHidden: isHidden)
+        }
     }
 }
 
@@ -1191,7 +1170,7 @@ extension HtmlEpubReaderViewController: ReadAloudViewDelegate {
                     overlay.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
                 ])
             } else {
-                let topConstraint = overlay.topAnchor.constraint(equalTo: view.topAnchor, constant: containerTopInset + 20)
+                let topConstraint = overlay.topAnchor.constraint(equalTo: view.topAnchor, constant: containerTopInset + ReadAloudHighlighterOverlayView.topSpacing)
                 speechHighlighterTopConstraint = topConstraint
                 NSLayoutConstraint.activate([
                     topConstraint,

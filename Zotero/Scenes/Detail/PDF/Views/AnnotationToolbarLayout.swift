@@ -15,14 +15,33 @@ struct AnnotationToolbarLayout {
     static let regularInset: CGFloat = 20
     static let dragHandleLength: CGFloat = 50
 
-    static let horizontal = AnnotationToolbarLayout(usesGlass: false, toolsInset: 20, additionalInset: 15, leadingViewToToolsGap: 8)
-    static let vertical: AnnotationToolbarLayout = {
+    static let horizontal: AnnotationToolbarLayout = {
         if #available(iOS 26.0, *) {
-            return AnnotationToolbarLayout(usesGlass: true, toolsInset: 10, additionalInset: 10, leadingViewToToolsGap: 20)
+            return AnnotationToolbarLayout(toolsInset: 10, additionalInset: 10, leadingViewToToolsGap: 8, regularToolsToAdditionalGap: 12)
         } else {
-            return AnnotationToolbarLayout(usesGlass: false, toolsInset: 15, additionalInset: 8, leadingViewToToolsGap: 20)
+            return AnnotationToolbarLayout(toolsInset: 20, additionalInset: 15, leadingViewToToolsGap: 8, regularToolsToAdditionalGap: 20)
         }
     }()
+
+    static let vertical: AnnotationToolbarLayout = {
+        if #available(iOS 26.0, *) {
+            return AnnotationToolbarLayout(toolsInset: 10, additionalInset: 10, leadingViewToToolsGap: 20, regularToolsToAdditionalGap: 52)
+        } else {
+            return AnnotationToolbarLayout(toolsInset: 15, additionalInset: 8, leadingViewToToolsGap: 20, regularToolsToAdditionalGap: 20)
+        }
+    }()
+
+    static var horizontalBarPadding: CGFloat {
+        if #available(iOS 26.0, *) {
+            return 4
+        } else {
+            return 0
+        }
+    }
+
+    static var horizontalBarHeight: CGFloat {
+        horizontal.thickness + 2 * horizontalBarPadding
+    }
 
     /// Height at the top or width at the sides. The square buttons fill this dimension minus the cross-axis insets.
     var thickness: CGFloat {
@@ -37,23 +56,30 @@ struct AnnotationToolbarLayout {
         return NSDirectionalEdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset)
     }
 
-    let usesGlass: Bool
-    var crossAxisInset: CGFloat { usesGlass ? 5 : 8 }
+    var crossAxisInset: CGFloat {
+        if #available(iOS 26.0, *) {
+            return 5
+        } else {
+            return 8
+        }
+    }
+
     let toolsInset: CGFloat
     let additionalInset: CGFloat
     let leadingViewInset: CGFloat = 15
     let leadingViewToToolsGap: CGFloat
+    let regularToolsToAdditionalGap: CGFloat
 
     func toolsToAdditionalGap(isCompact: Bool) -> CGFloat {
-        if usesGlass {
-            return isCompact ? 12 : 52
+        if #available(iOS 26.0, *), isCompact {
+            return 12
         } else {
-            return 20
+            return regularToolsToAdditionalGap
         }
     }
 
     func buttonSpacing(isCompact: Bool) -> CGFloat {
-        if usesGlass {
+        if #available(iOS 26.0, *) {
             return isCompact ? 4 : 10
         } else {
             return isCompact ? 8 : 12
@@ -61,7 +87,7 @@ struct AnnotationToolbarLayout {
     }
 
     func pickerToToolsGap(isCompact: Bool) -> CGFloat {
-        if usesGlass {
+        if #available(iOS 26.0, *) {
             return buttonSpacing(isCompact: isCompact)
         } else {
             return isCompact ? 4 : 8
