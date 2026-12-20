@@ -278,7 +278,7 @@ final class AnnotationToolbarHandler: NSObject {
         let navigationBarHidden = !statusBarVisible || state.position == .pinned
 
         if !animated {
-            controller.view.alpha = 1
+            controller.setContentVisible(true)
             delegate.setNavigationBar(hidden: navigationBarHidden, animated: false)
             delegate.setNavigationBar(alpha: navigationBarHidden ? 0 : 1)
             delegate.layoutIfNeeded()
@@ -292,7 +292,7 @@ final class AnnotationToolbarHandler: NSObject {
 
         UIView.animate(withDuration: 0.2, animations: { [weak self] in
             guard let self else { return }
-            controller.view.alpha = 1
+            controller.setContentVisible(true)
             delegate.setNavigationBar(alpha: navigationBarHidden ? 0 : 1)
             delegate.layoutIfNeeded()
         }, completion: { [weak self] finished in
@@ -307,7 +307,7 @@ final class AnnotationToolbarHandler: NSObject {
 
         if !animated {
             delegate.layoutIfNeeded()
-            controller.view.alpha = 0
+            controller.setContentVisible(false)
             controller.view.isHidden = true
             delegate.setNavigationBar(alpha: statusBarVisible ? 1 : 0)
             delegate.setNavigationBar(hidden: !statusBarVisible, animated: false)
@@ -322,7 +322,7 @@ final class AnnotationToolbarHandler: NSObject {
         UIView.animate(withDuration: 0.2, animations: { [weak self] in
             guard let self else { return }
             delegate.layoutIfNeeded()
-            controller.view.alpha = 0
+            controller.setContentVisible(false)
             delegate.setNavigationBar(alpha: statusBarVisible ? 1 : 0)
         }, completion: { [weak self] finished in
             guard let self, finished else { return }
@@ -579,7 +579,7 @@ final class AnnotationToolbarHandler: NSObject {
                     guard let self else { return }
                     let newFrame = controller.view.frame.offsetBy(dx: velocityPoint.x / 10, dy: velocityPoint.y / 10)
                     controller.view.frame = newFrame
-                    controller.view.alpha = 0
+                    controller.setContentVisible(false)
                 }, completion: { [weak self] finished in
                     guard let self, finished else { return }
 
@@ -601,7 +601,7 @@ final class AnnotationToolbarHandler: NSObject {
 
                     UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: velocity, options: [], animations: { [weak self] in
                         guard let self else { return }
-                        controller.view.alpha = 1
+                        controller.setContentVisible(true)
                         delegate.layoutIfNeeded()
                         toolbarPreviewsOverlay.alpha = 0
                         delegate.setNavigationBar(alpha: navigationBarHidden ? 0 : 1)

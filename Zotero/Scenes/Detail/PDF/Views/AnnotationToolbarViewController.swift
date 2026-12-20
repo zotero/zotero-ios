@@ -21,7 +21,7 @@ struct AnnotationToolOptions: OptionSet {
 }
 
 protocol AnnotationToolbarLeadingView: UIView {
-    func update(toRotation rotation: AnnotationToolbarViewController.Rotation)
+    func update(toRotation rotation: AnnotationToolbarViewController.Rotation, usesGlass: Bool)
 }
 
 protocol AnnotationToolbarDelegate: AnyObject {
@@ -64,6 +64,7 @@ class AnnotationToolbarViewController: UIViewController {
     private let disposeBag: DisposeBag
     private var toolButtons: [ToolButton]
     private var rotation: Rotation = .horizontal
+    private var isContentVisible = true
     private var lastAppliedIsCompactSize: Bool?
     private var lastLaidOutVariableDimension: CGFloat = 0
     private var lastSeenMaxAvailableSize: CGFloat = 0
@@ -79,6 +80,8 @@ class AnnotationToolbarViewController: UIViewController {
 
     // MARK: - Subviews
 
+    private weak var effectView: UIVisualEffectView?
+    private var contentView: UIView { effectView?.contentView ?? view }
     private weak var leadingView: AnnotationToolbarLeadingView?
     private weak var toolsStackView: UIStackView!
     private weak var additionalStackView: UIStackView!
@@ -108,14 +111,13 @@ class AnnotationToolbarViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.backgroundColor = Asset.Colors.navbarBackground.color
         view.addInteraction(UILargeContentViewerInteraction())
         view.translatesAutoresizingMaskIntoConstraints = false
         view.setContentHuggingPriority(.required, for: .horizontal)
         view.setContentHuggingPriority(.required, for: .vertical)
 
         setupSubviews()
-
+        applyAppearance()
         applyLayout()
     }
 
@@ -156,13 +158,30 @@ class AnnotationToolbarViewController: UIViewController {
 
     // MARK: - Public API
 
+    /// Animate the glass material itself. Fading its ancestor interferes with backdrop rendering.
+    func setContentVisible(_ visible: Bool) {
+        isContentVisible = visible
+        if #available(iOS 26.0, *), layout.usesGlass, let effectView {
+            view.alpha = 1
+            effectView.contentView.alpha = visible ? 1 : 0
+            if visible != (effectView.effect != nil) {
+                effectView.effect = visible ? UIGlassEffect(style: .regular) : nil
+            }
+        } else {
+            effectView?.effect = nil
+            effectView?.contentView.alpha = 1
+            view.alpha = visible ? 1 : 0
+        }
+    }
+
     func didChange(undoState undoEnabled: Bool, redoState redoEnabled: Bool) {
         undoButton?.isEnabled = undoEnabled
         redoButton?.isEnabled = redoEnabled
     }
 
     func set(activeColor: UIColor) {
-        colorPickerButton.tintColor = activeColor
+        // Glass adapts the default button tint for contrast. The swatch must keep the annotation color.
+        colorPickerButton.configuration?.baseForegroundColor = activeColor
     }
 
     func set(selected: Bool, to tool: AnnotationTool, color: UIColor?) {
@@ -174,7 +193,7 @@ class AnnotationToolbarViewController: UIViewController {
         colorPickerButton.isHidden = !selected
 
         if selected {
-            colorPickerButton.tintColor = color ?? Asset.Colors.zoteroBlue.color
+            set(activeColor: color ?? Asset.Colors.zoteroBlue.color)
 
             let imageName: String
             switch tool {
@@ -195,6 +214,7 @@ class AnnotationToolbarViewController: UIViewController {
         // the whole constraint set mid-animation leaves UIStackView with stale layout state.
         guard self.rotation != rotation else { return }
         self.rotation = rotation
+        applyAppearance()
         applyLayout()
     }
 
@@ -204,7 +224,7 @@ class AnnotationToolbarViewController: UIViewController {
             leadingView = nil
         }
         if let view {
-            self.view.addSubview(view)
+            contentView.addSubview(view)
             self.leadingView = view
         }
         applyLayout()
@@ -234,10 +254,9 @@ class AnnotationToolbarViewController: UIViewController {
         }
         guard let maxAvailableSize = delegate?.maxAvailableToolbarSize, maxAvailableSize > 0 else { return }
 
-        let referenceButton = toolsStackView.arrangedSubviews.last!
-        let buttonSize = (rotation == .horizontal) ? referenceButton.frame.width : referenceButton.frame.height
-        guard buttonSize > 0 else { return }
-
+        // When changing axes the More button can still have its previous size or be collapsed.
+        // Use the square size imposed by the destination layout's constraints.
+        let buttonSize = layout.thickness - 2 * layout.crossAxisInset
         let remainingSize = availableToolsSize(maxAvailableSize: maxAvailableSize)
         if remainingSize < 0 {
             DDLogWarn("AnnotationToolbarViewController: not enough \(rotation == .horizontal ? "horizontal" : "vertical") minimum size")
@@ -285,13 +304,32 @@ class AnnotationToolbarViewController: UIViewController {
         }
     }
 
+    // MARK: - Appearance
+
+    private func applyAppearance() {
+        let usesGlass = layout.usesGlass
+        if #available(iOS 26.0, *) {
+            effectView?.cornerConfiguration = usesGlass ? .capsule() : .corners(radius: .fixed(0))
+        }
+        view.backgroundColor = usesGlass ? .clear : Asset.Colors.navbarBackground.color
+        view.layer.cornerRadius = rotation == .vertical && !usesGlass ? 8 : 0
+        hairlineView.isHidden = rotation == .vertical
+        setContentVisible(isContentVisible)
+
+        let tint: UIColor = usesGlass ? .label : Asset.Colors.zoteroBlue.color
+        colorPickerButton.configuration?.preferredSymbolConfigurationForImage = usesGlass ? .init(pointSize: 21, weight: .regular, scale: .large) : nil
+        toolsStackView.tintColor = tint
+        additionalStackView.tintColor = tint
+        for case let button as CheckboxButton in toolsStackView.arrangedSubviews {
+            button.deselectedTintColor = tint
+            button.configuration?.cornerStyle = usesGlass ? .capsule : .fixed
+            button.setNeedsUpdateConfiguration()
+        }
+    }
+
     // MARK: - Layout
 
     private func applyLayout() {
-        view.layer.cornerRadius = rotation == .vertical ? 8 : 0
-        view.layer.masksToBounds = false
-        hairlineView.isHidden = rotation == .vertical
-
         let stackAxis: NSLayoutConstraint.Axis = (rotation == .horizontal) ? .horizontal : .vertical
         toolsStackView.axis = stackAxis
         additionalStackView.axis = stackAxis
@@ -309,7 +347,7 @@ class AnnotationToolbarViewController: UIViewController {
             buildVerticalConstraints()
         }
 
-        leadingView?.update(toRotation: rotation)
+        leadingView?.update(toRotation: rotation, usesGlass: layout.usesGlass)
 
         NSLayoutConstraint.activate(layoutConstraints)
         applyCompactSizeStyling()
@@ -323,7 +361,7 @@ class AnnotationToolbarViewController: UIViewController {
         toolsStackView.spacing = spacing
         additionalStackView.spacing = spacing
         pickerToToolsGapConstraint?.constant = layout.pickerToToolsGap(isCompact: compact)
-        toolsToAdditionalSeparatorConstraint?.constant = layout.toolsToAdditionalGap
+        toolsToAdditionalSeparatorConstraint?.constant = layout.toolsToAdditionalGap(isCompact: compact)
     }
 
     private func buildHorizontalConstraints() {
@@ -403,13 +441,15 @@ class AnnotationToolbarViewController: UIViewController {
 
     // Computes the size budget available for the tools stack (along the variable axis) after subtracting everything else.
     private func availableToolsSize(maxAvailableSize: CGFloat) -> CGFloat {
-        let pickerGap = layout.pickerToToolsGap(isCompact: isCompactSize)
+        let compact = isCompactSize
+        let pickerGap = layout.pickerToToolsGap(isCompact: compact)
+        let additionalGap = layout.toolsToAdditionalGap(isCompact: compact)
 
         switch rotation {
         case .horizontal:
             let pickerSize = colorPickerButton.frame.width
             let additionalSize = additionalStackView.frame.width
-            let rightSide = pickerGap + pickerSize + layout.toolsToAdditionalGap + additionalSize + layout.additionalInset
+            let rightSide = pickerGap + pickerSize + additionalGap + additionalSize + layout.additionalInset
 
             if let leadingView {
                 // Tools are centered, so each side of the center must accommodate the larger of leadingSide / rightSide.
@@ -421,7 +461,7 @@ class AnnotationToolbarViewController: UIViewController {
         case .vertical:
             let pickerSize = colorPickerButton.frame.height
             let additionalSize = additionalStackView.frame.height
-            let bottomSide = pickerGap + pickerSize + layout.toolsToAdditionalGap + additionalSize + layout.additionalInset
+            let bottomSide = pickerGap + pickerSize + additionalGap + additionalSize + layout.additionalInset
 
             if let leadingView {
                 let topSide = layout.leadingViewInset + leadingView.frame.height + layout.leadingViewToToolsGap
@@ -434,16 +474,29 @@ class AnnotationToolbarViewController: UIViewController {
     // MARK: - Setup
 
     private func setupSubviews() {
+        if #available(iOS 26.0, *) {
+            let effectView = UIVisualEffectView()
+            effectView.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(effectView)
+            NSLayoutConstraint.activate([
+                effectView.topAnchor.constraint(equalTo: view.topAnchor),
+                effectView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+                effectView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                effectView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+            ])
+            self.effectView = effectView
+        }
+
         let tools = makeToolsStackView()
-        view.addSubview(tools)
+        contentView.addSubview(tools)
         toolsStackView = tools
 
         let picker = makeColorPickerButton()
-        view.addSubview(picker)
+        contentView.addSubview(picker)
         colorPickerButton = picker
 
         let additional = makeAdditionalStackView()
-        view.addSubview(additional)
+        contentView.addSubview(additional)
         additionalStackView = additional
 
         let hairline = UIView()
@@ -512,7 +565,6 @@ class AnnotationToolbarViewController: UIViewController {
         button.largeContentTitle = L10n.Accessibility.Pdf.showMoreTools
         button.setContentCompressionResistancePriority(.required, for: .vertical)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
-        button.tintColor = Asset.Colors.zoteroBlue.color
         button.showsMenuAsPrimaryAction = true
         button.widthAnchor.constraint(equalTo: button.heightAnchor).isActive = true
         return button
@@ -618,7 +670,6 @@ class AnnotationToolbarViewController: UIViewController {
 
         for view in items {
             view.translatesAutoresizingMaskIntoConstraints = false
-            view.tintColor = Asset.Colors.zoteroBlue.color
             view.setContentCompressionResistancePriority(.required, for: .horizontal)
             view.setContentCompressionResistancePriority(.required, for: .vertical)
             view.widthAnchor.constraint(equalTo: view.heightAnchor).isActive = true
