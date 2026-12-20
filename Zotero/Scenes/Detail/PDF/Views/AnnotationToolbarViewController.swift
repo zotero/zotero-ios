@@ -55,10 +55,27 @@ class AnnotationToolbarViewController: UIViewController {
         return view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right
     }
 
-    var regularVerticalLength: CGFloat {
+    func regularVerticalLength(includingPlayback: Bool) -> CGFloat {
         return AnnotationToolbarLayout.vertical.requiredLength(
-            toolCount: tools.count, undoRedo: undoRedoEnabled, playback: leadingView != nil, picker: selectedIndex != nil, compact: false
+            toolCount: tools.count, undoRedo: undoRedoEnabled, playback: includingPlayback && leadingView != nil, picker: selectedIndex != nil, compact: false
         )
+    }
+
+    func fittedVerticalLength(availableHeight: CGFloat, includingPlayback: Bool) -> CGFloat {
+        return AnnotationToolbarLayout.vertical.fittedLength(
+            availableLength: availableHeight, toolCount: tools.count, selectedIndex: selectedIndex, undoRedo: undoRedoEnabled, playback: includingPlayback && leadingView != nil
+        )
+    }
+
+    func isOverDragHandle(_ point: CGPoint) -> Bool {
+        let frame = dragHandle.convert(dragHandle.bounds, to: view)
+        switch rotation {
+        case .horizontal:
+            return point.x >= frame.minX
+
+        case .vertical:
+            return point.y >= frame.minY
+        }
     }
 
     var toolOptionsButton: UIButton? {
@@ -87,6 +104,7 @@ class AnnotationToolbarViewController: UIViewController {
     private weak var moreButton: UIButton!
     private weak var undoButton: UIButton?
     private weak var redoButton: UIButton?
+    private weak var dragHandle: UIImageView!
     private weak var effectView: UIVisualEffectView?
     private var contentView: UIView { effectView?.contentView ?? view }
     private weak var leadingView: AnnotationToolbarLeadingView?
@@ -583,6 +601,7 @@ class AnnotationToolbarViewController: UIViewController {
         handle.showsLargeContentViewer = false
         handle.contentMode = .center
         items.append(handle)
+        dragHandle = handle
 
         for view in items {
             (view as? UIButton)?.pointerStyleProvider = AnnotationToolbarLayout.pointerStyleProvider(circular: view === close)

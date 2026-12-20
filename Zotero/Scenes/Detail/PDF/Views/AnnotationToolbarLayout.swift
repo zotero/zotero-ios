@@ -9,10 +9,8 @@ import UIKit
 
 struct AnnotationToolbarLayout {
     static let playbackLength: CGFloat = 150
-    static let estimatedVerticalHeight: CGFloat = 500
     static let compactInset: CGFloat = 12
     static let regularInset: CGFloat = 20
-    static let dragHandleLength: CGFloat = 50
 
     static let horizontal: AnnotationToolbarLayout = {
         if #available(iOS 26.0, *) {
@@ -153,6 +151,17 @@ struct AnnotationToolbarLayout {
             let fixed = fixedLength(compact: compact, undoRedo: undoRedo, playback: playback, picker: picker)
             return max(0, Int(floor((availableLength - fixed + spacing) / (buttonSize + spacing))))
         }
+    }
+
+    func fittedLength(availableLength: CGFloat, toolCount: Int, selectedIndex: Int?, undoRedo: Bool, playback: Bool) -> CGFloat {
+        let fit = fit(availableLength: availableLength, toolCount: toolCount, selectedIndex: selectedIndex, undoRedo: undoRedo, playback: playback)
+        return requiredLength(
+            toolCount: fit.visibleTools.count + (fit.showsMore ? 1 : 0),
+            undoRedo: undoRedo && !fit.undoRedoInMenu,
+            playback: playback && !fit.playbackInMenu,
+            picker: fit.picker == .button,
+            compact: fit.isCompact
+        )
     }
 
     func toolsStart(playback: Bool) -> CGFloat {
