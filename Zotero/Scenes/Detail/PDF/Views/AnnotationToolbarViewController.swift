@@ -530,6 +530,7 @@ class AnnotationToolbarViewController: UIViewController {
 
     private func makeToolButton(for tool: ToolButton) -> CheckboxButton {
         let button = CheckboxButton(image: tool.image.withRenderingMode(.alwaysTemplate), contentInsets: layout.buttonContentInsets)
+        button.pointerStyleProvider = AnnotationToolbarLayout.pointerStyleProvider()
         button.translatesAutoresizingMaskIntoConstraints = false
         button.showsLargeContentViewer = true
         button.accessibilityLabel = tool.accessibilityLabel
@@ -559,6 +560,7 @@ class AnnotationToolbarViewController: UIViewController {
         config.image = UIImage(systemName: "ellipsis")?.withRenderingMode(.alwaysTemplate)
         let button = UIButton(type: .custom)
         button.configuration = config
+        button.pointerStyleProvider = AnnotationToolbarLayout.pointerStyleProvider()
         button.translatesAutoresizingMaskIntoConstraints = false
         button.showsLargeContentViewer = true
         button.accessibilityLabel = L10n.Accessibility.Pdf.showMoreTools
@@ -576,6 +578,7 @@ class AnnotationToolbarViewController: UIViewController {
         config.image = UIImage(systemName: "circle.fill")?.applyingSymbolConfiguration(.init(scale: .large))
         let button = UIButton()
         button.configuration = config
+        button.pointerStyleProvider = AnnotationToolbarLayout.pointerStyleProvider(circular: true)
         button.showsLargeContentViewer = true
         button.translatesAutoresizingMaskIntoConstraints = false
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -669,6 +672,7 @@ class AnnotationToolbarViewController: UIViewController {
         items.append(handle)
 
         for view in items {
+            (view as? UIButton)?.pointerStyleProvider = AnnotationToolbarLayout.pointerStyleProvider(circular: view === close)
             view.translatesAutoresizingMaskIntoConstraints = false
             view.setContentCompressionResistancePriority(.required, for: .horizontal)
             view.setContentCompressionResistancePriority(.required, for: .vertical)
