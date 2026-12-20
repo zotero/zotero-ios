@@ -59,6 +59,8 @@ final class AnnotationToolbarHandler: NSObject {
     private var toolbarLeading: NSLayoutConstraint!
     private var toolbarTrailing: NSLayoutConstraint!
     private var horizontalConstraints: [NSLayoutConstraint] = []
+    // Keep the inputs for the current horizontal constraints so layout callbacks don't read UserDefaults.
+    private var horizontalLayout: (state: State, statusBarVisible: Bool)?
     weak var dragHandleLongPressRecognizer: UILongPressGestureRecognizer!
     private weak var toolbarPreviewsOverlay: UIView!
     private var toolbarPreviewsOverlayLeading: NSLayoutConstraint!
@@ -215,28 +217,32 @@ final class AnnotationToolbarHandler: NSObject {
     }
     
     func viewIsAppearing(editingEnabled: Bool) {
-        recalculateConstraints()
-        delegate.topDidChange(forToolbarState: delegate.toolbarState)
-        setAnnotationToolbarHandleMinimumLongPressDuration(forPosition: delegate.toolbarState.position)
-        if delegate.toolbarState.visible && editingEnabled {
-            showAnnotationToolbar(state: delegate.toolbarState, statusBarVisible: delegate.statusBarVisible, animated: false)
+        let state = delegate.toolbarState
+        let statusBarVisible = delegate.statusBarVisible
+        setConstraints(for: state, statusBarVisible: statusBarVisible)
+        delegate.topDidChange(forToolbarState: state)
+        setAnnotationToolbarHandleMinimumLongPressDuration(forPosition: state.position)
+        if state.visible && editingEnabled {
+            showAnnotationToolbar(state: state, statusBarVisible: statusBarVisible, animated: false)
         } else {
-            hideAnnotationToolbar(newState: delegate.toolbarState, statusBarVisible: delegate.statusBarVisible, animated: false)
+            hideAnnotationToolbar(newState: state, statusBarVisible: statusBarVisible, animated: false)
         }
     }
 
     func viewWillTransitionToNewSize() {
         controller.prepareForSizeChange()
         controller.updateAdditionalButtons()
-        recalculateConstraints()
-        delegate.topDidChange(forToolbarState: delegate.toolbarState)
+        let state = delegate.toolbarState
+        setConstraints(for: state, statusBarVisible: delegate.statusBarVisible)
+        delegate.topDidChange(forToolbarState: state)
         delegate.layoutIfNeeded()
         controller.sizeDidChange()
     }
 
     func interfaceVisibilityDidChange() {
-        delegate.topDidChange(forToolbarState: delegate.toolbarState)
-        recalculateConstraints()
+        let state = delegate.toolbarState
+        delegate.topDidChange(forToolbarState: state)
+        setConstraints(for: state, statusBarVisible: delegate.statusBarVisible)
     }
 
     private func isCompactSize(for rotation: AnnotationToolbarViewController.Rotation) -> Bool {
@@ -260,13 +266,12 @@ final class AnnotationToolbarHandler: NSObject {
 
     // UIKit can move the bar without another layout pass in the reader when the window shrinks.
     func navigationBarDidLayout() {
-        let state = delegate.toolbarState
-        guard state.visible, !controller.view.isHidden, toolbarInitialFrame == nil, state.position == .top || state.position == .pinned else { return }
+        guard let horizontalLayout, toolbarInitialFrame == nil, !controller.view.isHidden else { return }
 
-        let top = horizontalToolbarTop(isPinned: state.position == .pinned, statusBarVisible: delegate.statusBarVisible)
+        let top = horizontalToolbarTop(isPinned: horizontalLayout.state.position == .pinned, statusBarVisible: horizontalLayout.statusBarVisible)
         guard toolbarTop.constant != top else { return }
         toolbarTop.constant = top
-        delegate.topDidChange(forToolbarState: state)
+        delegate.topDidChange(forToolbarState: horizontalLayout.state)
     }
 
     private func horizontalToolbarTop(isPinned: Bool, statusBarVisible: Bool) -> CGFloat {
@@ -305,18 +310,19 @@ final class AnnotationToolbarHandler: NSObject {
     }
 
     func set(hidden: Bool, animated: Bool) {
-        delegate.toolbarState = State(position: delegate.toolbarState.position, visible: !hidden)
+        let state = State(position: delegate.toolbarState.position, visible: !hidden)
+        delegate.toolbarState = state
 
         if hidden {
-            hideAnnotationToolbar(newState: delegate.toolbarState, statusBarVisible: delegate.statusBarVisible, animated: animated)
+            hideAnnotationToolbar(newState: state, statusBarVisible: delegate.statusBarVisible, animated: animated)
         } else {
-            showAnnotationToolbar(state: delegate.toolbarState, statusBarVisible: delegate.statusBarVisible, animated: animated)
+            showAnnotationToolbar(state: state, statusBarVisible: delegate.statusBarVisible, animated: animated)
         }
     }
 
     private func showAnnotationToolbar(state: State, statusBarVisible: Bool, animated: Bool) {
         controller.prepareForSizeChange()
-        setConstraints(for: state.position, statusBarVisible: statusBarVisible)
+        setConstraints(for: state, statusBarVisible: statusBarVisible)
         delegate.annotationToolbarWillChange(state: state, statusBarVisible: statusBarVisible)
         controller.view.isHidden = false
         delegate.layoutIfNeeded()
@@ -353,6 +359,7 @@ final class AnnotationToolbarHandler: NSObject {
     }
 
     private func hideAnnotationToolbar(newState: State, statusBarVisible: Bool, animated: Bool) {
+        horizontalLayout = nil
         delegate.annotationToolbarWillChange(state: newState, statusBarVisible: statusBarVisible)
         delegate.topDidChange(forToolbarState: newState)
 
@@ -384,21 +391,22 @@ final class AnnotationToolbarHandler: NSObject {
         })
     }
 
-    private func setConstraints(for position: State.Position, statusBarVisible: Bool) {
+    private func setConstraints(for state: State, statusBarVisible: Bool) {
+        horizontalLayout = nil
         NSLayoutConstraint.deactivate(horizontalConstraints)
         horizontalConstraints.removeAll()
-        switch position {
+        switch state.position {
         case .leading:
             setupLeadingConstraints(isCompact: isCompactSize(for: .vertical), statusBarVisible: statusBarVisible)
 
         case .trailing:
             setupTrailingConstraints(isCompact: isCompactSize(for: .vertical), statusBarVisible: statusBarVisible)
 
-        case .top:
-            setupTopConstraints(isPinned: false, statusBarVisible: statusBarVisible)
-
-        case .pinned:
-            setupTopConstraints(isPinned: true, statusBarVisible: statusBarVisible)
+        case .top, .pinned:
+            setupTopConstraints(isPinned: state.position == .pinned, statusBarVisible: statusBarVisible)
+            if state.visible {
+                horizontalLayout = (state, statusBarVisible)
+            }
         }
         toolbarPreviewsOverlayLeading.constant = delegate.additionalToolbarInsets.leading
         toolbarPreviewsOverlayTrailing.constant = delegate.additionalToolbarInsets.trailing
@@ -464,7 +472,7 @@ final class AnnotationToolbarHandler: NSObject {
     }
 
     func recalculateConstraints() {
-        setConstraints(for: delegate.toolbarState.position, statusBarVisible: delegate.statusBarVisible)
+        setConstraints(for: delegate.toolbarState, statusBarVisible: delegate.statusBarVisible)
     }
 
     // MARK: - Gesture recognizers
@@ -620,8 +628,8 @@ final class AnnotationToolbarHandler: NSObject {
             case (.leading, .trailing), (.trailing, .leading), (.top, .pinned), (.pinned, .top):
                 // Move from side to side or vertically
                 let velocity = velocity(from: velocityPoint, newPosition: newPosition)
-                setConstraints(for: newPosition, statusBarVisible: statusBarVisible)
                 let newState = State(position: newPosition, visible: true)
+                setConstraints(for: newState, statusBarVisible: statusBarVisible)
                 delegate.annotationToolbarWillChange(state: newState, statusBarVisible: statusBarVisible)
                 delegate.topDidChange(forToolbarState: newState)
                 delegate.setNeedsLayout()
@@ -665,7 +673,7 @@ final class AnnotationToolbarHandler: NSObject {
 
                     controller.prepareForSizeChange()
                     let newState = State(position: newPosition, visible: true)
-                    setConstraints(for: newPosition, statusBarVisible: statusBarVisible)
+                    setConstraints(for: newState, statusBarVisible: statusBarVisible)
                     delegate.annotationToolbarWillChange(state: newState, statusBarVisible: statusBarVisible)
                     delegate.layoutIfNeeded()
                     controller.sizeDidChange()
