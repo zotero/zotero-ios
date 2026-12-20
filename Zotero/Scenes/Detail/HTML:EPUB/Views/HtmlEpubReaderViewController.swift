@@ -149,7 +149,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     }
     var isSidebarVisible: Bool { return self.sidebarControllerLeft?.constant == 0 }
     var isDocumentLocked: Bool { return false }
-    private(set) var activeAnnotationTool: AnnotationTool?
+    private var activeAnnotationTool: AnnotationTool?
     lazy var toolbarButton: UIBarButtonItem = {
         let toolbar = createToolbarButton()
         if #available(iOS 27.0, *) {
@@ -479,11 +479,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             updateContainerInsets()
         }
 
-        guard let documentController else { return }
-
-        if documentController.view.frame.width < AnnotationToolbarLayout.minimumWidth && toolbarState.visible && toolbarState.position == .top {
-            closeAnnotationToolbar()
-        }
+        annotationToolbarHandler?.readerDidLayout()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
@@ -735,6 +731,10 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 }
 
 extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
+    func verticalToolbarBottomLimit(for position: AnnotationToolbarHandler.State.Position) -> CGFloat {
+        return view.bounds.height - max(view.safeAreaInsets.bottom, documentBottom?.constant ?? 0)
+    }
+
     var additionalToolbarInsets: NSDirectionalEdgeInsets {
         let leading = isSidebarVisible ? (documentControllerLeft?.constant ?? 0) : 0
         return NSDirectionalEdgeInsets(top: documentControllerTop.constant, leading: leading, bottom: 0, trailing: 0)
@@ -793,30 +793,12 @@ extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
 }
 
 extension HtmlEpubReaderViewController: AnnotationToolbarDelegate {
-    var rotation: AnnotationToolbarViewController.Rotation {
-        return .horizontal
-    }
-
     var canUndo: Bool {
         return false
     }
 
     var canRedo: Bool {
         return false
-    }
-
-    var maxAvailableToolbarSize: CGFloat {
-        return view.frame.width
-    }
-
-    func isCompactSize(for rotation: AnnotationToolbarViewController.Rotation) -> Bool {
-        switch rotation {
-        case .horizontal:
-            return isCompactWidth
-
-        case .vertical:
-            return view.frame.height <= AnnotationToolbarLayout.compactHeightLimit
-        }
     }
 
     func toggle(tool: AnnotationTool, options: AnnotationToolOptions) {

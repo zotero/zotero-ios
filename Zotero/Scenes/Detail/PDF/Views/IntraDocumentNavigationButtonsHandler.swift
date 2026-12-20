@@ -237,6 +237,7 @@ final class IntraDocumentNavigationButtonsHandler {
             forwardButton?.isHidden = hidden
         }
         updateScrubberBarInsets()
+        containerView?.setNeedsLayout()
     }
 
     /// Insets the scrubber bar equally on both sides, so that it stays centered and its floating content stays clear of the buttons, while any

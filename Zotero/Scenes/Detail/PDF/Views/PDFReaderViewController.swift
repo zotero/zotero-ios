@@ -474,11 +474,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
 
-        guard let documentController else { return }
-
-        if documentController.view.frame.width < AnnotationToolbarLayout.minimumWidth && toolbarState.visible && toolbarState.position == .top {
-            closeAnnotationToolbar()
-        }
+        annotationToolbarHandler?.readerDidLayout()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
@@ -635,8 +631,8 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
             return
         }
 
-        if let annotationToolbarController, !annotationToolbarController.view.isHidden, !annotationToolbarController.colorPickerButton.isHidden {
-            showToolOptions(sourceItem: annotationToolbarController.colorPickerButton)
+        if let annotationToolbarController, !annotationToolbarController.view.isHidden, let source = annotationToolbarController.toolOptionsButton {
+            showToolOptions(sourceItem: source)
             return
         }
 
@@ -929,6 +925,33 @@ extension PDFReaderViewController: PDFReaderContainerDelegate {
 }
 
 extension PDFReaderViewController: AnnotationToolbarHandlerDelegate {
+    func verticalToolbarBottomLimit(for position: AnnotationToolbarHandler.State.Position) -> CGFloat {
+        let documentBottom = view.bounds.maxY - (documentControllerBottom?.constant ?? 0)
+        var bottom = min(documentBottom, view.safeAreaLayoutGuide.layoutFrame.maxY)
+        guard let navigation = intraDocumentNavigationHandler else { return bottom }
+
+        if navigation.interfaceIsVisible, let pdf = documentController?.pdfController {
+            // The scrubber spans the document, but its floating toolbar can be much narrower.
+            // Allow for the wider side inset so switching to compact spacing can't change the overlap decision.
+            let scrubber = pdf.userInterfaceView.scrubberBar
+            let toolbar = scrubber.toolbar
+            let frame = toolbar.convert(toolbar.bounds, to: pdf.view)
+            let clearance = position == .leading ? frame.minX - pdf.view.bounds.minX : pdf.view.bounds.maxX - frame.maxX
+            if frame.isEmpty || clearance < AnnotationToolbarLayout.regularInset + AnnotationToolbarLayout.vertical.thickness {
+                // The reader already excludes the bottom safe area. Only the scrubber's content
+                // height stays constant as the bottom Read Aloud controls appear and disappear.
+                bottom -= max(0, scrubber.bounds.height - scrubber.safeAreaInsets.bottom)
+            }
+        }
+
+        if position == .leading, navigation.showsBackButton, let button = navigation.backButton {
+            bottom = min(bottom, button.frame.minY)
+        } else if position == .trailing, navigation.showsForwardButton, let button = navigation.forwardButton {
+            bottom = min(bottom, button.frame.minY)
+        }
+        return bottom
+    }
+
     var isNavigationBarHidden: Bool {
         navigationController?.navigationBar.isHidden ?? false
     }
@@ -988,47 +1011,6 @@ extension PDFReaderViewController: AnnotationToolbarHandlerDelegate {
 }
 
 extension PDFReaderViewController: AnnotationToolbarDelegate {
-    var activeAnnotationTool: AnnotationTool? {
-        return documentController?.pdfController?.annotationStateManager.state?.toolbarTool
-    }
-
-    func isCompactSize(for rotation: AnnotationToolbarViewController.Rotation) -> Bool {
-        switch rotation {
-        case .horizontal:
-            return isCompactWidth
-
-        case .vertical:
-            return view.frame.height <= AnnotationToolbarLayout.compactHeightLimit
-        }
-    }
-
-    var maxAvailableToolbarSize: CGFloat {
-        guard toolbarState.visible, let documentController else { return 0 }
-
-        switch toolbarState.position {
-        case .top, .pinned:
-            return isCompactWidth ? documentController.view.frame.size.width : (documentController.view.frame.size.width - (2 * AnnotationToolbarLayout.regularInset))
-
-        case .trailing, .leading:
-            let interfaceIsHidden = navigationController?.isNavigationBarHidden ?? false
-            var documentAvailableHeight = documentController.view.frame.height - documentController.view.safeAreaInsets.bottom
-            // Subtract the scrubber bar's *height* rather than reading its current `frame.minY` — PSPDFKit animates the
-            // scrubber's position when the user interface toggles, and reads taken mid-animation return an inconsistent
-            // (typically too-large) value. The height is stable across the animation.
-            if !interfaceIsHidden, let scrubberHeight = documentController.pdfController?.userInterfaceView.scrubberBar.frame.height, scrubberHeight > 0 {
-                documentAvailableHeight -= scrubberHeight
-            }
-            if let intraDocumentNavigationHandler {
-                if toolbarState.position == .leading, intraDocumentNavigationHandler.showsBackButton, let backButton = intraDocumentNavigationHandler.backButton {
-                    documentAvailableHeight = min(backButton.frame.minY, documentAvailableHeight)
-                } else if toolbarState.position == .trailing, intraDocumentNavigationHandler.showsForwardButton, let forwardButton = intraDocumentNavigationHandler.forwardButton {
-                    documentAvailableHeight = min(forwardButton.frame.minY, documentAvailableHeight)
-                }
-            }
-            return documentAvailableHeight - (2 * AnnotationToolbarLayout.compactInset)
-        }
-    }
-
     func toggle(tool: AnnotationTool, options: AnnotationToolOptions) {
         readAloudHandler?.confirmActiveHighlightSession()
         let pspdfkitTool = tool.pspdfkitTool

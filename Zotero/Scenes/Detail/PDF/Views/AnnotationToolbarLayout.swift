@@ -8,8 +8,7 @@
 import UIKit
 
 struct AnnotationToolbarLayout {
-    static let minimumWidth: CGFloat = 300
-    static let compactHeightLimit: CGFloat = 650
+    static let playbackLength: CGFloat = 150
     static let estimatedVerticalHeight: CGFloat = 500
     static let compactInset: CGFloat = 12
     static let regularInset: CGFloat = 20
@@ -93,6 +92,82 @@ struct AnnotationToolbarLayout {
             return isCompact ? 4 : 8
         }
     }
+
+    // MARK: - Fitting
+
+    struct Fit: Equatable {
+        enum Picker {
+            case hidden, button, menu
+        }
+
+        let isCompact: Bool
+        let picker: Picker
+        let visibleTools: [Int]
+        let showsMore: Bool
+        let undoRedoInMenu: Bool
+        let playbackInMenu: Bool
+    }
+
+    var buttonSize: CGFloat {
+        return thickness - 2 * crossAxisInset
+    }
+
+    /// The smallest toolbar has More, Close and the drag handle.
+    var minimumLength: CGFloat {
+        return fixedLength(compact: true, undoRedo: false, playback: false, picker: false) + buttonSize
+    }
+
+    func requiredLength(toolCount: Int, undoRedo: Bool, playback: Bool, picker: Bool, compact: Bool) -> CGFloat {
+        let fixed = fixedLength(compact: compact, undoRedo: undoRedo, playback: playback, picker: picker)
+        return fixed + CGFloat(toolCount) * buttonSize + CGFloat(max(0, toolCount - 1)) * buttonSpacing(isCompact: compact)
+    }
+
+    func fit(availableLength: CGFloat, toolCount: Int, selectedIndex: Int?, undoRedo: Bool, playback: Bool) -> Fit {
+        let picker = selectedIndex != nil
+        let regularLength = requiredLength(toolCount: toolCount, undoRedo: undoRedo, playback: playback, picker: picker, compact: false)
+        let compact = availableLength < regularLength
+        let spacing = buttonSpacing(isCompact: compact)
+
+        // Keep at least one tool directly accessible before spending two slots on Undo and Redo.
+        let withUndoRedo = requiredLength(toolCount: min(2, toolCount), undoRedo: true, playback: playback, picker: picker, compact: compact)
+        let undoRedoInMenu = undoRedo && availableLength < withUndoRedo
+        let playbackInMenu = playback && slots(undoRedo: false, playback: true, picker: picker) < 1
+        let pickerInMenu = picker && slots(undoRedo: false, playback: false, picker: true) < 1
+        let capacity = slots(undoRedo: undoRedo && !undoRedoInMenu, playback: playback && !playbackInMenu, picker: picker && !pickerInMenu)
+        let showsMore = capacity < toolCount || undoRedoInMenu || playbackInMenu || pickerInMenu
+        let count = min(toolCount, max(0, capacity - (showsMore ? 1 : 0)))
+        var visible = Array(0..<count)
+        if let selectedIndex, selectedIndex >= count, count > 0 {
+            visible[count - 1] = selectedIndex
+        }
+        return Fit(
+            isCompact: compact,
+            picker: picker ? (pickerInMenu ? .menu : .button) : .hidden,
+            visibleTools: visible,
+            showsMore: showsMore,
+            undoRedoInMenu: undoRedoInMenu,
+            playbackInMenu: playbackInMenu
+        )
+
+        func slots(undoRedo: Bool, playback: Bool, picker: Bool) -> Int {
+            let fixed = fixedLength(compact: compact, undoRedo: undoRedo, playback: playback, picker: picker)
+            return max(0, Int(floor((availableLength - fixed + spacing) / (buttonSize + spacing))))
+        }
+    }
+
+    func toolsStart(playback: Bool) -> CGFloat {
+        return playback ? leadingViewInset + Self.playbackLength + leadingViewToToolsGap : toolsInset
+    }
+
+    /// Everything except the row of tools, including the minimum gap before the trailing actions.
+    private func fixedLength(compact: Bool, undoRedo: Bool, playback: Bool, picker: Bool) -> CGFloat {
+        let start = toolsStart(playback: playback)
+        let actions: CGFloat = undoRedo ? 4 : 2
+        let end = actions * buttonSize + (actions - 1) * buttonSpacing(isCompact: compact) + additionalInset
+        return start + end + toolsToAdditionalGap(isCompact: compact) + (picker ? buttonSize + pickerToToolsGap(isCompact: compact) : 0)
+    }
+
+    // MARK: - Pointer
 
     static func pointerStyleProvider(circular: Bool = false) -> UIButton.PointerStyleProvider {
         return { button, effect, _ in

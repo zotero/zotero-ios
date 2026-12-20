@@ -49,16 +49,20 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
         fatalError("init(coder:) has not been implemented")
     }
 
+    var playbackButtons: [UIButton] {
+        return controlsView.arrangedSubviews.compactMap({ $0 as? UIButton }).filter({ !$0.isHidden })
+    }
+
     func update(toRotation rotation: AnnotationToolbarViewController.Rotation) {
         switch rotation {
         case .horizontal:
-            widthConstraint?.constant = 150
+            widthConstraint?.constant = AnnotationToolbarLayout.playbackLength
             heightConstraint?.constant = 44
             controlsView.axis = .horizontal
 
         case .vertical:
             widthConstraint?.constant = 44
-            heightConstraint?.constant = 150
+            heightConstraint?.constant = AnnotationToolbarLayout.playbackLength
             controlsView.axis = .vertical
         }
     }
@@ -77,7 +81,7 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
         }
         addSubview(controls)
         let height = controls.heightAnchor.constraint(equalToConstant: 44)
-        let width = widthAnchor.constraint(equalToConstant: 150)
+        let width = widthAnchor.constraint(equalToConstant: AnnotationToolbarLayout.playbackLength)
         NSLayoutConstraint.activate([
             height,
             width,

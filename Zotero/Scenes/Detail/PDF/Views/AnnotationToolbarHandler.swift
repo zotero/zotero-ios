@@ -18,6 +18,7 @@ protocol AnnotationToolbarHandlerDelegate: AnyObject {
     var containerView: UIView { get }
     var additionalToolbarInsets: NSDirectionalEdgeInsets { get }
 
+    func verticalToolbarBottomLimit(for position: AnnotationToolbarHandler.State.Position) -> CGFloat
     func layoutIfNeeded()
     func setNeedsLayout()
     func hideSidebarIfNeeded(forPosition position: AnnotationToolbarHandler.State.Position, isToolbarSmallerThanMinWidth: Bool, animated: Bool)
@@ -59,8 +60,8 @@ final class AnnotationToolbarHandler: NSObject {
     private var toolbarLeading: NSLayoutConstraint!
     private var toolbarTrailing: NSLayoutConstraint!
     private var horizontalConstraints: [NSLayoutConstraint] = []
-    // Keep the inputs for the current horizontal constraints so layout callbacks don't read UserDefaults.
-    private var horizontalLayout: (state: State, statusBarVisible: Bool)?
+    // Keep the inputs for the current constraints so layout callbacks don't read UserDefaults.
+    private var activeLayout: (state: State, statusBarVisible: Bool)?
     weak var dragHandleLongPressRecognizer: UILongPressGestureRecognizer!
     private weak var toolbarPreviewsOverlay: UIView!
     private var toolbarPreviewsOverlayLeading: NSLayoutConstraint!
@@ -231,7 +232,6 @@ final class AnnotationToolbarHandler: NSObject {
 
     func viewWillTransitionToNewSize() {
         controller.prepareForSizeChange()
-        controller.updateAdditionalButtons()
         let state = delegate.toolbarState
         setConstraints(for: state, statusBarVisible: delegate.statusBarVisible)
         delegate.topDidChange(forToolbarState: state)
@@ -245,8 +245,30 @@ final class AnnotationToolbarHandler: NSObject {
         setConstraints(for: state, statusBarVisible: delegate.statusBarVisible)
     }
 
-    private func isCompactSize(for rotation: AnnotationToolbarViewController.Rotation) -> Bool {
-        return controller.delegate?.isCompactSize(for: rotation) ?? false
+    func readerDidLayout() {
+        guard let activeLayout, toolbarInitialFrame == nil, !controller.view.isHidden else { return }
+        switch activeLayout.state.position {
+        case .leading, .trailing:
+            layoutVerticalToolbar(position: activeLayout.state.position, statusBarVisible: activeLayout.statusBarVisible)
+
+        case .top:
+            if horizontalSpace < AnnotationToolbarLayout.horizontal.minimumLength {
+                controller.delegate?.closeAnnotationToolbar()
+            }
+
+        case .pinned:
+            break
+        }
+    }
+
+    private var horizontalSpace: CGFloat {
+        let container = delegate.containerView
+        let insets = delegate.additionalToolbarInsets
+        if #available(iOS 26.0, *) {
+            return container.layoutMarginsGuide.layoutFrame.width - max(0, insets.leading) - max(0, insets.trailing)
+        } else {
+            return container.bounds.width - max(container.safeAreaInsets.left, insets.leading) - max(container.safeAreaInsets.right, insets.trailing)
+        }
     }
 
     func documentTopOffset(for state: State) -> CGFloat {
@@ -266,12 +288,13 @@ final class AnnotationToolbarHandler: NSObject {
 
     // UIKit can move the bar without another layout pass in the reader when the window shrinks.
     func navigationBarDidLayout() {
-        guard let horizontalLayout, toolbarInitialFrame == nil, !controller.view.isHidden else { return }
+        guard let activeLayout, toolbarInitialFrame == nil, !controller.view.isHidden else { return }
 
-        let top = horizontalToolbarTop(isPinned: horizontalLayout.state.position == .pinned, statusBarVisible: horizontalLayout.statusBarVisible)
+        guard activeLayout.state.position == .top || activeLayout.state.position == .pinned else { return }
+        let top = horizontalToolbarTop(isPinned: activeLayout.state.position == .pinned, statusBarVisible: activeLayout.statusBarVisible)
         guard toolbarTop.constant != top else { return }
         toolbarTop.constant = top
-        delegate.topDidChange(forToolbarState: horizontalLayout.state)
+        delegate.topDidChange(forToolbarState: activeLayout.state)
     }
 
     private func horizontalToolbarTop(isPinned: Bool, statusBarVisible: Bool) -> CGFloat {
@@ -330,7 +353,7 @@ final class AnnotationToolbarHandler: NSObject {
         delegate.layoutIfNeeded()
         delegate.topDidChange(forToolbarState: state)
 
-        delegate.hideSidebarIfNeeded(forPosition: state.position, isToolbarSmallerThanMinWidth: controller.view.frame.width < AnnotationToolbarLayout.minimumWidth, animated: animated)
+        delegate.hideSidebarIfNeeded(forPosition: state.position, isToolbarSmallerThanMinWidth: controller.availableWidth < AnnotationToolbarLayout.horizontal.minimumLength, animated: animated)
 
         let navigationBarHidden = !statusBarVisible || state.position == .pinned
 
@@ -359,7 +382,7 @@ final class AnnotationToolbarHandler: NSObject {
     }
 
     private func hideAnnotationToolbar(newState: State, statusBarVisible: Bool, animated: Bool) {
-        horizontalLayout = nil
+        activeLayout = nil
         delegate.annotationToolbarWillChange(state: newState, statusBarVisible: statusBarVisible)
         delegate.topDidChange(forToolbarState: newState)
 
@@ -391,43 +414,44 @@ final class AnnotationToolbarHandler: NSObject {
         })
     }
 
+    private func layoutVerticalToolbar(position: State.Position, statusBarVisible: Bool) {
+        let top = topOffsets(statusBarVisible: statusBarVisible).total
+        let height = delegate.verticalToolbarBottomLimit(for: position) - top
+        let regular = AnnotationToolbarLayout.regularInset
+        let inset = height >= controller.regularVerticalLength + 2 * regular ? regular : AnnotationToolbarLayout.compactInset
+        let safeArea = delegate.containerView.safeAreaInsets
+        let additional = delegate.additionalToolbarInsets
+        let edge = position == .leading ? max(safeArea.left, additional.leading) : max(safeArea.right, additional.trailing)
+        let side: NSLayoutConstraint = position == .leading ? toolbarLeading : toolbarTrailing
+        if side.constant != inset + edge {
+            side.constant = inset + edge
+        }
+        let verticalInset = min(inset, max(0, (height - AnnotationToolbarLayout.vertical.minimumLength) / 2))
+        if toolbarTop.constant != verticalInset + top {
+            toolbarTop.constant = verticalInset + top
+        }
+        controller.availableHeight = max(0, height - 2 * verticalInset)
+    }
+
     private func setConstraints(for state: State, statusBarVisible: Bool) {
-        horizontalLayout = nil
+        activeLayout = nil
         NSLayoutConstraint.deactivate(horizontalConstraints)
         horizontalConstraints.removeAll()
         switch state.position {
-        case .leading:
-            setupLeadingConstraints(isCompact: isCompactSize(for: .vertical), statusBarVisible: statusBarVisible)
-
-        case .trailing:
-            setupTrailingConstraints(isCompact: isCompactSize(for: .vertical), statusBarVisible: statusBarVisible)
+        case .leading, .trailing:
+            toolbarLeading.isActive = state.position == .leading
+            toolbarTrailing.isActive = state.position == .trailing
+            controller.set(rotation: .vertical)
+            layoutVerticalToolbar(position: state.position, statusBarVisible: statusBarVisible)
 
         case .top, .pinned:
             setupTopConstraints(isPinned: state.position == .pinned, statusBarVisible: statusBarVisible)
-            if state.visible {
-                horizontalLayout = (state, statusBarVisible)
-            }
+        }
+        if state.visible {
+            activeLayout = (state, statusBarVisible)
         }
         toolbarPreviewsOverlayLeading.constant = delegate.additionalToolbarInsets.leading
         toolbarPreviewsOverlayTrailing.constant = delegate.additionalToolbarInsets.trailing
-
-        func setupLeadingConstraints(isCompact: Bool, statusBarVisible: Bool) {
-            let inset = isCompact ? AnnotationToolbarLayout.compactInset : AnnotationToolbarLayout.regularInset
-            toolbarTrailing.isActive = false
-            toolbarLeading.isActive = true
-            toolbarLeading.constant = inset + max(delegate.containerView.safeAreaInsets.left, delegate.additionalToolbarInsets.leading)
-            toolbarTop.constant = inset + topOffsets(statusBarVisible: statusBarVisible).total
-            controller.set(rotation: .vertical)
-        }
-
-        func setupTrailingConstraints(isCompact: Bool, statusBarVisible: Bool) {
-            let inset = isCompact ? AnnotationToolbarLayout.compactInset : AnnotationToolbarLayout.regularInset
-            toolbarLeading.isActive = false
-            toolbarTrailing.isActive = true
-            toolbarTrailing.constant = inset + max(delegate.containerView.safeAreaInsets.right, delegate.additionalToolbarInsets.trailing)
-            toolbarTop.constant = inset + topOffsets(statusBarVisible: statusBarVisible).total
-            controller.set(rotation: .vertical)
-        }
 
         func setupTopConstraints(isPinned: Bool, statusBarVisible: Bool) {
             let leading = max(0, delegate.additionalToolbarInsets.leading)
@@ -562,9 +586,12 @@ final class AnnotationToolbarHandler: NSObject {
             let xMin = additionalInsets.leading
             let xMax = containerView.frame.size.width - additionalInsets.leading - additionalInsets.trailing
             let xPos = point.x - xMin
+            guard horizontalSpace >= AnnotationToolbarLayout.horizontal.minimumLength else {
+                return xPos > xMax / 2 ? .trailing : .leading
+            }
             if isSwipe(fromVelocity: velocity) {
                 // Move in direction of swipe
-                if abs(velocity.y) > abs(velocity.x) && xMax >= AnnotationToolbarLayout.minimumWidth {
+                if abs(velocity.y) > abs(velocity.x) {
                     return .top
                 }
                 return velocity.x < 0 ? .leading : .trailing
@@ -635,7 +662,7 @@ final class AnnotationToolbarHandler: NSObject {
                 delegate.topDidChange(forToolbarState: newState)
                 delegate.setNeedsLayout()
 
-                delegate.hideSidebarIfNeeded(forPosition: newPosition, isToolbarSmallerThanMinWidth: controller.view.frame.width < AnnotationToolbarLayout.minimumWidth, animated: true)
+                delegate.hideSidebarIfNeeded(forPosition: newPosition, isToolbarSmallerThanMinWidth: controller.availableWidth < AnnotationToolbarLayout.horizontal.minimumLength, animated: true)
 
                 if !navigationBarHidden && delegate.isNavigationBarHidden {
                     delegate.setNavigationBar(hidden: false, animated: false)
@@ -681,7 +708,7 @@ final class AnnotationToolbarHandler: NSObject {
                     delegate.layoutIfNeeded()
                     delegate.topDidChange(forToolbarState: newState)
 
-                    delegate.hideSidebarIfNeeded(forPosition: newPosition, isToolbarSmallerThanMinWidth: controller.view.frame.width < AnnotationToolbarLayout.minimumWidth, animated: true)
+                    delegate.hideSidebarIfNeeded(forPosition: newPosition, isToolbarSmallerThanMinWidth: controller.availableWidth < AnnotationToolbarLayout.horizontal.minimumLength, animated: true)
 
                     UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: velocity, options: [], animations: { [weak self] in
                         guard let self else { return }
@@ -763,8 +790,7 @@ final class AnnotationToolbarHandler: NSObject {
         })
 
         func updatePositionOverlayViews(currentHeight: CGFloat, containerView: UIView, additionalInsets: NSDirectionalEdgeInsets, position: State.Position, statusBarVisible: Bool) {
-            let xMax = containerView.frame.size.width - additionalInsets.leading - additionalInsets.trailing
-            let topToolbarsAvailable = xMax >= AnnotationToolbarLayout.minimumWidth
+            let topToolbarsAvailable = horizontalSpace >= AnnotationToolbarLayout.horizontal.minimumLength
             let verticalHeight: CGFloat
             switch position {
             case .leading, .trailing:
