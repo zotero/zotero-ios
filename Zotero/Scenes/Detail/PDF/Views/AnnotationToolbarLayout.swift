@@ -15,8 +15,14 @@ struct AnnotationToolbarLayout {
     static let regularInset: CGFloat = 20
     static let dragHandleLength: CGFloat = 50
 
-    static let horizontal = AnnotationToolbarLayout(toolsInset: 20, additionalInset: 15, leadingViewToToolsGap: 8)
-    static let vertical = AnnotationToolbarLayout(toolsInset: 15, additionalInset: 8, leadingViewToToolsGap: 20)
+    static let horizontal = AnnotationToolbarLayout(usesGlass: false, toolsInset: 20, additionalInset: 15, leadingViewToToolsGap: 8)
+    static let vertical: AnnotationToolbarLayout = {
+        if #available(iOS 26.0, *) {
+            return AnnotationToolbarLayout(usesGlass: true, toolsInset: 10, additionalInset: 10, leadingViewToToolsGap: 20)
+        } else {
+            return AnnotationToolbarLayout(usesGlass: false, toolsInset: 15, additionalInset: 8, leadingViewToToolsGap: 20)
+        }
+    }()
 
     /// Height at the top or width at the sides. The square buttons fill this dimension minus the cross-axis insets.
     var thickness: CGFloat {
@@ -31,18 +37,34 @@ struct AnnotationToolbarLayout {
         return NSDirectionalEdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset)
     }
 
-    let crossAxisInset: CGFloat = 8
+    let usesGlass: Bool
+    var crossAxisInset: CGFloat { usesGlass ? 5 : 8 }
     let toolsInset: CGFloat
     let additionalInset: CGFloat
     let leadingViewInset: CGFloat = 15
     let leadingViewToToolsGap: CGFloat
-    let toolsToAdditionalGap: CGFloat = 20
+
+    func toolsToAdditionalGap(isCompact: Bool) -> CGFloat {
+        if usesGlass {
+            return isCompact ? 12 : 52
+        } else {
+            return 20
+        }
+    }
 
     func buttonSpacing(isCompact: Bool) -> CGFloat {
-        return isCompact ? 8 : 12
+        if usesGlass {
+            return isCompact ? 4 : 10
+        } else {
+            return isCompact ? 8 : 12
+        }
     }
 
     func pickerToToolsGap(isCompact: Bool) -> CGFloat {
-        return isCompact ? 4 : 8
+        if usesGlass {
+            return buttonSpacing(isCompact: isCompact)
+        } else {
+            return isCompact ? 4 : 8
+        }
     }
 }

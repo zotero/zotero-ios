@@ -49,7 +49,9 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
         fatalError("init(coder:) has not been implemented")
     }
 
-    func update(toRotation rotation: AnnotationToolbarViewController.Rotation) {
+    func update(toRotation rotation: AnnotationToolbarViewController.Rotation, usesGlass: Bool) {
+        backgroundColor = usesGlass ? .clear : .systemGray6
+        tintColor = usesGlass ? .label : nil
         switch rotation {
         case .horizontal:
             widthConstraint?.constant = 150
@@ -77,7 +79,6 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
             trailingAnchor.constraint(equalTo: controls.trailingAnchor),
             bottomAnchor.constraint(equalTo: controls.bottomAnchor)
         ])
-        backgroundColor = .systemGray6
         layer.cornerRadius = 22
         heightConstraint = height
         widthConstraint = width
