@@ -8,8 +8,6 @@
 
 import UIKit
 
-import CocoaLumberjackSwift
-import PSPDFKit
 import RxSwift
 
 struct AnnotationToolOptions: OptionSet {
@@ -21,16 +19,15 @@ struct AnnotationToolOptions: OptionSet {
 }
 
 protocol AnnotationToolbarLeadingView: UIView {
+    var playbackButtons: [UIButton] { get }
+
     func update(toRotation rotation: AnnotationToolbarViewController.Rotation)
 }
 
 protocol AnnotationToolbarDelegate: AnyObject {
-    var activeAnnotationTool: AnnotationTool? { get }
     var canUndo: Bool { get }
     var canRedo: Bool { get }
-    var maxAvailableToolbarSize: CGFloat { get }
 
-    func isCompactSize(for rotation: AnnotationToolbarViewController.Rotation) -> Bool
     func toggle(tool: AnnotationTool, options: AnnotationToolOptions)
     func showToolOptions(sourceItem: UIPopoverPresentationControllerSourceItem)
     func closeAnnotationToolbar()
@@ -43,50 +40,53 @@ class AnnotationToolbarViewController: UIViewController {
         case horizontal, vertical
     }
 
-    private struct ToolButton {
-        let type: AnnotationTool
-        let title: String
-        let accessibilityLabel: String
-        let image: UIImage
-        var isHidden: Bool
-    }
-
     // MARK: - Public
 
     weak var delegate: AnnotationToolbarDelegate?
-    private(set) weak var colorPickerButton: UIButton!
-    private(set) weak var undoButton: UIButton?
-    private(set) weak var redoButton: UIButton?
+    var availableHeight: CGFloat = 0 {
+        didSet {
+            if availableHeight != oldValue {
+                sizeDidChange()
+            }
+        }
+    }
+
+    var availableWidth: CGFloat {
+        return view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right
+    }
+
+    var regularVerticalLength: CGFloat {
+        return AnnotationToolbarLayout.vertical.requiredLength(
+            toolCount: tools.count, undoRedo: undoRedoEnabled, playback: leadingView != nil, picker: selectedIndex != nil, compact: false
+        )
+    }
+
+    var toolOptionsButton: UIButton? {
+        guard selectedIndex != nil else { return nil }
+        return colorPickerButton.isHidden ? moreButton : colorPickerButton
+    }
 
     // MARK: - Private state
 
     private let undoRedoEnabled: Bool
     private let disposeBag: DisposeBag
-    private var toolButtons: [ToolButton]
+    private let tools: [AnnotationTool]
     private var rotation: Rotation = .horizontal
-    private var lastAppliedIsCompactSize: Bool?
-    private var lastLaidOutVariableDimension: CGFloat = 0
-    private var lastSeenMaxAvailableSize: CGFloat = 0
+    private var selectedIndex: Int?
+    private var lastLength: CGFloat?
+    private var currentFit: AnnotationToolbarLayout.Fit?
     private var lastGestureRecognizerTouch: UITouch?
 
     private var layout: AnnotationToolbarLayout {
         return rotation == .horizontal ? .horizontal : .vertical
     }
 
-    private var maxAvailableSize: CGFloat {
-        if #available(iOS 26.0, *), rotation == .horizontal {
-            // The capsule already excludes the sidebar, margins and window controls.
-            return view.bounds.width
-        }
-        return delegate?.maxAvailableToolbarSize ?? 0
-    }
-
-    private var isCompactSize: Bool {
-        return delegate?.isCompactSize(for: rotation) ?? false
-    }
-
     // MARK: - Subviews
 
+    private weak var colorPickerButton: UIButton!
+    private weak var moreButton: UIButton!
+    private weak var undoButton: UIButton?
+    private weak var redoButton: UIButton?
     private weak var effectView: UIVisualEffectView?
     private var contentView: UIView { effectView?.contentView ?? view }
     private weak var leadingView: AnnotationToolbarLeadingView?
@@ -97,13 +97,15 @@ class AnnotationToolbarViewController: UIViewController {
     // MARK: - Constraints
 
     private var layoutConstraints: [NSLayoutConstraint] = []
+    private weak var toolsStartConstraint: NSLayoutConstraint?
+    private weak var toolsCenterConstraint: NSLayoutConstraint?
     private weak var pickerToToolsGapConstraint: NSLayoutConstraint?
     private weak var toolsToAdditionalSeparatorConstraint: NSLayoutConstraint?
 
     // MARK: - Init
 
     init(tools: [AnnotationTool], undoRedoEnabled: Bool) {
-        self.toolButtons = tools.map({ ToolButton(type: $0, title: $0.name, accessibilityLabel: $0.accessibilityLabel, image: $0.image, isHidden: false) })
+        self.tools = tools
         self.undoRedoEnabled = undoRedoEnabled
         self.disposeBag = DisposeBag()
         super.init(nibName: nil, bundle: nil)
@@ -184,36 +186,7 @@ class AnnotationToolbarViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
 
-        var shouldRecalculate = false
-
-        // Re-evaluate compact-size state from the delegate. Window/container resizes (e.g. iPad Stage Manager drag)
-        // can change the threshold without any explicit notification, leaving spacings stale.
-        if isCompactSize != lastAppliedIsCompactSize {
-            applyCompactSizeStyling()
-            shouldRecalculate = true
-        }
-
-        // The toolbar's own bounds may not change even when the available space does — e.g. in vertical mode the
-        // toolbar's height is intrinsic, so when the navigation bar hides/shows or the scrubber appears, the
-        // document controller's frame moves but our bounds stay the same. Re-run the button-count calculation
-        // whenever the delegate's reported maximum changes.
-        let currentMax = maxAvailableSize
-        if abs(currentMax - lastSeenMaxAvailableSize) > 0.5 {
-            lastSeenMaxAvailableSize = currentMax
-            shouldRecalculate = true
-        }
-
-        // Also catch direct changes to our own bounds (covers any case the delegate's max doesn't reflect, e.g.
-        // explicit external sizing).
-        let currentDim = (rotation == .horizontal) ? view.bounds.width : view.bounds.height
-        if abs(currentDim - lastLaidOutVariableDimension) > 0.5 {
-            lastLaidOutVariableDimension = currentDim
-            shouldRecalculate = true
-        }
-
-        if shouldRecalculate {
-            sizeDidChange()
-        }
+        sizeDidChange()
     }
 
     // MARK: - Public API
@@ -241,12 +214,11 @@ class AnnotationToolbarViewController: UIViewController {
     }
 
     func set(selected: Bool, to tool: AnnotationTool, color: UIColor?) {
-        guard let idx = toolButtons.firstIndex(where: { $0.type == tool }) else { return }
-
+        guard let idx = tools.firstIndex(of: tool) else { return }
         (toolsStackView.arrangedSubviews[idx] as? CheckboxButton)?.isSelected = selected
-        (toolsStackView.arrangedSubviews.last as? UIButton)?.menu = createHiddenToolsMenu()
-
-        colorPickerButton.isHidden = !selected
+        selectedIndex = selected ? idx : nil
+        lastLength = nil
+        sizeDidChange()
 
         if selected {
             set(activeColor: color ?? Asset.Colors.zoteroBlue.color)
@@ -274,9 +246,6 @@ class AnnotationToolbarViewController: UIViewController {
     }
 
     func setLeadingView(view: AnnotationToolbarLeadingView?) {
-        // Playback can change the space for tools without changing the toolbar's bounds.
-        prepareForSizeChange()
-        lastSeenMaxAvailableSize = 0
         if let oldView = leadingView {
             oldView.removeFromSuperview()
             leadingView = nil
@@ -288,78 +257,56 @@ class AnnotationToolbarViewController: UIViewController {
         applyLayout()
     }
 
-    func updateAdditionalButtons() {
-        for view in additionalStackView.arrangedSubviews {
-            view.removeFromSuperview()
-        }
-        for view in createAdditionalItems() {
-            additionalStackView.addArrangedSubview(view)
-        }
-    }
-
     func prepareForSizeChange() {
-        for (idx, view) in toolsStackView.arrangedSubviews.enumerated() {
-            let isMoreButton = idx == toolsStackView.arrangedSubviews.count - 1
-            view.alpha = isMoreButton ? 1 : 0
-            view.isHidden = !isMoreButton
-        }
+        lastLength = nil
+        applyFit(availableLength: layout.minimumLength)
     }
 
     func sizeDidChange() {
-        guard toolsStackView.arrangedSubviews.count == toolButtons.count + 1 else {
-            DDLogError("AnnotationToolbarViewController: too many views in stack view! Stack view views: \(toolsStackView.arrangedSubviews.count). Tools: \(toolButtons.count)")
-            return
+        let length = rotation == .horizontal ? availableWidth : availableHeight
+        guard length != lastLength else { return }
+        lastLength = length
+        applyFit(availableLength: length)
+    }
+
+    private func applyFit(availableLength: CGFloat) {
+        let fit = layout.fit(
+            availableLength: availableLength, toolCount: tools.count, selectedIndex: selectedIndex, undoRedo: undoRedoEnabled, playback: leadingView != nil
+        )
+        guard fit != currentFit else { return }
+        currentFit = fit
+
+        let spacing = layout.buttonSpacing(isCompact: fit.isCompact)
+        toolsStackView.spacing = spacing
+        additionalStackView.spacing = spacing
+
+        let showPlayback = leadingView != nil && !fit.playbackInMenu
+        toolsStartConstraint?.constant = layout.toolsStart(playback: showPlayback)
+        toolsCenterConstraint?.isActive = showPlayback
+        let pickerGap = layout.pickerToToolsGap(isCompact: fit.isCompact)
+        let pickerLength = fit.picker == .button ? layout.buttonSize + pickerGap : 0
+        pickerToToolsGapConstraint?.constant = pickerGap
+        toolsToAdditionalSeparatorConstraint?.constant = layout.toolsToAdditionalGap(isCompact: fit.isCompact) + pickerLength
+
+        for (index, button) in toolsStackView.arrangedSubviews.enumerated() {
+            setVisible(button === moreButton ? fit.showsMore : fit.visibleTools.contains(index), for: button)
         }
-        let maxAvailableSize = self.maxAvailableSize
-        guard maxAvailableSize > 0 else { return }
-
-        // When changing axes the More button can still have its previous size or be collapsed.
-        // Use the square size imposed by the destination layout's constraints.
-        let buttonSize = layout.thickness - 2 * layout.crossAxisInset
-        let remainingSize = availableToolsSize(maxAvailableSize: maxAvailableSize)
-        if remainingSize < 0 {
-            DDLogWarn("AnnotationToolbarViewController: not enough \(rotation == .horizontal ? "horizontal" : "vertical") minimum size")
-        }
-        let spacing = toolsStackView.spacing
-        let count = max(0, min(Int(floor((remainingSize + spacing) / (buttonSize + spacing))), toolButtons.count))
-        let hasOverflow = count < toolButtons.count
-        // When there's overflow the last visible slot is taken by the "more" button, so only (count - 1) tool buttons fit.
-        let visibleToolCount = hasOverflow ? max(0, count - 1) : toolButtons.count
-
-        var didChangeVisibility = false
-
-        for idx in 0..<toolButtons.count {
-            let shouldShow = idx < visibleToolCount
-            toolButtons[idx].isHidden = !shouldShow
-            let view = toolsStackView.arrangedSubviews[idx]
-            // Only mutate isHidden when it actually changes — UIStackView can leave arranged subviews
-            // (including ones whose visibility isn't changing) at stale frames if isHidden is re-set
-            // to its current value during the same pass.
-            if view.isHidden != !shouldShow {
-                view.isHidden = !shouldShow
-                didChangeVisibility = true
-            }
-            view.alpha = shouldShow ? 1 : 0
-        }
-
-        let moreButton = toolsStackView.arrangedSubviews.last
-        if let moreButton, moreButton.isHidden != !hasOverflow {
-            moreButton.isHidden = !hasOverflow
-            didChangeVisibility = true
-        }
-        moreButton?.alpha = hasOverflow ? 1 : 0
-
-        if hasOverflow {
-            (moreButton as? UIButton)?.menu = createHiddenToolsMenu()
+        setVisible(fit.picker == .button, for: colorPickerButton)
+        setVisible(showPlayback, for: leadingView)
+        setVisible(!fit.undoRedoInMenu, for: undoButton)
+        setVisible(!fit.undoRedoInMenu, for: redoButton)
+        toolsStackView.invalidateIntrinsicContentSize()
+        additionalStackView.invalidateIntrinsicContentSize()
+        view.setNeedsLayout()
+        if rotation == .vertical {
+            // The stacks can resize during the reader's layout pass while the capsule keeps its old height.
+            view.superview?.setNeedsLayout()
         }
 
-        if didChangeVisibility {
-            // UIStackView doesn't always re-propagate its intrinsic content size when arranged subview
-            // visibility changes. Invalidate explicitly so the toolbar's height (vertical mode) or width
-            // (horizontal mode) is recomputed, and the "more" button ends up below the newly-revealed
-            // tool buttons instead of overlapping them.
-            toolsStackView.invalidateIntrinsicContentSize()
-            view.setNeedsLayout()
+        func setVisible(_ visible: Bool, for item: UIView?) {
+            // Repeated assignments to isHidden can leave arranged subviews at stale frames.
+            guard let item, item.isHidden == visible else { return }
+            item.isHidden = !visible
         }
     }
 
@@ -391,26 +338,17 @@ class AnnotationToolbarViewController: UIViewController {
         leadingView?.update(toRotation: rotation)
 
         NSLayoutConstraint.activate(layoutConstraints)
-        applyCompactSizeStyling()
+        currentFit = nil
+        prepareForSizeChange()
         view.setNeedsLayout()
-    }
-
-    private func applyCompactSizeStyling() {
-        let compact = isCompactSize
-        lastAppliedIsCompactSize = compact
-        let spacing = layout.buttonSpacing(isCompact: compact)
-        toolsStackView.spacing = spacing
-        additionalStackView.spacing = spacing
-        pickerToToolsGapConstraint?.constant = layout.pickerToToolsGap(isCompact: compact)
-        toolsToAdditionalSeparatorConstraint?.constant = layout.toolsToAdditionalGap(isCompact: compact)
     }
 
     private func buildHorizontalConstraints() {
         let cross = layout.crossAxisInset
         let pickerGap = colorPickerButton.leadingAnchor.constraint(equalTo: toolsStackView.trailingAnchor)
-        let separator = additionalStackView.leadingAnchor.constraint(greaterThanOrEqualTo: colorPickerButton.trailingAnchor)
+        let separator = additionalStackView.leadingAnchor.constraint(greaterThanOrEqualTo: toolsStackView.trailingAnchor)
         // The window margins can change before the next layout pass updates the overflow menu.
-        if #available(iOS 26.0, *) { separator.priority = .defaultHigh }
+        separator.priority = .defaultHigh
         pickerToToolsGapConstraint = pickerGap
         toolsToAdditionalSeparatorConstraint = separator
 
@@ -422,36 +360,34 @@ class AnnotationToolbarViewController: UIViewController {
             view.bottomAnchor.constraint(equalTo: colorPickerButton.bottomAnchor, constant: cross),
             additionalStackView.topAnchor.constraint(equalTo: view.topAnchor, constant: cross),
             view.bottomAnchor.constraint(equalTo: additionalStackView.bottomAnchor, constant: cross),
-            // Picker is anchored to the right of tools; additional buttons are anchored to the right side
-            // with a minimum gap from the picker (this is the visual separator).
             pickerGap,
             separator,
             view.safeAreaLayoutGuide.trailingAnchor.constraint(equalTo: additionalStackView.trailingAnchor, constant: layout.additionalInset)
         ])
 
+        let start = toolsStackView.leadingAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor)
+        let preferredStart = toolsStackView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: layout.toolsInset)
+        preferredStart.priority = .defaultLow
+        toolsStartConstraint = start
+        layoutConstraints.append(contentsOf: [start, preferredStart])
         if let leadingView {
-            // Leading view pinned to the left; tools are centered horizontally (matching legacy visual behavior).
+            // Prefer centered tools during playback, allowing them to shift when space is tight.
+            let center = toolsStackView.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor)
+            center.priority = UILayoutPriority(500)
+            toolsCenterConstraint = center
             layoutConstraints.append(contentsOf: [
-                leadingView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: layout.leadingViewInset),
-                leadingView.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor),
-                view.bottomAnchor.constraint(greaterThanOrEqualTo: leadingView.bottomAnchor),
+                leadingView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: layout.leadingViewInset),
                 leadingView.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-                toolsStackView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingView.trailingAnchor, constant: layout.leadingViewToToolsGap),
-                toolsStackView.centerXAnchor.constraint(equalTo: view.centerXAnchor)
+                center
             ])
-        } else {
-            layoutConstraints.append(toolsStackView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: layout.toolsInset))
         }
     }
 
     private func buildVerticalConstraints() {
         let cross = layout.crossAxisInset
         let pickerGap = colorPickerButton.topAnchor.constraint(equalTo: toolsStackView.bottomAnchor)
-        // Vertical mode: toolbar height is intrinsic to content, so the separator must be an exact distance —
-        // a `>=` leaves the height under-constrained and Auto Layout can keep it at its previous (larger) value
-        // when content shrinks, leaving the "more" button floating in unused space instead of moving up.
-        // Horizontal mode keeps `>=` because the toolbar's width is variable and the spacer must be allowed to grow.
-        let separator = additionalStackView.topAnchor.constraint(equalTo: colorPickerButton.bottomAnchor)
+        // An exact gap lets the vertical toolbar shrink when tools move into More.
+        let separator = additionalStackView.topAnchor.constraint(equalTo: toolsStackView.bottomAnchor)
         pickerToToolsGapConstraint = pickerGap
         toolsToAdditionalSeparatorConstraint = separator
 
@@ -463,61 +399,26 @@ class AnnotationToolbarViewController: UIViewController {
             view.trailingAnchor.constraint(equalTo: colorPickerButton.trailingAnchor, constant: cross),
             additionalStackView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: cross),
             view.trailingAnchor.constraint(equalTo: additionalStackView.trailingAnchor, constant: cross),
-            // Picker is below tools; additional buttons are below the picker with a minimum gap (visual separator).
             pickerGap,
             separator,
             view.bottomAnchor.constraint(equalTo: additionalStackView.bottomAnchor, constant: layout.additionalInset)
         ])
 
+        let start = toolsStackView.topAnchor.constraint(equalTo: view.topAnchor)
+        toolsStartConstraint = start
+        layoutConstraints.append(start)
         if let leadingView {
             layoutConstraints.append(contentsOf: [
-                leadingView.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor),
-                view.trailingAnchor.constraint(greaterThanOrEqualTo: leadingView.trailingAnchor),
                 leadingView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-                leadingView.topAnchor.constraint(equalTo: view.topAnchor, constant: layout.leadingViewInset),
-                toolsStackView.topAnchor.constraint(greaterThanOrEqualTo: leadingView.bottomAnchor, constant: layout.leadingViewToToolsGap)
+                leadingView.topAnchor.constraint(equalTo: view.topAnchor, constant: layout.leadingViewInset)
             ])
-        } else {
-            layoutConstraints.append(toolsStackView.topAnchor.constraint(equalTo: view.topAnchor, constant: layout.toolsInset))
-        }
-    }
-
-    // Computes the size budget available for the tools stack (along the variable axis) after subtracting everything else.
-    private func availableToolsSize(maxAvailableSize: CGFloat) -> CGFloat {
-        let compact = isCompactSize
-        let pickerGap = layout.pickerToToolsGap(isCompact: compact)
-        let additionalGap = layout.toolsToAdditionalGap(isCompact: compact)
-
-        switch rotation {
-        case .horizontal:
-            let pickerSize = colorPickerButton.frame.width
-            let additionalSize = additionalStackView.frame.width
-            let rightSide = pickerGap + pickerSize + additionalGap + additionalSize + layout.additionalInset
-
-            if let leadingView {
-                // Tools are centered, so each side of the center must accommodate the larger of leadingSide / rightSide.
-                let leadingSide = layout.leadingViewInset + leadingView.frame.width + layout.leadingViewToToolsGap
-                return maxAvailableSize - 2 * max(leadingSide, rightSide)
-            }
-            return maxAvailableSize - layout.toolsInset - rightSide
-
-        case .vertical:
-            let pickerSize = colorPickerButton.frame.height
-            let additionalSize = additionalStackView.frame.height
-            let bottomSide = pickerGap + pickerSize + additionalGap + additionalSize + layout.additionalInset
-
-            if let leadingView {
-                let topSide = layout.leadingViewInset + leadingView.frame.height + layout.leadingViewToToolsGap
-                return maxAvailableSize - topSide - bottomSide
-            }
-            return maxAvailableSize - layout.toolsInset - bottomSide
         }
     }
 
     // MARK: - Setup
 
     private func makeToolsStackView() -> UIStackView {
-        let buttons: [UIView] = toolButtons.map(makeToolButton(for:)) + [makeMoreButton()]
+        let buttons: [UIView] = tools.map(makeToolButton(for:)) + [makeMoreButton()]
         let stack = UIStackView(arrangedSubviews: buttons)
         stack.showsLargeContentViewer = true
         stack.axis = .horizontal
@@ -531,7 +432,7 @@ class AnnotationToolbarViewController: UIViewController {
         return stack
     }
 
-    private func makeToolButton(for tool: ToolButton) -> CheckboxButton {
+    private func makeToolButton(for tool: AnnotationTool) -> CheckboxButton {
         let button = CheckboxButton(image: tool.image.withRenderingMode(.alwaysTemplate), contentInsets: layout.buttonContentInsets)
         if #available(iOS 26.0, *) {
             button.deselectedTintColor = .label
@@ -541,7 +442,7 @@ class AnnotationToolbarViewController: UIViewController {
         button.translatesAutoresizingMaskIntoConstraints = false
         button.showsLargeContentViewer = true
         button.accessibilityLabel = tool.accessibilityLabel
-        button.largeContentTitle = tool.title
+        button.largeContentTitle = tool.name
         button.setContentCompressionResistancePriority(.required, for: .vertical)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
         button.isHidden = true
@@ -553,7 +454,7 @@ class AnnotationToolbarViewController: UIViewController {
         recognizer.rx.event
             .subscribe(onNext: { [weak self] _ in
                 guard let self else { return }
-                delegate?.toggle(tool: tool.type, options: currentAnnotationOptions)
+                delegate?.toggle(tool: tool, options: currentAnnotationOptions)
             })
             .disposed(by: disposeBag)
         button.addGestureRecognizer(recognizer)
@@ -574,7 +475,12 @@ class AnnotationToolbarViewController: UIViewController {
         button.largeContentTitle = L10n.Accessibility.Pdf.showMoreTools
         button.setContentCompressionResistancePriority(.required, for: .vertical)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        moreButton = button
         button.showsMenuAsPrimaryAction = true
+        // Playback and undo state can change without a layout pass.
+        button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
+            completion(self?.overflowItems() ?? [])
+        }])
         button.widthAnchor.constraint(equalTo: button.heightAnchor).isActive = true
         return button
     }
@@ -698,21 +604,43 @@ class AnnotationToolbarViewController: UIViewController {
         return []
     }
 
-    private func createHiddenToolsMenu() -> UIMenu {
-        let children = toolButtons.filter({ $0.isHidden }).map({ tool in
-            let isActive = delegate?.activeAnnotationTool == tool.type
-            return UIAction(
-                title: tool.title,
+    private func overflowItems() -> [UIMenuElement] {
+        guard let fit = currentFit else { return [] }
+        var items: [UIMenuElement] = []
+        if fit.picker == .menu {
+            items.append(UIAction(title: L10n.Accessibility.Pdf.colorPicker, image: colorPickerButton.currentImage) { [weak self] _ in
+                guard let self else { return }
+                delegate?.showToolOptions(sourceItem: moreButton)
+            })
+        }
+        for (index, tool) in tools.enumerated() where !fit.visibleTools.contains(index) {
+            items.append(UIAction(
+                title: tool.name,
                 image: tool.image.withRenderingMode(.alwaysTemplate),
                 discoverabilityTitle: tool.accessibilityLabel,
-                state: (isActive ? .on : .off),
+                state: selectedIndex == index ? .on : .off,
                 handler: { [weak self] _ in
                     guard let self else { return }
-                    delegate?.toggle(tool: tool.type, options: currentAnnotationOptions)
+                    delegate?.toggle(tool: tool, options: currentAnnotationOptions)
                 }
-            )
-        })
-        return UIMenu(children: children)
+            ))
+        }
+        if fit.undoRedoInMenu, let undoButton, let redoButton {
+            items.append(actionGroup(for: [undoButton, redoButton]))
+        }
+        if fit.playbackInMenu, let leadingView {
+            items.append(actionGroup(for: leadingView.playbackButtons))
+        }
+        return items
+
+        func actionGroup(for buttons: [UIButton]) -> UIMenu {
+            let actions = buttons.map { button in
+                return UIAction(title: button.accessibilityLabel ?? "", image: button.currentImage, attributes: button.isEnabled ? [] : .disabled) { [weak button] _ in
+                    button?.sendActions(for: .touchUpInside)
+                }
+            }
+            return UIMenu(options: .displayInline, children: actions)
+        }
     }
 }
 
