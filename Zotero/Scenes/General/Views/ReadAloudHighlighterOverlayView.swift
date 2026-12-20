@@ -9,6 +9,8 @@
 import UIKit
 
 final class ReadAloudHighlighterOverlayView: UIView {
+    static let topSpacing: CGFloat = 20
+
     private weak var textLabel: UILabel?
     private weak var textContainer: UIView?
     private weak var colorButton: UIButton?

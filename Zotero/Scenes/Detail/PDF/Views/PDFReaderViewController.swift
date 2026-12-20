@@ -92,7 +92,6 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         }
         return handler
     }()
-    private weak var speechHighlighterTopConstraint: NSLayoutConstraint?
     var isSidebarVisible: Bool { return sidebarControllerLeft?.constant == 0 }
     var isToolbarVisible: Bool { return toolbarState.visible }
     var isDocumentLocked: Bool { return viewModel.state.document.isLocked }
@@ -930,21 +929,8 @@ extension PDFReaderViewController: PDFReaderContainerDelegate {
 }
 
 extension PDFReaderViewController: AnnotationToolbarHandlerDelegate {
-    var statusBarHeight: CGFloat {
-        guard let view = viewIfLoaded else { return 0 }
-        if let statusBarManager = (view.scene as? UIWindowScene)?.statusBarManager, !statusBarManager.isStatusBarHidden {
-            return statusBarManager.statusBarFrame.height
-        } else {
-            return max(view.safeAreaInsets.top - (navigationController?.isNavigationBarHidden == true ? 0 : navigationBarHeight), 0)
-        }
-    }
-
     var isNavigationBarHidden: Bool {
         navigationController?.navigationBar.isHidden ?? false
-    }
-
-    var navigationBarHeight: CGFloat {
-        return navigationController?.navigationBar.frame.height ?? 0.0
     }
 
     var additionalToolbarInsets: NSDirectionalEdgeInsets {
@@ -982,26 +968,7 @@ extension PDFReaderViewController: AnnotationToolbarHandlerDelegate {
     }
 
     func topDidChange(forToolbarState state: AnnotationToolbarHandler.State) {
-        guard let annotationToolbarHandler else { return }
-        let (statusBarOffset, _, totalOffset) = annotationToolbarHandler.topOffsets(statusBarVisible: statusBarVisible)
-
-        let baseOffset: CGFloat
-        if !state.visible {
-            baseOffset = totalOffset
-        } else {
-            switch state.position {
-            case .pinned:
-                baseOffset = statusBarOffset + AnnotationToolbarLayout.horizontal.thickness
-
-            case .top:
-                baseOffset = totalOffset + AnnotationToolbarLayout.horizontal.thickness
-
-            case .trailing, .leading:
-                baseOffset = totalOffset
-            }
-        }
-
-        speechHighlighterTopConstraint?.constant = baseOffset
+        guard let baseOffset = annotationToolbarHandler?.documentTopOffset(for: state) else { return }
         documentTop.constant = baseOffset
     }
 
@@ -1410,11 +1377,8 @@ extension PDFReaderViewController: ReadAloudViewDelegate {
                     overlay.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
                 ])
             } else {
-                let topOffset = documentTop.constant + 20
-                let topConstraint = overlay.topAnchor.constraint(equalTo: view.topAnchor, constant: topOffset)
-                speechHighlighterTopConstraint = topConstraint
                 NSLayoutConstraint.activate([
-                    topConstraint,
+                    overlay.topAnchor.constraint(equalTo: documentController?.view.topAnchor ?? view.topAnchor, constant: ReadAloudHighlighterOverlayView.topSpacing),
                     overlay.centerXAnchor.constraint(equalTo: documentController?.view.centerXAnchor ?? view.centerXAnchor),
                     overlay.widthAnchor.constraint(greaterThanOrEqualToConstant: 320),
                     overlay.widthAnchor.constraint(lessThanOrEqualToConstant: 500)
@@ -1424,7 +1388,6 @@ extension PDFReaderViewController: ReadAloudViewDelegate {
     }
 
     func hideSpeechHighlighterOverlay(_ overlay: ReadAloudHighlighterOverlayView) {
-        speechHighlighterTopConstraint = nil
         UIView.animate(withDuration: 0.15, delay: 0, options: .curveEaseIn, animations: {
             overlay.alpha = 0
         }, completion: { _ in
