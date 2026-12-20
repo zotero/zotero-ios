@@ -541,14 +541,15 @@ final class AnnotationToolbarHandler: NSObject {
                 additionalInsets: delegate.additionalToolbarInsets,
                 velocity: velocity
             )
-            let newState = State(position: position, visible: true)
+            let oldPosition = delegate.toolbarState.position
+            // Hiding the sidebar during the move can immediately recalculate constraints from toolbarState.
+            delegate.toolbarState = State(position: position, visible: true)
 
-            if position == .top && delegate.toolbarState.position == .pinned {
+            if position == .top && oldPosition == .pinned {
                 delegate.statusBarVisible = true
             }
-            set(toolbarPosition: position, oldPosition: delegate.toolbarState.position, velocity: velocity, statusBarVisible: delegate.statusBarVisible)
+            set(toolbarPosition: position, oldPosition: oldPosition, velocity: velocity, statusBarVisible: delegate.statusBarVisible)
             setAnnotationToolbarHandleMinimumLongPressDuration(forPosition: position)
-            delegate.toolbarState = newState
             toolbarInitialFrame = nil
 
         default:
