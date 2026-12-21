@@ -70,7 +70,11 @@ extension ParentWithSidebarController {
     func updateSidebarLayout() {
         let width = sidebarWidth
         sidebarControllerWidth?.constant = width
-        guard isSidebarVisible else { return }
+        guard isSidebarVisible else {
+            // Keep a closed sidebar fully offscreen when its width changes.
+            sidebarControllerLeft?.constant = -width
+            return
+        }
         documentControllerLeft?.constant = isSidebarOverlay ? 0 : width
     }
 
