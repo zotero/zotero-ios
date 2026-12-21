@@ -148,9 +148,7 @@ class AnnotationToolbarViewController: UIViewController {
 
         func setupSubviews() {
             if #available(iOS 26.0, *) {
-                let effectView = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
-                effectView.cornerConfiguration = .capsule()
-                effectView.translatesAutoresizingMaskIntoConstraints = false
+                let effectView = ReaderControlStyle.makeGlassCapsule()
                 view.addSubview(effectView)
                 NSLayoutConstraint.activate([
                     effectView.topAnchor.constraint(equalTo: view.topAnchor),
@@ -456,7 +454,7 @@ class AnnotationToolbarViewController: UIViewController {
             button.deselectedTintColor = .label
             button.configuration?.cornerStyle = .capsule
         }
-        button.pointerStyleProvider = AnnotationToolbarLayout.pointerStyleProvider()
+        button.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider()
         button.translatesAutoresizingMaskIntoConstraints = false
         button.showsLargeContentViewer = true
         button.accessibilityLabel = tool.accessibilityLabel
@@ -486,7 +484,7 @@ class AnnotationToolbarViewController: UIViewController {
         config.image = UIImage(systemName: "ellipsis")?.withRenderingMode(.alwaysTemplate)
         let button = UIButton(type: .custom)
         button.configuration = config
-        button.pointerStyleProvider = AnnotationToolbarLayout.pointerStyleProvider()
+        button.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider()
         button.translatesAutoresizingMaskIntoConstraints = false
         button.showsLargeContentViewer = true
         button.accessibilityLabel = L10n.Accessibility.Pdf.showMoreTools
@@ -509,7 +507,7 @@ class AnnotationToolbarViewController: UIViewController {
         config.image = UIImage(systemName: "circle.fill")?.applyingSymbolConfiguration(.init(scale: .large))
         let button = UIButton()
         button.configuration = config
-        button.pointerStyleProvider = AnnotationToolbarLayout.pointerStyleProvider(circular: true)
+        button.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider(circular: true)
         button.showsLargeContentViewer = true
         button.translatesAutoresizingMaskIntoConstraints = false
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -604,7 +602,7 @@ class AnnotationToolbarViewController: UIViewController {
         dragHandle = handle
 
         for view in items {
-            (view as? UIButton)?.pointerStyleProvider = AnnotationToolbarLayout.pointerStyleProvider(circular: view === close)
+            (view as? UIButton)?.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider(circular: view === close)
             view.translatesAutoresizingMaskIntoConstraints = false
             view.setContentCompressionResistancePriority(.required, for: .horizontal)
             view.setContentCompressionResistancePriority(.required, for: .vertical)
