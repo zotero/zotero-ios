@@ -139,8 +139,7 @@ final class PDFCoordinator: ReaderCoordinator {
             documentWorkerController: userControllers.documentWorkerController,
             speechPlaybackOwnership: controllers.speechPlaybackOwnership,
             remoteVoicesController: remoteVoicesController,
-            documentPreviewController: controllers.documentPreviewController,
-            compactSize: ReaderLayout.isCompactWidth(size: parentNavigationController.view.frame.size)
+            documentPreviewController: controllers.documentPreviewController
         )
         controller.coordinatorDelegate = self
         handler.delegate = controller

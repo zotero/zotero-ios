@@ -14,7 +14,6 @@ protocol AnnotationToolbarHandlerDelegate: AnyObject {
     var toolbarState: AnnotationToolbarHandler.State { get set }
     var statusBarVisible: Bool { get set }
     var isNavigationBarHidden: Bool { get }
-    var isCompactWidth: Bool { get }
     var containerView: UIView { get }
     var additionalToolbarInsets: NSDirectionalEdgeInsets { get }
 
