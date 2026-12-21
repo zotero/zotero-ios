@@ -20,6 +20,7 @@ protocol SplitControllerDelegate: AnyObject {
 final class CollectionsViewController: UICollectionViewController {
     let viewModel: ViewModel<CollectionsActionHandler>
     private unowned let dbStorage: DbStorage
+    private unowned let attachmentDownloader: AttachmentDownloader
     private unowned let syncScheduler: SynchronizationScheduler
     private let disposeBag: DisposeBag
 
@@ -33,11 +34,13 @@ final class CollectionsViewController: UICollectionViewController {
     init(
         viewModel: ViewModel<CollectionsActionHandler>,
         dbStorage: DbStorage,
+        attachmentDownloader: AttachmentDownloader,
         syncScheduler: SynchronizationScheduler,
         coordinatorDelegate: MasterCollectionsCoordinatorDelegate
     ) {
         self.viewModel = viewModel
         self.dbStorage = dbStorage
+        self.attachmentDownloader = attachmentDownloader
         self.syncScheduler = syncScheduler
         self.coordinatorDelegate = coordinatorDelegate
         self.disposeBag = DisposeBag()
@@ -66,6 +69,7 @@ final class CollectionsViewController: UICollectionViewController {
         self.collectionViewHandler = ExpandableCollectionsCollectionViewHandler(
             collectionView: self.collectionView,
             dbStorage: dbStorage,
+            attachmentDownloader: attachmentDownloader,
             viewModel: self.viewModel,
             splitDelegate: self
         )
