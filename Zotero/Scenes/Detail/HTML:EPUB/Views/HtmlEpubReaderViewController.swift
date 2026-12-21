@@ -506,6 +506,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
         guard viewIfLoaded != nil else { return }
 
+        closeAnnotationToolbarIfSidebarOverlays(size: size)
         applyNavigationBarButtons(windowSize: size)
 
         coordinator.animate(alongsideTransition: { [weak self] _ in
@@ -775,7 +776,7 @@ extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
     }
 
     func hideSidebarIfNeeded(forPosition position: AnnotationToolbarHandler.State.Position, isToolbarSmallerThanMinWidth: Bool, animated: Bool) {
-        guard isSidebarVisible && (position == .pinned || (position == .top && isToolbarSmallerThanMinWidth)) else { return }
+        guard shouldHideSidebar(forToolbarPosition: position, isToolbarSmallerThanMinWidth: isToolbarSmallerThanMinWidth) else { return }
         toggleSidebar(animated: animated)
     }
 
