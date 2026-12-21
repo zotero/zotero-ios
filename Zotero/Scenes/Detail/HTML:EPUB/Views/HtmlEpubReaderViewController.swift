@@ -931,7 +931,7 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
 
 extension HtmlEpubReaderViewController: ParentWithSidebarController {
     func initializeSidebarIfNeeded() {
-        guard sidebarController == nil, let annotationToolbarController else { return }
+        guard sidebarController == nil, let documentController else { return }
         let sidebarController = HtmlEpubSidebarViewController(viewModel: viewModel)
         sidebarController.parentDelegate = self
         sidebarController.coordinatorDelegate = coordinatorDelegate
@@ -942,7 +942,8 @@ extension HtmlEpubReaderViewController: ParentWithSidebarController {
         separator.backgroundColor = Asset.Colors.annotationSidebarBorderColor.color
 
         add(controller: sidebarController)
-        view.insertSubview(sidebarController.view, aboveSubview: annotationToolbarController.view)
+        // Keep the annotation toolbar and its drag previews above the sidebar, as in the PDF reader.
+        view.insertSubview(sidebarController.view, aboveSubview: documentController.view)
         view.insertSubview(separator, aboveSubview: sidebarController.view)
 
         let sidebarLeftConstraint = sidebarController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -sidebarWidth)
