@@ -60,7 +60,6 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
     var navigationBarLeadingItems: [UIBarButtonItem] = []
     var navigationBarTrailingFixedItems: [UIBarButtonItem] = []
     var navigationBarOverflowItems: [UIBarButtonItem] = []
-    private(set) var isCompactWidth: Bool
     @CodableUserDefault(key: "PDFReaderToolbarState", defaultValue: AnnotationToolbarHandler.State(position: .leading, visible: true), encoder: Defaults.jsonEncoder, decoder: Defaults.jsonDecoder)
     var toolbarState: AnnotationToolbarHandler.State
     @UserDefault(key: "PDFReaderStatusBarVisible", defaultValue: true)
@@ -217,15 +216,13 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         documentWorkerController: DocumentWorkerController,
         speechPlaybackOwnership: SpeechPlaybackOwnership,
         remoteVoicesController: RemoteVoicesController,
-        documentPreviewController: DocumentPreviewController,
-        compactSize: Bool
+        documentPreviewController: DocumentPreviewController
     ) {
         self.viewModel = viewModel
         self.documentWorkerController = documentWorkerController
         self.speechPlaybackOwnership = speechPlaybackOwnership
         self.remoteVoicesController = remoteVoicesController
         self.documentPreviewController = documentPreviewController
-        isCompactWidth = compactSize
         disposeBag = DisposeBag()
         super.init(nibName: nil, bundle: nil)
     }
@@ -479,8 +476,6 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-
-        isCompactWidth = ReaderLayout.isCompactWidth(size: size)
 
         guard viewIfLoaded != nil else { return }
 
@@ -951,9 +946,8 @@ extension PDFReaderViewController: AnnotationToolbarHandlerDelegate {
     }
 
     var additionalToolbarInsets: NSDirectionalEdgeInsets {
-        let top = documentTopOffset
         let leading = isSidebarVisible ? (documentControllerLeft?.constant ?? 0) : 0
-        return NSDirectionalEdgeInsets(top: top, leading: leading, bottom: 0, trailing: 0)
+        return NSDirectionalEdgeInsets(top: 0, leading: leading, bottom: 0, trailing: 0)
     }
 
     var containerView: UIView {

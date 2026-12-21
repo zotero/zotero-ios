@@ -104,7 +104,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     weak var sidebarController: HtmlEpubSidebarViewController?
     weak var sidebarControllerLeft: NSLayoutConstraint?
     weak var sidebarControllerWidth: NSLayoutConstraint?
-    private(set) var isCompactWidth: Bool
     var navigationBarLeadingItems: [UIBarButtonItem] = []
     var navigationBarTrailingFixedItems: [UIBarButtonItem] = []
     var navigationBarOverflowItems: [UIBarButtonItem] = []
@@ -204,7 +203,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
     init(
         viewModel: ViewModel<HtmlEpubReaderActionHandler>,
-        compactSize: Bool,
         dbStorage: DbStorage,
         documentWorkerController: DocumentWorkerController,
         speechPlaybackOwnership: SpeechPlaybackOwnership,
@@ -222,7 +220,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         self.pageRegionRenderer = pageRegionRenderer
         self.sourceContext = sourceContext
         sourceToolbarState = sourceContext?.toolbarState
-        isCompactWidth = compactSize
         disposeBag = DisposeBag()
         isChangingInterfaceVisibility = false
         super.init(nibName: nil, bundle: nil)
@@ -502,8 +499,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
-        isCompactWidth = ReaderLayout.isCompactWidth(size: size)
-
         guard viewIfLoaded != nil else { return }
 
         closeAnnotationToolbarIfSidebarOverlays(size: size)
@@ -756,7 +751,7 @@ extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
 
     var additionalToolbarInsets: NSDirectionalEdgeInsets {
         let leading = isSidebarVisible ? (documentControllerLeft?.constant ?? 0) : 0
-        return NSDirectionalEdgeInsets(top: documentControllerTop.constant, leading: leading, bottom: 0, trailing: 0)
+        return NSDirectionalEdgeInsets(top: 0, leading: leading, bottom: 0, trailing: 0)
     }
 
     var isNavigationBarHidden: Bool {

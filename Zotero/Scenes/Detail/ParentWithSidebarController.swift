@@ -37,7 +37,6 @@ protocol ParentWithSidebarController: UIViewController, NavigationBarLayoutObser
     var toolbarState: AnnotationToolbarHandler.State { get }
     var isSidebarVisible: Bool { get }
     var isToolbarVisible: Bool { get }
-    var isCompactWidth: Bool { get }
     var isDocumentLocked: Bool { get }
     var disposeBag: DisposeBag { get }
     var windowSize: CGSize { get }
