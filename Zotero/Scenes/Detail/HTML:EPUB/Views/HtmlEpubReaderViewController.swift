@@ -96,9 +96,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     weak var documentControllerLeft: NSLayoutConstraint?
     private weak var pageIndicator: UIView?
     private weak var pageIndicatorLabel: UILabel?
-    /// Document fills to the bottom of the screen; its constant lifts it above the read aloud toolbar when shown.
-    private var documentBottom: NSLayoutConstraint?
-    private var pageIndicatorBottom: NSLayoutConstraint?
     weak var annotationToolbarController: AnnotationToolbarViewController?
     var annotationToolbarHandler: AnnotationToolbarHandler?
     weak var sidebarController: HtmlEpubSidebarViewController?
@@ -372,9 +369,12 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             let documentLeftConstraint = documentController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor)
             let documentTopConstraint = documentController.view.topAnchor.constraint(equalTo: view.topAnchor)
             // The document always fills down to the bottom of the screen - the page indicator floats above it - and is
-            // only lifted for the read aloud toolbar, which the text can't be allowed to run under.
+            // only lifted for the bottom Read Aloud controls, which the text can't be allowed to run under.
             let documentBottom = view.bottomAnchor.constraint(equalTo: documentController.view.bottomAnchor)
-            let pageIndicatorBottom = view.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: pageIndicator.bottomAnchor, constant: 0)
+            documentBottom.priority = .defaultHigh
+            let pageIndicatorBottom = view.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: pageIndicator.bottomAnchor)
+            // Lower than the document's, so that keeping the indicator clear of the bottom moves the indicator, not the document.
+            pageIndicatorBottom.priority = .defaultHigh - 1
 
             NSLayoutConstraint.activate([
                 documentTopConstraint,
@@ -383,6 +383,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
                 documentLeftConstraint,
                 pageIndicator.centerXAnchor.constraint(equalTo: documentController.view.centerXAnchor),
                 pageIndicatorBottom,
+                documentController.view.bottomAnchor.constraint(greaterThanOrEqualTo: pageIndicator.bottomAnchor, constant: 8),
                 pageIndicatorLabel.topAnchor.constraint(equalTo: pageIndicator.topAnchor, constant: 6),
                 pageIndicator.bottomAnchor.constraint(equalTo: pageIndicatorLabel.bottomAnchor, constant: 6),
                 pageIndicatorLabel.leadingAnchor.constraint(equalTo: pageIndicator.leadingAnchor, constant: 12),
@@ -395,8 +396,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             documentControllerLeft = documentLeftConstraint
             self.pageIndicator = pageIndicator
             self.pageIndicatorLabel = pageIndicatorLabel
-            self.documentBottom = documentBottom
-            self.pageIndicatorBottom = pageIndicatorBottom
             annotationToolbarHandler = AnnotationToolbarHandler(controller: annotationToolbar, delegate: self)
             annotationToolbarHandler!.performInitialLayout()
         }
@@ -746,7 +745,8 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
 extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
     func verticalToolbarBottomLimit(for position: AnnotationToolbarHandler.State.Position) -> CGFloat {
-        return view.bounds.height - max(view.safeAreaInsets.bottom, documentBottom?.constant ?? 0)
+        let documentBottom = documentController?.view.frame.maxY ?? view.bounds.maxY
+        return min(documentBottom, view.bounds.maxY - view.safeAreaInsets.bottom)
     }
 
     var additionalToolbarInsets: NSDirectionalEdgeInsets {
@@ -1095,13 +1095,6 @@ extension HtmlEpubReaderViewController: SpeechManagerDelegate {
 }
 
 extension HtmlEpubReaderViewController: ReadAloudViewDelegate {
-    func readAloudToolbarChanged(height: CGFloat) {
-        let toolbarHeightAboveSafeArea = max(0, height - view.safeAreaInsets.bottom)
-        documentBottom?.constant = height
-        pageIndicatorBottom?.constant = toolbarHeightAboveSafeArea + 8
-        view.layoutIfNeeded()
-    }
-
     func presentReadAloudOnboarding(language: String?, detectedLanguage: String, completion: @escaping (SpeechVoice?) -> Void) {
         coordinatorDelegate?.showReadAloudOnboarding(
             from: self,

@@ -21,7 +21,6 @@ struct ReadAloudVoiceChange {
 
 protocol ReadAloudViewDelegate: AnyObject {
     var isNavigationBarHidden: Bool { get }
-    func readAloudToolbarChanged(height: CGFloat)
     func addReadAloudControlsViewToAnnotationToolbar(view: AnnotationToolbarLeadingView)
     func removeReadAloudControlsViewFromAnnotationToolbar()
     func clearSpeechHighlight()
@@ -652,14 +651,20 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
         func showAsBottomToolbar() {
             viewController.view.insertSubview(overlay, belowSubview: documentContainer)
 
+            let documentSpacing: CGFloat
+            if #available(iOS 26.0, *) {
+                documentSpacing = 12
+            } else {
+                documentSpacing = 0
+            }
             NSLayoutConstraint.activate([
+                // Overrides the reader's own bottom constraint until the controls are removed.
+                overlay.topAnchor.constraint(equalTo: documentContainer.bottomAnchor, constant: documentSpacing),
                 overlay.bottomAnchor.constraint(equalTo: viewController.view.bottomAnchor),
                 overlay.leadingAnchor.constraint(equalTo: documentContainer.leadingAnchor),
                 overlay.trailingAnchor.constraint(equalTo: documentContainer.trailingAnchor)
             ])
 
-            viewController.view.layoutIfNeeded()
-            delegate?.readAloudToolbarChanged(height: overlay.frame.height)
             viewController.view.layoutIfNeeded()
         }
 
@@ -802,7 +807,6 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
             }
 
         case .bottomToolbar:
-            delegate?.readAloudToolbarChanged(height: 0)
             activeControls.removeFromSuperview()
 
         case .annotationToolbar:
