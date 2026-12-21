@@ -75,6 +75,9 @@ final class AnnotationToolbarHandler: NSObject {
     private var horizontalConstraints: [NSLayoutConstraint] = []
     // Keep the inputs for the current constraints so layout callbacks don't read UserDefaults.
     private var activeLayout: (state: State, statusBarVisible: Bool, top: CGFloat, sharedBar: CGRect?)?
+    /// The latest interface visibility this window applied, also while the toolbar is hidden. Animation completions
+    /// compare against it, because the interface can be shown or hidden before they run.
+    private var interfaceVisible = true
     weak var dragHandleLongPressRecognizer: UILongPressGestureRecognizer!
     private let toolbarPreviewsOverlay = UIView()
     private var previews: [State.Position: DashedView] = [:]
@@ -183,7 +186,7 @@ final class AnnotationToolbarHandler: NSObject {
         }
     }
 
-    func rotation(for position: State.Position) -> AnnotationToolbarViewController.Rotation {
+    private func rotation(for position: State.Position) -> AnnotationToolbarViewController.Rotation {
         return position.side(pinnedTo: pinnedSide) == nil ? .horizontal : .vertical
     }
 
@@ -372,8 +375,8 @@ final class AnnotationToolbarHandler: NSObject {
             controller.setContentVisible(true)
             delegate.setNavigationBar(alpha: navigationBarHidden ? 0 : 1)
             delegate.layoutIfNeeded()
-        }, completion: { [weak self] finished in
-            guard let self, finished, navigationBarHidden else { return }
+        }, completion: { [weak self] _ in
+            guard let self, navigationBarHidden, isPresenting(state.position, statusBarVisible: statusBarVisible) else { return }
             delegate.setNavigationBar(hidden: true, animated: false)
         })
     }
@@ -381,6 +384,7 @@ final class AnnotationToolbarHandler: NSObject {
     private func hideAnnotationToolbar(newState: State, statusBarVisible: Bool, animated: Bool) {
         cancelDrag()
         activeLayout = nil
+        interfaceVisible = statusBarVisible
         delegate.annotationToolbarWillChange(state: newState, statusBarVisible: statusBarVisible)
         delegate.topDidChange(forToolbarState: newState)
 
@@ -403,10 +407,12 @@ final class AnnotationToolbarHandler: NSObject {
             delegate.layoutIfNeeded()
             controller.setContentVisible(false)
             delegate.setNavigationBar(alpha: statusBarVisible ? 1 : 0)
-        }, completion: { [weak self] finished in
-            guard let self, finished else { return }
+        }, completion: { [weak self] _ in
+            // Showing the toolbar again during the animation restores activeLayout.
+            guard let self, activeLayout == nil else { return }
             controller.view.isHidden = true
-            if !statusBarVisible {
+            // Showing the interface during the animation brings navigation back.
+            if !interfaceVisible {
                 delegate.setNavigationBar(hidden: true, animated: false)
             }
         })
@@ -466,6 +472,8 @@ final class AnnotationToolbarHandler: NSObject {
 
     private func setConstraints(for state: State, statusBarVisible: Bool) {
         activeLayout = nil
+        // Interface visibility changes lay out the toolbar even while it's hidden.
+        interfaceVisible = statusBarVisible
         NSLayoutConstraint.deactivate(horizontalConstraints)
         horizontalConstraints.removeAll()
         let offsets = topOffsets(statusBarVisible: statusBarVisible)
@@ -565,10 +573,28 @@ final class AnnotationToolbarHandler: NSObject {
             guard let self else { return }
             delegate.setNavigationBar(alpha: delegate.isNavigationBarHidden ? 0 : 1)
             toolbarPreviewsOverlay.alpha = 0
-        }, completion: { [weak self] finished in
-            guard let self, finished else { return }
+        }, completion: { [weak self] _ in
+            // Previews shown again during the animation are visible.
+            guard let self, toolbarPreviewsOverlay.alpha == 0 else { return }
             toolbarPreviewsOverlay.isHidden = true
         })
+    }
+
+    /// Animation completions can run without finishing or after a newer change. They apply their end state only while the
+    /// toolbar still has the layout they animated to, using this window's state rather than the shared preferences.
+    private func isPresenting(_ position: State.Position, statusBarVisible: Bool) -> Bool {
+        guard let activeLayout else { return false }
+        return activeLayout.state.position == position && activeLayout.statusBarVisible == statusBarVisible
+    }
+
+    private func finishMove(to position: State.Position, statusBarVisible: Bool, navigationBarHidden: Bool) {
+        // A new drag can show the previews again before the drop finishes.
+        if toolbarPreviewsOverlay.alpha == 0 {
+            toolbarPreviewsOverlay.isHidden = true
+        }
+        if navigationBarHidden && isPresenting(position, statusBarVisible: statusBarVisible) {
+            delegate.setNavigationBar(hidden: true, animated: false)
+        }
     }
 
     private func toolbarDidPan(recognizer: UIPanGestureRecognizer) {
@@ -628,6 +654,8 @@ final class AnnotationToolbarHandler: NSObject {
         }
 
         func set(toolbarPosition newPosition: State.Position, oldPosition: State.Position, velocity velocityPoint: CGPoint, statusBarVisible: Bool) {
+            // Moving from Pinned to Top shows the interface.
+            interfaceVisible = statusBarVisible
             let navigationBarHidden = newPosition == .pinned || !statusBarVisible
 
             if newPosition == oldPosition {
@@ -646,12 +674,8 @@ final class AnnotationToolbarHandler: NSObject {
                     controller.view.frame = frame
                     delegate.setNavigationBar(alpha: navigationBarHidden ? 0 : 1)
                     delegate.setDocumentInterface(hidden: !statusBarVisible)
-                }, completion: { [weak self] finished in
-                    guard let self, finished else { return }
-                    toolbarPreviewsOverlay.isHidden = true
-                    if navigationBarHidden {
-                        delegate.setNavigationBar(hidden: true, animated: false)
-                    }
+                }, completion: { [weak self] _ in
+                    self?.finishMove(to: newPosition, statusBarVisible: statusBarVisible, navigationBarHidden: navigationBarHidden)
                 })
             } else if rotation(for: newPosition) == rotation(for: oldPosition) {
                 // Move from side to side or vertically
@@ -675,12 +699,8 @@ final class AnnotationToolbarHandler: NSObject {
                     delegate.setNavigationBar(alpha: navigationBarHidden ? 0 : 1)
                     delegate.setDocumentInterface(hidden: !statusBarVisible)
                     delegate.updateStatusBar()
-                }, completion: { [weak self] finished in
-                    guard let self, finished else { return }
-                    toolbarPreviewsOverlay.isHidden = true
-                    if navigationBarHidden {
-                        delegate.setNavigationBar(hidden: true, animated: false)
-                    }
+                }, completion: { [weak self] _ in
+                    self?.finishMove(to: newPosition, statusBarVisible: statusBarVisible, navigationBarHidden: navigationBarHidden)
                 })
             } else {
                 let velocity = velocity(from: velocityPoint, newPosition: newPosition)
@@ -689,18 +709,22 @@ final class AnnotationToolbarHandler: NSObject {
                     let newFrame = controller.view.frame.offsetBy(dx: velocityPoint.x / 10, dy: velocityPoint.y / 10)
                     controller.view.frame = newFrame
                     controller.setContentVisible(false)
-                }, completion: { [weak self] finished in
-                    guard let self, finished else { return }
+                }, completion: { [weak self] _ in
+                    // Finish the move even if the animation was interrupted, unless the toolbar was closed meanwhile.
+                    guard let self, activeLayout != nil else { return }
+                    // The interface can be shown or hidden during the first animation.
+                    let currentInterfaceVisible = interfaceVisible
+                    let currentNavigationBarHidden = newPosition == .pinned || !currentInterfaceVisible
 
-                    if !navigationBarHidden && delegate.isNavigationBarHidden {
+                    if !currentNavigationBarHidden && delegate.isNavigationBarHidden {
                         delegate.setNavigationBar(hidden: false, animated: false)
                         delegate.setNavigationBar(alpha: 0)
                     }
 
                     controller.prepareForSizeChange()
                     let newState = State(position: newPosition, visible: true)
-                    setConstraints(for: newState, statusBarVisible: statusBarVisible)
-                    delegate.annotationToolbarWillChange(state: newState, statusBarVisible: statusBarVisible)
+                    setConstraints(for: newState, statusBarVisible: currentInterfaceVisible)
+                    delegate.annotationToolbarWillChange(state: newState, statusBarVisible: currentInterfaceVisible)
                     delegate.layoutIfNeeded()
                     controller.sizeDidChange()
                     delegate.layoutIfNeeded()
@@ -713,15 +737,11 @@ final class AnnotationToolbarHandler: NSObject {
                         controller.setContentVisible(true)
                         delegate.layoutIfNeeded()
                         toolbarPreviewsOverlay.alpha = 0
-                        delegate.setNavigationBar(alpha: navigationBarHidden ? 0 : 1)
-                        delegate.setDocumentInterface(hidden: !statusBarVisible)
+                        delegate.setNavigationBar(alpha: currentNavigationBarHidden ? 0 : 1)
+                        delegate.setDocumentInterface(hidden: !currentInterfaceVisible)
                         delegate.updateStatusBar()
-                    }, completion: { [weak self] finished in
-                        guard let self, finished else { return }
-                        toolbarPreviewsOverlay.isHidden = true
-                        if navigationBarHidden {
-                            delegate.setNavigationBar(hidden: true, animated: false)
-                        }
+                    }, completion: { [weak self] _ in
+                        self?.finishMove(to: newPosition, statusBarVisible: currentInterfaceVisible, navigationBarHidden: currentNavigationBarHidden)
                     })
                 })
             }
