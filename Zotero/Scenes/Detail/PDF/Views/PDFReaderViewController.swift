@@ -484,13 +484,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
         guard viewIfLoaded != nil else { return }
 
-        if isSidebarVisible {
-            // If the layout is compact and toolbar is visible, then close it.
-            if isCompactWidth && toolbarState.visible {
-                closeAnnotationToolbar()
-            }
-        }
-
+        closeAnnotationToolbarIfSidebarOverlays(size: size)
         applyNavigationBarButtons(windowSize: size)
 
         coordinator.animate { [weak self] _ in
@@ -996,7 +990,7 @@ extension PDFReaderViewController: AnnotationToolbarHandlerDelegate {
     }
 
     func hideSidebarIfNeeded(forPosition position: AnnotationToolbarHandler.State.Position, isToolbarSmallerThanMinWidth: Bool, animated: Bool) {
-        guard isSidebarVisible && (position == .pinned || (position == .top && isToolbarSmallerThanMinWidth)) else { return }
+        guard shouldHideSidebar(forToolbarPosition: position, isToolbarSmallerThanMinWidth: isToolbarSmallerThanMinWidth) else { return }
         toggleSidebar(animated: animated)
     }
 

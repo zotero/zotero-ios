@@ -74,6 +74,19 @@ extension ParentWithSidebarController {
         documentControllerLeft?.constant = isSidebarOverlay ? 0 : width
     }
 
+    /// Whether the sidebar closes for the annotation toolbar. An overlay sidebar would cover the toolbar, Pinned covers the
+    /// sidebar, and Top needs more width than the document has next to the sidebar.
+    func shouldHideSidebar(forToolbarPosition position: AnnotationToolbarHandler.State.Position, isToolbarSmallerThanMinWidth: Bool) -> Bool {
+        guard isSidebarVisible else { return false }
+        return isSidebarOverlay || position == .pinned || (position == .top && isToolbarSmallerThanMinWidth)
+    }
+
+    /// Closes the annotation toolbar when the reader's new size turns the visible sidebar into an overlay, which would cover it.
+    func closeAnnotationToolbarIfSidebarOverlays(size: CGSize) {
+        guard isSidebarVisible, toolbarState.visible, ReaderLayout.isCompactWidth(size: size) else { return }
+        closeAnnotationToolbar()
+    }
+
     var windowSize: CGSize {
         return view.window?.bounds.size ?? navigationController?.view.frame.size ?? .zero
     }
