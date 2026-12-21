@@ -64,20 +64,41 @@ final class AnnotationToolbarLayoutSpec: QuickSpec {
                 expect(deselected.visibleTools).to(equal([0, 1, 2]))
             }
 
-            if #available(iOS 26.0, *) {
-                it("moves playback controls into More before the color picker") {
-                    let layout = AnnotationToolbarLayout.horizontal
-                    // Playback takes 150 points, followed by More, the picker, Close and the handle plus their gaps and insets.
-                    let exact = layout.fit(availableLength: 379, toolCount: 7, selectedIndex: 6, undoRedo: true, playback: true)
+            it("moves playback controls into More before the color picker") {
+                let layout = AnnotationToolbarLayout.horizontal
+                // Playback, the picker and More, with Undo and Redo already in More.
+                let length = layout.requiredLength(toolCount: 1, undoRedo: false, playback: true, picker: true, compact: true)
+                let exact = layout.fit(availableLength: length, toolCount: 7, selectedIndex: 6, undoRedo: true, playback: true)
+                expect(exact.undoRedoInMenu).to(beTrue())
+                expect(exact.playbackInMenu).to(beFalse())
+                expect(exact.picker).to(equal(.button))
+                expect(exact.showsMore).to(beTrue())
+                expect(exact.visibleTools).to(beEmpty())
+
+                let smaller = layout.fit(availableLength: length - 0.5, toolCount: 7, selectedIndex: 6, undoRedo: true, playback: true)
+                expect(smaller.playbackInMenu).to(beTrue())
+                expect(smaller.picker).to(equal(.button))
+                expect(smaller.visibleTools.count).to(beGreaterThan(1))
+                expect(smaller.visibleTools.last).to(equal(6))
+            }
+
+            it("moves Undo and Redo into More before playback and the picker when all compete") {
+                for layout in [AnnotationToolbarLayout.horizontal, .vertical] {
+                    // The selected tool, More, playback, the picker, Undo and Redo.
+                    let length = layout.requiredLength(toolCount: 2, undoRedo: true, playback: true, picker: true, compact: true)
+                    let exact = layout.fit(availableLength: length, toolCount: 7, selectedIndex: 6, undoRedo: true, playback: true)
+                    expect(exact.isCompact).to(beTrue())
+                    expect(exact.undoRedoInMenu).to(beFalse())
                     expect(exact.playbackInMenu).to(beFalse())
                     expect(exact.picker).to(equal(.button))
                     expect(exact.showsMore).to(beTrue())
-                    expect(exact.visibleTools).to(beEmpty())
+                    expect(exact.visibleTools).to(equal([6]))
 
-                    let smaller = layout.fit(availableLength: 378, toolCount: 7, selectedIndex: 6, undoRedo: true, playback: true)
-                    expect(smaller.playbackInMenu).to(beTrue())
+                    let smaller = layout.fit(availableLength: length - 0.5, toolCount: 7, selectedIndex: 6, undoRedo: true, playback: true)
+                    expect(smaller.undoRedoInMenu).to(beTrue())
+                    expect(smaller.playbackInMenu).to(beFalse())
                     expect(smaller.picker).to(equal(.button))
-                    expect(smaller.visibleTools).to(equal([0, 1, 6]))
+                    expect(smaller.visibleTools.last).to(equal(6))
                 }
             }
 
@@ -121,15 +142,8 @@ final class AnnotationToolbarLayoutSpec: QuickSpec {
             }
         }
 
-        describe("annotation toolbar drag previews") {
+        describe("annotation toolbar position") {
             typealias Position = AnnotationToolbarHandler.State.Position
-            let document = CGRect(x: 320, y: 0, width: 700, height: 900)
-            let frames: [Position: CGRect] = [
-                .pinned: CGRect(x: 20, y: 30, width: 980, height: 54),
-                .top: CGRect(x: 340, y: 84, width: 660, height: 54),
-                .leading: CGRect(x: 340, y: 100, width: 54, height: 500),
-                .trailing: CGRect(x: 946, y: 100, width: 54, height: 450)
-            ]
 
             it("follows the navigation edge without changing the saved position") {
                 let state = AnnotationToolbarHandler.State(position: .pinned, visible: true)
@@ -141,6 +155,17 @@ final class AnnotationToolbarLayoutSpec: QuickSpec {
                 expect(Position.leading.side(pinnedTo: .trailing)).to(equal(.leading))
                 expect(Position.trailing.side(pinnedTo: .leading)).to(equal(.trailing))
             }
+        }
+
+        describe("annotation toolbar drag previews") {
+            typealias Position = AnnotationToolbarHandler.State.Position
+            let document = CGRect(x: 320, y: 0, width: 700, height: 900)
+            let frames: [Position: CGRect] = [
+                .pinned: CGRect(x: 20, y: 30, width: 980, height: 54),
+                .top: CGRect(x: 340, y: 84, width: 660, height: 54),
+                .leading: CGRect(x: 340, y: 100, width: 54, height: 500),
+                .trailing: CGRect(x: 946, y: 100, width: 54, height: 450)
+            ]
 
             it("separates the pinned strip from the adjacent side and Top on either edge") {
                 let bounds = CGRect(x: 0, y: 0, width: 678, height: 466)
@@ -198,6 +223,76 @@ final class AnnotationToolbarLayoutSpec: QuickSpec {
 
                 func target(_ point: CGPoint, swipe: CGPoint?) -> Position? {
                     return AnnotationToolbarHandler.dropPosition(at: point, swipe: swipe, document: document, frames: available)
+                }
+            }
+
+            it("swipes to the document sides and Top, never to the pinned strip") {
+                let bounds = CGRect(x: 0, y: 0, width: 678, height: 466)
+                for side in [Position.leading, .trailing] {
+                    let leading = side == .leading
+                    let targets: [Position: CGRect] = [
+                        .pinned: CGRect(x: leading ? 21 : 603, y: 82, width: 54, height: 300),
+                        side: CGRect(x: leading ? 96 : 528, y: 96, width: 54, height: 280),
+                        .top: CGRect(x: leading ? 84 : 20, y: 24, width: 574, height: 54)
+                    ]
+                    // Swipes ignore where they start, including over the pinned strip.
+                    let point = CGPoint(x: leading ? 50 : 628, y: 170)
+                    let outward: CGFloat = leading ? -1600 : 1600
+                    expect(swipe(x: outward, y: 0)).to(equal(side))
+                    expect(swipe(x: 0, y: -1600)).to(equal(.top))
+                    expect(swipe(x: -outward, y: 0)).to(beNil())
+
+                    func swipe(x: CGFloat, y: CGFloat) -> Position? {
+                        return AnnotationToolbarHandler.dropPosition(at: point, swipe: CGPoint(x: x, y: y), document: bounds, frames: targets, pinnedSide: side)
+                    }
+                }
+            }
+
+            it("starts the side outlines below Top and ends a horizontal Pinned outline above it") {
+                let outlines = AnnotationToolbarHandler.previewOutlines(for: frames, pinnedSide: nil)
+                let top = frames[.top]!
+                expect(outlines[.top]).to(equal(top))
+                for side in [Position.leading, .trailing] {
+                    let frame = frames[side]!
+                    expect(outlines[side]?.minY).to(equal(top.maxY + AnnotationToolbarLayout.compactInset))
+                    expect(outlines[side]?.maxY).to(equal(frame.maxY))
+                    expect(outlines[side]?.minX).to(equal(frame.minX))
+                    expect(outlines[side]?.width).to(equal(frame.width))
+                }
+                expect(outlines[.pinned]?.minY).to(equal(frames[.pinned]!.minY))
+                expect(outlines[.pinned]?.maxY).to(equal(top.minY - AnnotationToolbarLayout.horizontalBarPadding))
+            }
+
+            it("starts the side outlines below a horizontal Pinned outline when Top is unavailable") {
+                let pinned = CGRect(x: 20, y: 30, width: 980, height: 54)
+                let leading = CGRect(x: 340, y: 60, width: 54, height: 500)
+                let outlines = AnnotationToolbarHandler.previewOutlines(for: [.pinned: pinned, .leading: leading], pinnedSide: nil)
+                expect(outlines[.pinned]).to(equal(pinned))
+                expect(outlines[.leading]?.minY).to(equal(pinned.maxY + AnnotationToolbarLayout.compactInset))
+                expect(outlines[.leading]?.maxY).to(equal(leading.maxY))
+            }
+
+            it("leaves a vertical Pinned outline and the sides unchanged without Top") {
+                let targets: [Position: CGRect] = [
+                    .pinned: CGRect(x: 21, y: 82, width: 54, height: 300),
+                    .leading: CGRect(x: 96, y: 96, width: 54, height: 280)
+                ]
+                for side in [Position.leading, .trailing] {
+                    expect(AnnotationToolbarHandler.previewOutlines(for: targets, pinnedSide: side)).to(equal(targets))
+                }
+            }
+
+            it("keeps a vertical Pinned outline whole below Top and starts the adjacent side below Top") {
+                for side in [Position.leading, .trailing] {
+                    let leading = side == .leading
+                    let top = CGRect(x: leading ? 84 : 20, y: 24, width: 574, height: 54)
+                    let pinned = CGRect(x: leading ? 21 : 603, y: 82, width: 54, height: 300)
+                    let adjacent = CGRect(x: leading ? 96 : 528, y: 60, width: 54, height: 320)
+                    let outlines = AnnotationToolbarHandler.previewOutlines(for: [.pinned: pinned, side: adjacent, .top: top], pinnedSide: side)
+                    expect(outlines[.pinned]).to(equal(pinned))
+                    expect(outlines[.top]).to(equal(top))
+                    expect(outlines[side]?.minY).to(equal(top.maxY + AnnotationToolbarLayout.compactInset))
+                    expect(outlines[side]?.maxY).to(equal(adjacent.maxY))
                 }
             }
         }
