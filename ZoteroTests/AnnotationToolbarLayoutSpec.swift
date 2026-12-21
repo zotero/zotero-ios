@@ -99,6 +99,28 @@ final class AnnotationToolbarLayoutSpec: QuickSpec {
             }
         }
 
+        describe("horizontal annotation toolbar placement") {
+            it("shares the status row when pinned and counts it once for Top") {
+                let row = CGRect(x: 16, y: 24, width: 509, height: 54)
+                for bottom: CGFloat? in [82, nil] {
+                    let offsets = AnnotationToolbarHandler.topOffsets(safeTop: 82, navigationBottom: bottom, navigationHeight: 58, topBar: row)
+                    expect(offsets.pinned + AnnotationToolbarLayout.horizontalBarPadding).to(equal(row.minY))
+                    expect(offsets.sharedBar).to(equal(row))
+                    expect(offsets.total).to(equal(82))
+                }
+            }
+
+            it("keeps navigation below a separate status row even while leaving Pinned") {
+                let row = CGRect(x: 18, y: 62, width: 366, height: 54)
+                for bottom: CGFloat? in [116, nil] {
+                    let offsets = AnnotationToolbarHandler.topOffsets(safeTop: 62, navigationBottom: bottom, navigationHeight: 54, topBar: row)
+                    expect(offsets.pinned).to(equal(62))
+                    expect(offsets.sharedBar).to(beNil())
+                    expect(offsets.total).to(equal(116))
+                }
+            }
+        }
+
         describe("annotation toolbar drag previews") {
             typealias Position = AnnotationToolbarHandler.State.Position
             let document = CGRect(x: 320, y: 0, width: 700, height: 900)
@@ -108,6 +130,37 @@ final class AnnotationToolbarLayoutSpec: QuickSpec {
                 .leading: CGRect(x: 340, y: 100, width: 54, height: 500),
                 .trailing: CGRect(x: 946, y: 100, width: 54, height: 450)
             ]
+
+            it("follows the navigation edge without changing the saved position") {
+                let state = AnnotationToolbarHandler.State(position: .pinned, visible: true)
+                expect(state.position.side(pinnedTo: nil)).to(beNil())
+                expect(state.position.side(pinnedTo: .leading)).to(equal(.leading))
+                expect(state.position.side(pinnedTo: .trailing)).to(equal(.trailing))
+                expect(state.position.rawValue).to(equal(3))
+                expect(Position.top.side(pinnedTo: .trailing)).to(beNil())
+                expect(Position.leading.side(pinnedTo: .trailing)).to(equal(.leading))
+                expect(Position.trailing.side(pinnedTo: .leading)).to(equal(.trailing))
+            }
+
+            it("separates the pinned strip from the adjacent side and Top on either edge") {
+                let bounds = CGRect(x: 0, y: 0, width: 678, height: 466)
+                for side in [Position.leading, .trailing] {
+                    let leading = side == .leading
+                    let targets: [Position: CGRect] = [
+                        .pinned: CGRect(x: leading ? 21 : 603, y: 82, width: 54, height: 300),
+                        side: CGRect(x: leading ? 96 : 528, y: 96, width: 54, height: 280),
+                        .top: CGRect(x: leading ? 84 : 20, y: 24, width: 574, height: 54)
+                    ]
+                    expect(target(leading ? 50 : 626, 170)).to(equal(.pinned))
+                    expect(target(leading ? 120 : 556, 170)).to(equal(side))
+                    expect(target(leading ? 120 : 556, 50)).to(equal(.top))
+                    expect(target(340, 50)).to(equal(.top))
+
+                    func target(_ x: CGFloat, _ y: CGFloat) -> Position? {
+                        return AnnotationToolbarHandler.dropPosition(at: CGPoint(x: x, y: y), swipe: nil, document: bounds, frames: targets, pinnedSide: side)
+                    }
+                }
+            }
 
             it("fits each side to the space available for the selected tool and picker") {
                 let layout = AnnotationToolbarLayout.vertical

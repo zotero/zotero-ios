@@ -711,7 +711,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     }
 
     private func isHorizontalToolbarVisible(forToolbarState state: AnnotationToolbarHandler.State) -> Bool {
-        return state.visible && viewModel.state.library.metadataEditable && (state.position == .top || state.position == .pinned)
+        return state.visible && viewModel.state.library.metadataEditable && annotationToolbarHandler?.rotation(for: state.position) == .horizontal
     }
 
     private func updateContainerInsets(forToolbarState state: AnnotationToolbarHandler.State? = nil, force: Bool = false) {
