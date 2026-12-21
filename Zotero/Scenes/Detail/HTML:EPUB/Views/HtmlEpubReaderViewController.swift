@@ -124,16 +124,19 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         decoder: Defaults.jsonDecoder
     )
     private var storedToolbarState: AnnotationToolbarHandler.State
+    /// The remembered state, read once so that layout doesn't decode it from the user defaults on every pass.
+    private lazy var standaloneToolbarState: AnnotationToolbarHandler.State = storedToolbarState
     /// Toolbar state while reading mode continues another reader. Kept separately so that it starts as that reader
     /// left it, and so that changes here don't overwrite the state remembered for HTML/EPUB documents.
     private var sourceToolbarState: AnnotationToolbarHandler.State?
     var toolbarState: AnnotationToolbarHandler.State {
         get {
-            return sourceToolbarState ?? storedToolbarState
+            return sourceToolbarState ?? standaloneToolbarState
         }
 
         set {
             guard sourceToolbarState != nil else {
+                standaloneToolbarState = newValue
                 storedToolbarState = newValue
                 return
             }
@@ -443,10 +446,24 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
+        refreshStandaloneToolbarStateIfNeeded()
         annotationToolbarHandler?.viewIsAppearing(editingEnabled: viewModel.state.library.metadataEditable)
         updateContainerInsets(force: true)
         applyNavigationBarButtons(windowSize: windowSize)
         applySourceSidebarStateIfNeeded()
+
+        // Picks up changes another window made to the remembered state while this reader was covered. Reading mode keeps
+        // its own state. Applied before the toolbar handler lays out for this appearance.
+        func refreshStandaloneToolbarStateIfNeeded() {
+            guard sourceToolbarState == nil else { return }
+            let state = storedToolbarState
+            guard state != standaloneToolbarState else { return }
+            standaloneToolbarState = state
+            updateToolbarButtonSelection(isSelected: state.visible)
+            if !state.visible {
+                documentController?.disableAnnotationTools()
+            }
+        }
     }
 
     /// Opens the sidebar when the reader which opened reading mode had it open. Done once the navigation bar items
@@ -475,7 +492,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         let layoutSize = view.bounds.size
         let isSizeChange = lastLayoutSize != layoutSize
         lastLayoutSize = layoutSize
-        if isSizeChange || !isChangingInterfaceVisibility || isHorizontalToolbarVisible(forToolbarState: toolbarState) {
+        if isSizeChange || !isChangingInterfaceVisibility || toolbarDefinesDocumentTop(for: toolbarState) {
             updateContainerInsets()
         }
 
@@ -702,7 +719,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     private func currentContainerInsets(forToolbarState state: AnnotationToolbarHandler.State? = nil) -> NSDirectionalEdgeInsets {
         let state = state ?? toolbarState
         let top: CGFloat
-        if isHorizontalToolbarVisible(forToolbarState: state), let annotationToolbarHandler {
+        if toolbarDefinesDocumentTop(for: state), let annotationToolbarHandler {
             top = annotationToolbarHandler.documentTopOffset(for: state)
         } else {
             top = isNavigationBarHidden ? 0 : view.safeAreaInsets.top
@@ -710,8 +727,9 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         return NSDirectionalEdgeInsets(top: top, leading: 0, bottom: 0, trailing: 0)
     }
 
-    private func isHorizontalToolbarVisible(forToolbarState state: AnnotationToolbarHandler.State) -> Bool {
-        return state.visible && viewModel.state.library.metadataEditable && annotationToolbarHandler?.rotation(for: state.position) == .horizontal
+    /// Whether the toolbar handler places the document's top edge. Top and Pinned do, in either orientation.
+    private func toolbarDefinesDocumentTop(for state: AnnotationToolbarHandler.State) -> Bool {
+        return state.visible && viewModel.state.library.metadataEditable && (state.position == .top || state.position == .pinned)
     }
 
     private func updateContainerInsets(forToolbarState state: AnnotationToolbarHandler.State? = nil, force: Bool = false) {
@@ -780,7 +798,7 @@ extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
 
     func topDidChange(forToolbarState state: AnnotationToolbarHandler.State) {
         documentControllerTop.constant = 0
-        if isChangingInterfaceVisibility && !isHorizontalToolbarVisible(forToolbarState: state) {
+        if isChangingInterfaceVisibility && !toolbarDefinesDocumentTop(for: state) {
             return
         }
         updateContainerInsets(forToolbarState: state)
