@@ -237,10 +237,27 @@ final class AnnotationToolbarHandler: NSObject {
         let container = delegate.containerView
         let insets = delegate.additionalToolbarInsets
         if #available(iOS 26.0, *) {
-            return container.layoutMarginsGuide.layoutFrame.width - max(0, insets.leading) - max(0, insets.trailing)
+            let span = horizontalSpan(besideSidebar: true)
+            return span.maxX - span.minX
         } else {
             return container.bounds.width - max(container.safeAreaInsets.left, insets.leading) - max(container.safeAreaInsets.right, insets.trailing)
         }
+    }
+
+    /// Where Top starts beside a visible sidebar. The sidebar covers the leading safe area, including a vertical navigation
+    /// bar, so Top keeps the vertical toolbars' inset from the sidebar instead of adding the sidebar to the margins.
+    private var sidebarLeading: CGFloat? {
+        let sidebar = delegate.additionalToolbarInsets.leading
+        guard sidebar > 0 else { return nil }
+        return sidebar + AnnotationToolbarLayout.regularInset
+    }
+
+    /// The horizontal toolbar's span within the container's margins, before window controls and shared bars.
+    @available(iOS 26.0, *)
+    private func horizontalSpan(besideSidebar: Bool) -> (minX: CGFloat, maxX: CGFloat) {
+        let margins = delegate.containerView.layoutMarginsGuide.layoutFrame
+        guard besideSidebar else { return (margins.minX, margins.maxX) }
+        return (max(margins.minX, sidebarLeading ?? 0), margins.maxX - max(0, delegate.additionalToolbarInsets.trailing))
     }
 
     func documentTopOffset(for state: State) -> CGFloat {
@@ -493,16 +510,19 @@ final class AnnotationToolbarHandler: NSObject {
         }
 
         func setupTopConstraints(isPinned: Bool, statusBarVisible: Bool) {
-            let leading = max(0, delegate.additionalToolbarInsets.leading)
             let trailing = max(0, delegate.additionalToolbarInsets.trailing)
             if #available(iOS 26.0, *) {
                 toolbarLeading.isActive = false
                 toolbarTrailing.isActive = false
                 let container = delegate.containerView
                 let margins = container.layoutMarginsGuide
-                let start = controller.view.leadingAnchor.constraint(equalTo: margins.leadingAnchor, constant: leading)
+                let start = controller.view.leadingAnchor.constraint(equalTo: margins.leadingAnchor)
                 let end = margins.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor, constant: trailing)
                 horizontalConstraints = [start, end]
+                if let sidebarLeading {
+                    start.priority = UILayoutPriority(999)
+                    horizontalConstraints.append(controller.view.leadingAnchor.constraint(greaterThanOrEqualTo: container.leadingAnchor, constant: sidebarLeading))
+                }
                 if isPinned || !statusBarVisible {
                     let corners = windowCornerGuide
                     start.priority = UILayoutPriority(999)
@@ -520,7 +540,7 @@ final class AnnotationToolbarHandler: NSObject {
                 }
                 NSLayoutConstraint.activate(horizontalConstraints)
             } else {
-                toolbarLeading.constant = leading
+                toolbarLeading.constant = max(0, delegate.additionalToolbarInsets.leading)
                 toolbarTrailing.constant = trailing
                 toolbarLeading.isActive = true
                 toolbarTrailing.isActive = true
@@ -856,9 +876,7 @@ final class AnnotationToolbarHandler: NSObject {
             var left = leading
             var right = container.bounds.width - trailing
             if #available(iOS 26.0, *) {
-                let margins = container.layoutMarginsGuide.layoutFrame
-                left += margins.minX
-                right = margins.maxX - trailing
+                (left, right) = horizontalSpan(besideSidebar: !pinned)
                 if pinned || !interfaceVisible {
                     let guide = windowCornerGuide
                     if let root = guide.owningView, !guide.layoutFrame.isEmpty {
