@@ -77,7 +77,7 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
         }
         for case let button as UIButton in controls.arrangedSubviews {
             let circular = button === controls.backwardButton || button === controls.forwardButton
-            button.pointerStyleProvider = AnnotationToolbarLayout.pointerStyleProvider(circular: circular)
+            button.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider(circular: circular)
         }
         addSubview(controls)
         let height = controls.heightAnchor.constraint(equalToConstant: 44)

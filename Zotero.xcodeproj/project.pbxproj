@@ -1412,6 +1412,7 @@
 		B3F83808263960FA00E128A6 /* ItemAccessory.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F83807263960FA00E128A6 /* ItemAccessory.swift */; };
 		B3F874232E2F84B6004A2D71 /* ReadAloudLanguagePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F874222E2F84B6004A2D71 /* ReadAloudLanguagePickerView.swift */; };
 		B3F9A4B82B04C97A00684030 /* HtmlEpubSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F9A4B72B04C97A00684030 /* HtmlEpubSettings.swift */; };
+		22C21857FB6A40948CF1DFE5 /* ReaderControlStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A406003C96F246FB9A27B090 /* ReaderControlStyle.swift */; };
 		B3F9A4BF2B04CEC300684030 /* ReaderSettingsMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F9A4BC2B04CEC300684030 /* ReaderSettingsMenu.swift */; };
 		B3F9A4C42B04D0D900684030 /* ReaderSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F9A4C22B04D0D800684030 /* ReaderSettings.swift */; };
 		B3F9A4CB2B04F28400684030 /* WebViewEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F9A4CA2B04F28400684030 /* WebViewEncoder.swift */; };
@@ -2765,6 +2766,7 @@
 		B3F83807263960FA00E128A6 /* ItemAccessory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemAccessory.swift; sourceTree = "<group>"; };
 		B3F874222E2F84B6004A2D71 /* ReadAloudLanguagePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadAloudLanguagePickerView.swift; sourceTree = "<group>"; };
 		B3F9A4B72B04C97A00684030 /* HtmlEpubSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HtmlEpubSettings.swift; sourceTree = "<group>"; };
+		A406003C96F246FB9A27B090 /* ReaderControlStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderControlStyle.swift; sourceTree = "<group>"; };
 		B3F9A4BC2B04CEC300684030 /* ReaderSettingsMenu.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ReaderSettingsMenu.swift; sourceTree = "<group>"; };
 		B3F9A4C22B04D0D800684030 /* ReaderSettings.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ReaderSettings.swift; sourceTree = "<group>"; };
 		B3F9A4CA2B04F28400684030 /* WebViewEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewEncoder.swift; sourceTree = "<group>"; };
@@ -4766,6 +4768,7 @@
 				B3F451F02E2A57380051E377 /* ReadAloudVoiceComponents.swift */,
 				B3F451E62E2A57380051E377 /* ReadAloudVoicePickerView.swift */,
 				B3F451F22E2A57380051E377 /* ReadAloudVoiceSelectionModel.swift */,
+				A406003C96F246FB9A27B090 /* ReaderControlStyle.swift */,
 				B3F9A4BC2B04CEC300684030 /* ReaderSettingsMenu.swift */,
 				B32B4F962475636600F78A05 /* RxTableViewCell.swift */,
 				B361820E24C9B9E800B30D56 /* SelectableTextField.swift */,
@@ -6381,6 +6384,7 @@
 				B305660F23FC051E003304F2 /* CrashUploadRequest.swift in Sources */,
 				B39E0132283276830091CE4A /* WebViewHandler.swift in Sources */,
 				B37AA28A28995A5800A1C643 /* ItemDetailAbstractContentView.swift in Sources */,
+				22C21857FB6A40948CF1DFE5 /* ReaderControlStyle.swift in Sources */,
 				B3F9A4BF2B04CEC300684030 /* ReaderSettingsMenu.swift in Sources */,
 				B3DAF84E2AC5AA5C00F9AB6A /* PDFAnnotation.swift in Sources */,
 				B3F4E4EE2A4DC39800820718 /* JSONSerialization+Utils.swift in Sources */,
