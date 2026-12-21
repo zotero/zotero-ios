@@ -51,7 +51,6 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
     weak var sidebarControllerWidth: NSLayoutConstraint?
     weak var documentController: PDFDocumentViewController?
     weak var documentControllerLeft: NSLayoutConstraint?
-    weak var documentControllerBottom: NSLayoutConstraint?
     weak var annotationToolbarController: AnnotationToolbarViewController?
     private var documentTop: NSLayoutConstraint!
     var annotationToolbarHandler: AnnotationToolbarHandler?
@@ -304,6 +303,8 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
             let documentLeftConstraint = documentController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor)
             let documentBottomConstraint = view.bottomAnchor.constraint(equalTo: documentController.view.bottomAnchor)
+            // The bottom Read Aloud controls lift the document while they are shown.
+            documentBottomConstraint.priority = .defaultHigh
             documentTop = documentController.view.topAnchor.constraint(equalTo: view.topAnchor)
 
             NSLayoutConstraint.activate([
@@ -319,7 +320,6 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
             self.documentController = documentController
             documentControllerLeft = documentLeftConstraint
-            documentControllerBottom = documentBottomConstraint
             annotationToolbarController = annotationToolbar
             self.intraDocumentNavigationHandler = intraDocumentNavigationHandler
 
@@ -915,7 +915,7 @@ extension PDFReaderViewController: PDFReaderContainerDelegate {
 
 extension PDFReaderViewController: AnnotationToolbarHandlerDelegate {
     func verticalToolbarBottomLimit(for position: AnnotationToolbarHandler.State.Position) -> CGFloat {
-        let documentBottom = view.bounds.maxY - (documentControllerBottom?.constant ?? 0)
+        let documentBottom = documentController?.view.frame.maxY ?? view.bounds.maxY
         var bottom = min(documentBottom, view.safeAreaLayoutGuide.layoutFrame.maxY)
         guard let navigation = intraDocumentNavigationHandler else { return bottom }
 
@@ -1279,10 +1279,6 @@ extension PDFReaderViewController: SpeechManagerDelegate {
 }
 
 extension PDFReaderViewController: ReadAloudViewDelegate {
-    func readAloudToolbarChanged(height: CGFloat) {
-        documentControllerBottom?.constant = height
-    }
-
     func presentReadAloudOnboarding(language: String?, detectedLanguage: String, completion: @escaping (SpeechVoice?) -> Void) {
         coordinatorDelegate?.showReadAloudOnboarding(
             from: self,
