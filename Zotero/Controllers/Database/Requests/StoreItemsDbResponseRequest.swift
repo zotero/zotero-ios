@@ -102,9 +102,18 @@ struct StoreItemDbRequest: DbResponseRequest {
         }
 
         if self.preferRemoteData {
+            DDLogInfo("StoreItemDbRequest: reset item (\(response.key)) internal flags")
             item.deleted = false
             item.deleteAllChanges(database: database)
-            item.attachmentNeedsSync = false
+            if response.isFileAttachmentWithMissingRemoteFile {
+                // `attachmentNeedsSync` both queues the file for upload and protects the local file from cleanup. The remote item reports no file, so the local file has not been uploaded yet
+                // and the flag has to be kept, otherwise the upload would be cancelled permanently and the local file could be removed afterwards.
+                if item.attachmentNeedsSync {
+                    DDLogWarn("StoreItemDbRequest: keeping attachmentNeedsSync for \(response.key); remote item has no file")
+                }
+            } else {
+                item.attachmentNeedsSync = false
+            }
         }
 
         return try StoreItemDbRequest.update(
@@ -144,6 +153,15 @@ struct StoreItemDbRequest: DbResponseRequest {
         item.changeType = .sync
         item.libraryId = libraryId
 
+        switch libraryId {
+        case .custom(.myLibrary):
+            item.lastRead = response.lastRead
+            item.updateEffectiveLastRead()
+
+        case .group:
+            break
+        }
+
         let filenameChange = self.syncFields(data: response, item: item, database: database, schemaController: schemaController, dateParser: dateParser)
         self.syncParent(key: response.parentKey, libraryId: libraryId, item: item, database: database)
         self.syncCollections(keys: response.collectionKeys, libraryId: libraryId, item: item, database: database)
@@ -153,6 +171,7 @@ struct StoreItemDbRequest: DbResponseRequest {
         self.syncLinks(data: response, item: item, database: database)
         self.syncUsers(createdBy: response.createdBy, lastModifiedBy: response.lastModifiedBy, item: item, database: database)
         self.sync(rects: response.rects ?? [], in: item, database: database)
+        self.sync(nextPageRects: response.nextPageRects ?? [], in: item, database: database)
         self.sync(paths: response.paths ?? [], in: item, database: database)
 
         // Item title depends on item type, creators and fields, so we update derived titles (displayTitle and sortTitle) after everything else synced
@@ -248,6 +267,7 @@ struct StoreItemDbRequest: DbResponseRequest {
 
             case (FieldKeys.Item.Attachment.contentType, _), (_, FieldKeys.Item.Attachment.contentType):
                 contentType = value
+
             default: break
             }
         }
@@ -269,17 +289,25 @@ struct StoreItemDbRequest: DbResponseRequest {
     }
 
     static func sync(rects: [[Double]], in item: RItem, database: Realm) {
-        guard self.rects(rects, differFrom: item.rects) else { return }
+        sync(rects: rects, in: item.rects, database: database)
+    }
 
-        database.delete(item.rects)
-        
+    static func sync(nextPageRects: [[Double]], in item: RItem, database: Realm) {
+        sync(rects: nextPageRects, in: item.nextPageRects, database: database)
+    }
+
+    private static func sync(rects: [[Double]], in itemRects: List<RRect>, database: Realm) {
+        guard self.rects(rects, differFrom: itemRects) else { return }
+
+        database.delete(itemRects)
+
         for rect in rects {
             let rRect = RRect()
             rRect.minX = rect[0]
             rRect.minY = rect[1]
             rRect.maxX = rect[2]
             rRect.maxY = rect[3]
-            item.rects.append(rRect)
+            itemRects.append(rRect)
         }
     }
 
@@ -361,6 +389,7 @@ struct StoreItemDbRequest: DbResponseRequest {
             parent = RItem()
             parent.key = key
             parent.syncState = .dirty
+            parent.lastSyncDate = Date(timeIntervalSince1970: 0)
             parent.libraryId = libraryId
             database.add(parent)
         }
@@ -393,6 +422,7 @@ struct StoreItemDbRequest: DbResponseRequest {
             let collection = RCollection()
             collection.key = key
             collection.syncState = .dirty
+            collection.lastSyncDate = Date(timeIntervalSince1970: 0)
             collection.libraryId = libraryId
             database.add(collection)
 

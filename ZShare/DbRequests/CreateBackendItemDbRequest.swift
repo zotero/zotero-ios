@@ -37,7 +37,13 @@ struct CreateBackendItemDbRequest: DbResponseRequest {
             throw DbError.objectNotFound
         }
 
-        let changes: RItemChanges = [.type, .trash, .collections, .fields, .tags, .creators]
+        let changes: RItemChanges
+        if self.item.parentKey != nil {
+            // Child items can't be assigned to collections and attachments/notes don't have creators.
+            changes = [.type, .fields, .tags, .parent]
+        } else {
+            changes = [.type, .trash, .collections, .fields, .tags, .creators]
+        }
         item.changes.append(RObjectChange.create(changes: changes))
         item.fields.forEach({ $0.changed = true })
 

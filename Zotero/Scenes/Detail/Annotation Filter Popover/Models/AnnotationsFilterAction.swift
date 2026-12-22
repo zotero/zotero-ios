@@ -10,6 +10,6 @@ import Foundation
 
 enum AnnotationsFilterAction {
     case toggleColor(String)
-    case setTags(Set<String>)
+    case setTags([Tag])
     case clear
 }

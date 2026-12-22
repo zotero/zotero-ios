@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items.collections_selected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@collections_selected@</string>
+		<key>collections_selected</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Izabrana je %d zbirka</string>
+			<key>few</key>
+			<string>Izabrane su %d zbirke</string>
+			<key>other</key>
+			<string>Izabrano je %d zbirki</string>
+		</dict>
+	</dict>
+	<key>items.delete_question</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@delete_question@</string>
+		<key>delete_question</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Da li zaista želite da obrišete izabranu stavku?</string>
+			<key>few</key>
+			<string>Da li zaista želite da obrišete izabrane stavke?</string>
+			<key>other</key>
+			<string>Da li zaista želite da obrišete izabrane stavke?</string>
+		</dict>
+	</dict>
+	<key>items.remove_from_collection_question</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@remove_from_collection_question@</string>
+		<key>remove_from_collection_question</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Da li zaista želite da uklonite izabranu stavku iz ove zbirke?</string>
+			<key>few</key>
+			<string>Da li zaista želite da uklonite izabrane stavke iz ove zbirke?</string>
+			<key>other</key>
+			<string>Da li zaista želite da uklonite izabrane stavke iz ove zbirke?</string>
+		</dict>
+	</dict>
+	<key>items.toolbar_filter</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@toolbar_filter@</string>
+		<key>toolbar_filter</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Filter: %d stavka</string>
+			<key>few</key>
+			<string>Filter: %d stavke</string>
+			<key>other</key>
+			<string>Filter: %d stavki</string>
+		</dict>
+	</dict>
+	<key>pdf.search.matches</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@matches@</string>
+		<key>matches</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Pronađeno je %d podudaranje</string>
+			<key>few</key>
+			<string>Pronađena su %d podudaranja</string>
+			<key>other</key>
+			<string>Pronađeno je %d podudaranja</string>
+		</dict>
+	</dict>
+	<key>settings.storage.files_size_and_unit</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@files@ (%.2f %@)</string>
+		<key>files</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d datoteka</string>
+			<key>few</key>
+			<string>%d datoteke</string>
+			<key>other</key>
+			<string>%d datoteka</string>
+		</dict>
+	</dict>
+	<key>errors.sync_toolbar.errors</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@errors@</string>
+		<key>errors</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d problem</string>
+			<key>few</key>
+			<string>%d problema</string>
+			<key>other</key>
+			<string>%d problema</string>
+		</dict>
+	</dict>
+	<key>tag_picker.tags_selected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@tags_selected@</string>
+		<key>tags_selected</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Izabrana je %d oznaka</string>
+			<key>few</key>
+			<string>Izabrane su %d oznake</string>
+			<key>other</key>
+			<string>Izabrano je %d oznaka</string>
+		</dict>
+	</dict>
+	<key>tag_picker.confirm_deletion</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@confirm_deletion@</string>
+		<key>confirm_deletion</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Da li želite da izbrišete %d automatsku oznaku iz ove biblioteke?
+
+Ova radnja se ne može opozvati.</string>
+			<key>few</key>
+			<string>Da li želite da izbrišete %d automatske oznake iz ove biblioteke?
+
+Ova radnja se ne može opozvati.</string>
+			<key>other</key>
+			<string>Da li želite da izbrišete %d automatskih oznaka iz ove biblioteke?
+
+Ova radnja se ne može opozvati.</string>
+		</dict>
+	</dict>
+	<key>settings.lines_logged</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@lines_logged@</string>
+		<key>lines_logged</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Zabeležen je %d red</string>
+			<key>few</key>
+			<string>Zabeležena su %d reda</string>
+			<key>other</key>
+			<string>Zabeleženo je %d redova</string>
+		</dict>
+	</dict>
+	<key>settings.lines</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@lines@</string>
+		<key>lines</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d red</string>
+			<key>few</key>
+			<string>%d reda</string>
+			<key>other</key>
+			<string>%d redova</string>
+		</dict>
+	</dict>
+	<key>errors.sync_toolbar.webdav_error2</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@webdav_error2@</string>
+		<key>webdav_error2</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Nije moguće izbrisati %d datoteku sa vašeg WebDAV servera</string>
+			<key>few</key>
+			<string>Nije moguće izbrisati %d datoteke sa vašeg WebDAV servera</string>
+			<key>other</key>
+			<string>Nije moguće izbrisati %d datoteka sa vašeg WebDAV servera</string>
+		</dict>
+	</dict>
+	<key>settings.general.after_x_days</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@after_x_days@</string>
+		<key>after_x_days</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Posle %d dana</string>
+			<key>few</key>
+			<string>Posle %d dana</string>
+			<key>other</key>
+			<string>Posle %d dana</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

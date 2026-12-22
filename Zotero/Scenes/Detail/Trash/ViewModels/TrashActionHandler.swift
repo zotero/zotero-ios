@@ -433,15 +433,8 @@ final class TrashActionHandler: BaseItemsActionHandler, ViewModelActionHandler {
 
     private func delete(objects keys: Set<TrashKey>, viewModel: ViewModel<TrashActionHandler>) {
         let (items, collections) = split(keys: keys)
-        var requests: [DbRequest] = []
-        if !items.isEmpty {
-            requests.append(MarkObjectsAsDeletedDbRequest<RItem>(keys: items, libraryId: viewModel.state.library.identifier))
-        }
-        if !collections.isEmpty {
-            requests.append(MarkObjectsAsDeletedDbRequest<RCollection>(keys: collections, libraryId: viewModel.state.library.identifier))
-        }
-
-        perform(writeRequests: requests) { [weak self, weak viewModel] error in
+        let request = MarkTrashedObjectsAsDeletedDbRequest(itemKeys: items, collectionKeys: collections, libraryId: viewModel.state.library.identifier)
+        perform(request: request) { [weak self, weak viewModel] error in
             guard let self, let viewModel, let error else { return }
             DDLogError("TrashActionHandler: can't delete objects - \(error)")
             update(viewModel: viewModel) { state in
