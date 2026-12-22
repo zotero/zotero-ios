@@ -189,7 +189,14 @@ final class ReadAloudHighlighterOverlayView: UIView {
         stack.distribution = .equalSpacing
         if #available(iOS 26.0, *) {
             stack.maximumContentSizeCategory = .extraExtraExtraLarge
+            // In narrow documents all buttons shrink equally.
+            let buttonWidth = deleteButton.widthAnchor.constraint(equalToConstant: 36)
+            buttonWidth.priority = .defaultHigh
+            NSLayoutConstraint.activate([buttonWidth] + stack.arrangedSubviews.dropFirst().map({ $0.widthAnchor.constraint(equalTo: deleteButton.widthAnchor) }))
             for button in stack.arrangedSubviews.compactMap({ $0 as? UIButton }) {
+                button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                button.configuration?.contentInsets.leading = 0
+                button.configuration?.contentInsets.trailing = 0
                 button.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider(circular: true)
             }
         }
