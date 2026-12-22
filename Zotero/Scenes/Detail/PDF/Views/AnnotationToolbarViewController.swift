@@ -148,7 +148,7 @@ class AnnotationToolbarViewController: UIViewController {
 
         func setupSubviews() {
             if #available(iOS 26.0, *) {
-                let effectView = ReaderControlStyle.makeGlassCapsule()
+                let effectView = ReaderControlStyle.makeGlass(corners: .capsule())
                 view.addSubview(effectView)
                 NSLayoutConstraint.activate([
                     effectView.topAnchor.constraint(equalTo: view.topAnchor),
@@ -207,13 +207,9 @@ class AnnotationToolbarViewController: UIViewController {
 
     // MARK: - Public API
 
-    /// Animate the glass material itself. Fading its ancestor interferes with backdrop rendering.
     func setContentVisible(_ visible: Bool) {
         if #available(iOS 26.0, *), let effectView {
-            effectView.contentView.alpha = visible ? 1 : 0
-            if visible != (effectView.effect != nil) {
-                effectView.effect = visible ? UIGlassEffect(style: .regular) : nil
-            }
+            ReaderControlStyle.set(glass: effectView, visible: visible)
         } else {
             view.alpha = visible ? 1 : 0
         }

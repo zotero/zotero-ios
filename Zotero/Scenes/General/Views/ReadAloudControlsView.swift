@@ -219,7 +219,7 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
                 button.largeContentTitle = button.accessibilityLabel
             }
 
-            let playback = ReaderControlStyle.makeGlassCapsule()
+            let playback = ReaderControlStyle.makeGlass(corners: .capsule())
             controls.tintColor = .label
             controls.alignment = .fill
             playback.contentView.addSubview(controls)

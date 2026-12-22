@@ -1322,10 +1322,10 @@ extension PDFReaderViewController: ReadAloudViewDelegate {
         if !animated {
             view.layoutIfNeeded()
         } else {
-            overlay.alpha = 0
+            overlay.setContentVisible(false)
             view.layoutIfNeeded()
             UIView.animate(withDuration: 0.15, delay: 0, options: .curveEaseOut) {
-                overlay.alpha = 1
+                overlay.setContentVisible(true)
             }
         }
 
@@ -1355,7 +1355,7 @@ extension PDFReaderViewController: ReadAloudViewDelegate {
 
     func hideSpeechHighlighterOverlay(_ overlay: ReadAloudHighlighterOverlayView) {
         UIView.animate(withDuration: 0.15, delay: 0, options: .curveEaseIn, animations: {
-            overlay.alpha = 0
+            overlay.setContentVisible(false)
         }, completion: { _ in
             overlay.removeFromSuperview()
         })
