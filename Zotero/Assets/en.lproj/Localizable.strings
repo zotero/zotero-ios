@@ -635,6 +635,7 @@
 "accessibility.speech.pause" = "Pause speaking";
 "accessibility.speech.forward" = "Skip forward";
 "accessibility.speech.backward" = "Skip backward";
+"accessibility.speech.settings" = "Speech settings";
 "accessibility.open_document_accessibility" = "Open accessibility options";
 "accessibility.collections.shown_in_carplay" = "Shown in CarPlay";
 
