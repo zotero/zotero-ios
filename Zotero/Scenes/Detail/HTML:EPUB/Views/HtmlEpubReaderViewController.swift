@@ -1154,18 +1154,24 @@ extension HtmlEpubReaderViewController: ReadAloudViewDelegate {
                 } else {
                     bottomAnchor = view.safeAreaLayoutGuide.bottomAnchor
                 }
+                // The document leaves out the sidebar, and its safe area leaves out side navigation.
+                let visibleArea = (documentController?.view ?? view).safeAreaLayoutGuide
                 NSLayoutConstraint.activate([
-                    overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-                    overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+                    overlay.leadingAnchor.constraint(equalTo: visibleArea.leadingAnchor, constant: 16),
+                    overlay.trailingAnchor.constraint(equalTo: visibleArea.trailingAnchor, constant: -16),
                     overlay.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
                 ])
             } else {
                 let topConstraint = overlay.topAnchor.constraint(equalTo: view.topAnchor, constant: containerTopInset + ReadAloudHighlighterOverlayView.topSpacing)
                 speechHighlighterTopConstraint = topConstraint
+                let minimumWidth = overlay.widthAnchor.constraint(greaterThanOrEqualToConstant: 320)
+                // The document next to the sidebar can be narrower.
+                minimumWidth.priority = .defaultHigh
                 NSLayoutConstraint.activate([
                     topConstraint,
                     overlay.centerXAnchor.constraint(equalTo: documentController?.view.centerXAnchor ?? view.centerXAnchor),
-                    overlay.widthAnchor.constraint(greaterThanOrEqualToConstant: 320),
+                    minimumWidth,
+                    overlay.widthAnchor.constraint(lessThanOrEqualTo: (documentController?.view ?? view).widthAnchor, constant: -32),
                     overlay.widthAnchor.constraint(lessThanOrEqualToConstant: 500)
                 ])
             }
