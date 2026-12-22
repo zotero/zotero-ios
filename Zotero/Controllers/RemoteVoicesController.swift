@@ -16,10 +16,19 @@ final class RemoteVoicesController {
         case noData
     }
 
+    private struct SoundKey: Hashable {
+        let text: String
+        let voiceId: String
+    }
+
     private unowned let apiClient: ApiClient
+    /// URLs of audio files which the server already redirected to. The files are cached by the system (`URLCache`), but the
+    /// request which redirects to them is a POST, which isn't. Accessed only on the main thread.
+    private var soundUrls: [SoundKey: URL]
 
     init(apiClient: ApiClient) {
         self.apiClient = apiClient
+        soundUrls = [:]
     }
 
     func loadVoices() -> Single<(response: VoicesResponse, credits: (standard: Int, premium: Int))> {
@@ -61,18 +70,48 @@ final class RemoteVoicesController {
             .map({ Self.normalizeAudio($0) })
     }
 
+    /// Downloads audio for given text. If it was already downloaded, its file is requested directly, which is usually served from the system cache.
     func downloadSound(forText text: String, voiceId: String) -> Single<Data> {
-        return apiClient
-            .send(request: ReadAloudAudioRequest(voiceId: voiceId, text: text))
-            .flatMap({ (data, _) in
-                if let data = data {
-                    return .just(data)
-                } else {
-                    return .error(Error.noData)
-                }
-            })
+        let key = SoundKey(text: text, voiceId: voiceId)
+        let sound: Single<Data>
+        if let url = soundUrls[key] {
+            sound = downloadFile(from: url)
+                .catch({ [weak self] error in
+                    // The file may not be available on the server anymore, other errors would fail the original request as well.
+                    guard let self, error.unacceptableStatusCode != nil else { return .error(error) }
+                    DDLogWarn("RemoteVoicesController: can't download sound file, requesting it again - \(error)")
+                    soundUrls[key] = nil
+                    return requestSound(for: key)
+                })
+        } else {
+            sound = requestSound(for: key)
+        }
+        return sound
             .map({ try OggOpusConverter.convertToPlayableFormat($0) })
             .map({ Self.normalizeAudio($0) })
+    }
+
+    private func requestSound(for key: SoundKey) -> Single<Data> {
+        let request = ReadAloudAudioRequest(voiceId: key.voiceId, text: key.text)
+        return apiClient
+            .send(request: request)
+            .flatMap({ [weak self] (data, response) in
+                guard let data else { return .error(Error.noData) }
+                // Audio is stored in a separate file, which the server redirects to.
+                if let url = response.url, url.absoluteString != request.debugUrl {
+                    self?.soundUrls[key] = url
+                }
+                return .just(data)
+            })
+    }
+
+    private func downloadFile(from url: URL) -> Single<Data> {
+        return apiClient
+            .send(request: ReadAloudAudioFileRequest(url: url))
+            .flatMap({ (data, _) in
+                guard let data else { return .error(Error.noData) }
+                return .just(data)
+            })
     }
 
     /// Peak-normalizes audio data to a target dB level so all voices play at consistent volume.
