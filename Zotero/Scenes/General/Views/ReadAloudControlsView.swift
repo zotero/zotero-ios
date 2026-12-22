@@ -75,10 +75,7 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
         } else {
             backgroundColor = .systemGray6
         }
-        for case let button as UIButton in controls.arrangedSubviews {
-            let circular = button === controls.backwardButton || button === controls.forwardButton
-            button.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider(circular: circular)
-        }
+        setupPlaybackPointers(controls: controls)
         addSubview(controls)
         let height = controls.heightAnchor.constraint(equalToConstant: 44)
         let width = widthAnchor.constraint(equalToConstant: AnnotationToolbarLayout.playbackLength)
@@ -95,8 +92,15 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
         widthConstraint = width
     }
 
+    private func setupPlaybackPointers(controls: ReadAloudControlsStackView<Delegate>) {
+        for case let button as UIButton in controls.arrangedSubviews {
+            let circular = button === controls.backwardButton || button === controls.forwardButton
+            button.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider(circular: circular)
+        }
+    }
+
     private func setupNavbar(controls: ReadAloudControlsStackView<Delegate>, speechManager: SpeechManager<Delegate>, highlighterAction: (() -> Void)?) {
-        let highlighterButton = createHighlighterButton(action: highlighterAction)
+        let highlighterButton = createHighlighterButton(configuration: .plain(), action: highlighterAction)
         let outerStack = UIStackView(arrangedSubviews: [controls, highlighterButton])
         outerStack.translatesAutoresizingMaskIntoConstraints = false
         outerStack.axis = .horizontal
@@ -125,98 +129,183 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
     }
 
     private func setupBottomToolbar(controls: ReadAloudControlsStackView<Delegate>, speechManager: SpeechManager<Delegate>, settingsMenu: UIMenu, highlighterAction: (() -> Void)?) {
-        let (leftView, settingsBtn, timeButton) = createLeftView(settingsMenu: settingsMenu)
-        let highlighterButton = createHighlighterButton(action: highlighterAction)
-        let outerStack = UIStackView(arrangedSubviews: [leftView, controls, highlighterButton])
-        outerStack.translatesAutoresizingMaskIntoConstraints = false
-        outerStack.axis = .horizontal
-        outerStack.alignment = .center
-        outerStack.distribution = .equalSpacing
-        addSubview(outerStack)
-
-        let height = outerStack.heightAnchor.constraint(equalToConstant: 44)
-        NSLayoutConstraint.activate([
-            height,
-            controls.playButton.widthAnchor.constraint(equalToConstant: 64),
-            controls.pauseButton.widthAnchor.constraint(equalToConstant: 64),
-            controls.progressView.widthAnchor.constraint(equalToConstant: 64),
-            outerStack.topAnchor.constraint(equalTo: topAnchor),
-            outerStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            trailingAnchor.constraint(equalTo: outerStack.trailingAnchor, constant: 16),
-            safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: outerStack.bottomAnchor)
-        ])
-        backgroundColor = Asset.Colors.navbarBackground.color
-        layer.cornerRadius = 0
-        heightConstraint = height
-
-        self.settingsButton = settingsBtn
-        self.remainingTimeButton = timeButton
-        observeRemainingTime(speechManager: speechManager)
-    }
-
-    // MARK: - Left View (Settings Button / Remaining Time)
-
-    private func createLeftView(settingsMenu: UIMenu) -> (UIView, UIButton, UIButton) {
-        let imageConfig = UIImage.SymbolConfiguration(scale: .large)
-
-        // Settings button
-        var config = UIButton.Configuration.plain()
-        config.image = UIImage(systemName: "slider.horizontal.3", withConfiguration: imageConfig)
-        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
-        let settingsButton = UIButton(configuration: config)
-        settingsButton.translatesAutoresizingMaskIntoConstraints = false
-        settingsButton.menu = settingsMenu
-        settingsButton.showsMenuAsPrimaryAction = true
-
-        // Remaining time button. It replaces the settings button when the remaining time is low, so it takes over its
-        // tap area and menu. The clock image and the time are its own configuration content.
-        var timeConfig = UIButton.Configuration.plain()
-        timeConfig.image = UIImage(systemName: "clock", withConfiguration: UIImage.SymbolConfiguration(scale: .small))
-        timeConfig.imagePadding = 4
-        timeConfig.baseForegroundColor = .systemRed
-        timeConfig.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
-        timeConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-            var attributes = attributes
-            attributes.font = .preferredFont(forTextStyle: .caption1)
-            return attributes
+        let (leftView, settingsButton, timeButton) = createLeftView()
+        if #available(iOS 26.0, *) {
+            setupGlass()
+        } else {
+            setupLegacy()
         }
-        let timeButton = UIButton(configuration: timeConfig)
-        timeButton.translatesAutoresizingMaskIntoConstraints = false
-        timeButton.contentHorizontalAlignment = .leading
-        timeButton.menu = settingsMenu
-        timeButton.showsMenuAsPrimaryAction = true
-        timeButton.isHidden = true
+        self.settingsButton = settingsButton
+        remainingTimeButton = timeButton
+        observeRemainingTime(speechManager: speechManager)
 
-        let container = UIView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(settingsButton)
-        container.addSubview(timeButton)
-        NSLayoutConstraint.activate([
-            settingsButton.topAnchor.constraint(equalTo: container.topAnchor),
-            settingsButton.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            settingsButton.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            settingsButton.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            timeButton.topAnchor.constraint(equalTo: container.topAnchor),
-            timeButton.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            timeButton.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            timeButton.bottomAnchor.constraint(equalTo: container.bottomAnchor)
-        ])
+        func createLeftView() -> (UIView, UIButton, UIButton) {
+            let imageConfig = UIImage.SymbolConfiguration(scale: .large)
+            let baseConfig: UIButton.Configuration
+            if #available(iOS 26.0, *) {
+                baseConfig = .glass()
+            } else {
+                baseConfig = .plain()
+            }
 
-        return (container, settingsButton, timeButton)
+            // Settings button
+            var config = baseConfig
+            config.image = UIImage(systemName: "slider.horizontal.3", withConfiguration: imageConfig)
+            config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+            let settingsButton = UIButton(configuration: config)
+            settingsButton.translatesAutoresizingMaskIntoConstraints = false
+            settingsButton.accessibilityLabel = L10n.Accessibility.Speech.settings
+            settingsButton.menu = settingsMenu
+            settingsButton.showsMenuAsPrimaryAction = true
+
+            // Remaining time button. It replaces the settings button when the remaining time is low, so it takes over its
+            // tap area and menu. The clock image and the time are its own configuration content.
+            var timeConfig = baseConfig
+            // Glass buttons don't apply the foreground color to the image.
+            timeConfig.image = UIImage(systemName: "clock", withConfiguration: UIImage.SymbolConfiguration(scale: .small))?
+                .withTintColor(.systemRed, renderingMode: .alwaysOriginal)
+            timeConfig.imagePadding = 4
+            timeConfig.baseForegroundColor = .systemRed
+            timeConfig.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+            timeConfig.titleLineBreakMode = .byTruncatingTail
+            timeConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak self] attributes in
+                var attributes = attributes
+                // The view's traits include its maximum content size.
+                attributes.font = .preferredFont(forTextStyle: .caption1, compatibleWith: self?.traitCollection)
+                return attributes
+            }
+            let timeButton = UIButton(configuration: timeConfig)
+            timeButton.translatesAutoresizingMaskIntoConstraints = false
+            timeButton.contentHorizontalAlignment = .leading
+            timeButton.accessibilityLabel = L10n.Accessibility.Speech.settings
+            timeButton.menu = settingsMenu
+            timeButton.showsMenuAsPrimaryAction = true
+            timeButton.isHidden = true
+
+            let container = UIView()
+            container.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(settingsButton)
+            container.addSubview(timeButton)
+            NSLayoutConstraint.activate([
+                settingsButton.topAnchor.constraint(equalTo: container.topAnchor),
+                settingsButton.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                settingsButton.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                settingsButton.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+                timeButton.topAnchor.constraint(equalTo: container.topAnchor),
+                timeButton.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                timeButton.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                timeButton.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+            ])
+
+            return (container, settingsButton, timeButton)
+        }
+
+        @available(iOS 26.0, *)
+        func setupGlass() {
+            let highlighterButton = createHighlighterButton(configuration: .glass(), action: highlighterAction)
+            settingsButton.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider(circular: true)
+            timeButton.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider()
+            timeButton.contentHorizontalAlignment = .center
+            timeButton.configuration?.contentInsets.leading = 4
+            timeButton.configuration?.contentInsets.trailing = 4
+            highlighterButton.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider(circular: true)
+            setupPlaybackPointers(controls: controls)
+
+            // Larger symbols don't fit the fixed-height glass, so the Large Content Viewer shows them enlarged instead.
+            maximumContentSizeCategory = .extraExtraExtraLarge
+            addInteraction(UILargeContentViewerInteraction())
+            for button in [settingsButton, timeButton, highlighterButton] + controls.arrangedSubviews.compactMap({ $0 as? UIButton }) {
+                button.showsLargeContentViewer = true
+                button.largeContentTitle = button.accessibilityLabel
+            }
+
+            let playback = ReaderControlStyle.makeGlassCapsule()
+            controls.tintColor = .label
+            controls.alignment = .fill
+            playback.contentView.addSubview(controls)
+            addSubview(leftView)
+            addSubview(playback)
+            addSubview(highlighterButton)
+
+            let height: CGFloat = 48
+            let margin: CGFloat = 28
+            let minimumSpacing: CGFloat = 8
+            let safeArea = safeAreaLayoutGuide
+            // In narrow readers the margins shrink first, then playback. The remaining time always fits.
+            let leading = leftView.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: margin)
+            leading.priority = .defaultHigh
+            let trailing = safeArea.trailingAnchor.constraint(equalTo: highlighterButton.trailingAnchor, constant: margin)
+            trailing.priority = .defaultHigh
+            let playbackWidth = playback.widthAnchor.constraint(equalToConstant: 168)
+            playbackWidth.priority = .defaultHigh + 1
+            timeButton.setContentCompressionResistancePriority(.defaultHigh + 2, for: .horizontal)
+            // The controls also stay clear of the edge when there's no bottom safe area.
+            let bottom = safeArea.bottomAnchor.constraint(equalTo: playback.bottomAnchor)
+            bottom.priority = UILayoutPriority(999)
+
+            NSLayoutConstraint.activate([
+                playback.topAnchor.constraint(equalTo: topAnchor),
+                playback.heightAnchor.constraint(equalToConstant: height),
+                playback.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
+                playbackWidth,
+                bottom,
+                bottomAnchor.constraint(greaterThanOrEqualTo: playback.bottomAnchor, constant: 12),
+
+                leftView.centerYAnchor.constraint(equalTo: playback.centerYAnchor),
+                leftView.heightAnchor.constraint(equalToConstant: height),
+                leftView.widthAnchor.constraint(greaterThanOrEqualToConstant: height),
+                leading,
+                leftView.leadingAnchor.constraint(greaterThanOrEqualTo: safeArea.leadingAnchor, constant: minimumSpacing),
+                playback.leadingAnchor.constraint(greaterThanOrEqualTo: leftView.trailingAnchor, constant: minimumSpacing),
+
+                highlighterButton.centerYAnchor.constraint(equalTo: playback.centerYAnchor),
+                highlighterButton.heightAnchor.constraint(equalToConstant: height),
+                highlighterButton.widthAnchor.constraint(equalToConstant: height),
+                trailing,
+                safeArea.trailingAnchor.constraint(greaterThanOrEqualTo: highlighterButton.trailingAnchor, constant: minimumSpacing),
+                highlighterButton.leadingAnchor.constraint(greaterThanOrEqualTo: playback.trailingAnchor, constant: minimumSpacing),
+
+                controls.topAnchor.constraint(equalTo: playback.contentView.topAnchor),
+                controls.bottomAnchor.constraint(equalTo: playback.contentView.bottomAnchor),
+                controls.leadingAnchor.constraint(equalTo: playback.contentView.leadingAnchor),
+                controls.trailingAnchor.constraint(equalTo: playback.contentView.trailingAnchor)
+            ])
+        }
+
+        func setupLegacy() {
+            let outerStack = UIStackView(arrangedSubviews: [leftView, controls, createHighlighterButton(configuration: .plain(), action: highlighterAction)])
+            outerStack.translatesAutoresizingMaskIntoConstraints = false
+            outerStack.axis = .horizontal
+            outerStack.alignment = .center
+            outerStack.distribution = .equalSpacing
+            addSubview(outerStack)
+
+            let height = outerStack.heightAnchor.constraint(equalToConstant: 44)
+            NSLayoutConstraint.activate([
+                height,
+                controls.playButton.widthAnchor.constraint(equalToConstant: 64),
+                controls.pauseButton.widthAnchor.constraint(equalToConstant: 64),
+                controls.progressView.widthAnchor.constraint(equalToConstant: 64),
+                outerStack.topAnchor.constraint(equalTo: topAnchor),
+                outerStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+                trailingAnchor.constraint(equalTo: outerStack.trailingAnchor, constant: 16),
+                safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: outerStack.bottomAnchor)
+            ])
+            backgroundColor = Asset.Colors.navbarBackground.color
+            layer.cornerRadius = 0
+            heightConstraint = height
+        }
     }
 
     // MARK: - Highlighter Button
 
-    private func createHighlighterButton(action: (() -> Void)? = nil) -> UIButton {
-        let imageConfig = UIImage.SymbolConfiguration(scale: .large)
-        var config = UIButton.Configuration.plain()
-        config.image = UIImage(systemName: "highlighter", withConfiguration: imageConfig)
+    private func createHighlighterButton(configuration: UIButton.Configuration, action: (() -> Void)?) -> UIButton {
+        var config = configuration
+        config.image = UIImage(systemName: "highlighter", withConfiguration: UIImage.SymbolConfiguration(scale: .large))
         config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
-        let button = UIButton(configuration: config)
+        let button = UIButton(configuration: config, primaryAction: UIAction { _ in action?() })
         button.translatesAutoresizingMaskIntoConstraints = false
-        if let action {
-            button.addAction(UIAction(handler: { _ in action() }), for: .touchUpInside)
-        }
+        button.accessibilityLabel = L10n.Pdf.highlight
         return button
     }
 
@@ -235,10 +324,15 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
         guard let remainingTime, RemainingTimeFormatter.isWarning(remainingTime) else {
             settingsButton?.isHidden = false
             remainingTimeButton?.isHidden = true
+            // The hidden button shares its width with the settings button.
+            remainingTimeButton?.configuration?.title = nil
             return
         }
         settingsButton?.isHidden = true
         remainingTimeButton?.isHidden = false
-        remainingTimeButton?.configuration?.title = RemainingTimeFormatter.formatted(remainingTime)
+        let time = RemainingTimeFormatter.formatted(remainingTime)
+        remainingTimeButton?.configuration?.title = time
+        remainingTimeButton?.accessibilityValue = time
+        remainingTimeButton?.largeContentTitle = time
     }
 }
