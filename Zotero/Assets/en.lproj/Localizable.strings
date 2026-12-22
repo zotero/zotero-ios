@@ -636,6 +636,11 @@
 "accessibility.speech.forward" = "Skip forward";
 "accessibility.speech.backward" = "Skip backward";
 "accessibility.speech.settings" = "Speech settings";
+"accessibility.speech.move_highlight_backward" = "Move highlight backward";
+"accessibility.speech.move_highlight_forward" = "Move highlight forward";
+"accessibility.speech.extend_highlight_backward" = "Extend highlight backward";
+"accessibility.speech.extend_highlight_forward" = "Extend highlight forward";
+"accessibility.speech.annotation_style" = "Annotation style";
 "accessibility.open_document_accessibility" = "Open accessibility options";
 "accessibility.collections.shown_in_carplay" = "Shown in CarPlay";
 
