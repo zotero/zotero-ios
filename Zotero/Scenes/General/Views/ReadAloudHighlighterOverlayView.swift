@@ -175,11 +175,11 @@ final class ReadAloudHighlighterOverlayView: UIView {
     private func createButtonStack() -> UIStackView {
         let imageConfig = UIImage.SymbolConfiguration(scale: .large)
 
-        let deleteButton = createButton(systemName: "trash", config: imageConfig, tintColor: .systemRed) { [weak self] in self?.deleteAction?() }
-        let skipBackwardButton = createButton(systemName: "arrow.left.to.line", config: imageConfig) { [weak self] in self?.skipBackwardAction?() }
-        let backwardButton = createButton(systemName: "arrow.left", config: imageConfig) { [weak self] in self?.backwardAction?() }
-        let forwardButton = createButton(systemName: "arrow.right", config: imageConfig) { [weak self] in self?.forwardAction?() }
-        let skipForwardButton = createButton(systemName: "arrow.right.to.line", config: imageConfig) { [weak self] in self?.skipForwardAction?() }
+        let deleteButton = createButton(systemName: "trash", label: L10n.delete, config: imageConfig, tintColor: .systemRed) { [weak self] in self?.deleteAction?() }
+        let skipBackwardButton = createButton(systemName: "arrow.left.to.line", label: L10n.Accessibility.Speech.extendHighlightBackward, config: imageConfig) { [weak self] in self?.skipBackwardAction?() }
+        let backwardButton = createButton(systemName: "arrow.left", label: L10n.Accessibility.Speech.moveHighlightBackward, config: imageConfig) { [weak self] in self?.backwardAction?() }
+        let forwardButton = createButton(systemName: "arrow.right", label: L10n.Accessibility.Speech.moveHighlightForward, config: imageConfig) { [weak self] in self?.forwardAction?() }
+        let skipForwardButton = createButton(systemName: "arrow.right.to.line", label: L10n.Accessibility.Speech.extendHighlightForward, config: imageConfig) { [weak self] in self?.skipForwardAction?() }
         let colorButton = createColorButton()
 
         let stack = UIStackView(arrangedSubviews: [deleteButton, skipBackwardButton, backwardButton, forwardButton, skipForwardButton, colorButton])
@@ -189,6 +189,7 @@ final class ReadAloudHighlighterOverlayView: UIView {
         stack.distribution = .equalSpacing
         if #available(iOS 26.0, *) {
             stack.maximumContentSizeCategory = .extraExtraExtraLarge
+            stack.addInteraction(UILargeContentViewerInteraction())
             // In narrow documents all buttons shrink equally.
             let buttonWidth = deleteButton.widthAnchor.constraint(equalToConstant: 36)
             buttonWidth.priority = .defaultHigh
@@ -198,6 +199,8 @@ final class ReadAloudHighlighterOverlayView: UIView {
                 button.configuration?.contentInsets.leading = 0
                 button.configuration?.contentInsets.trailing = 0
                 button.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider(circular: true)
+                button.showsLargeContentViewer = true
+                button.largeContentTitle = button.accessibilityLabel
             }
         }
         return stack
@@ -205,6 +208,7 @@ final class ReadAloudHighlighterOverlayView: UIView {
 
     private func createButton(
         systemName: String,
+        label: String,
         config: UIImage.SymbolConfiguration,
         tintColor: UIColor? = nil,
         action: @escaping () -> Void
@@ -221,6 +225,7 @@ final class ReadAloudHighlighterOverlayView: UIView {
         buttonConfig.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
         let button = UIButton(configuration: buttonConfig)
         button.translatesAutoresizingMaskIntoConstraints = false
+        button.accessibilityLabel = label
         button.addAction(UIAction(handler: { _ in action() }), for: .touchUpInside)
         return button
     }
@@ -232,6 +237,8 @@ final class ReadAloudHighlighterOverlayView: UIView {
         config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
         let button = MenuTrackingButton(configuration: config)
         button.translatesAutoresizingMaskIntoConstraints = false
+        button.accessibilityLabel = L10n.Accessibility.Speech.annotationStyle
+        button.accessibilityValue = annotationStyleDescription
         button.menu = buildMenu()
         button.showsMenuAsPrimaryAction = true
         button.menuWillPresent = { [weak self] in self?.onMenuPresented?() }
@@ -324,6 +331,11 @@ final class ReadAloudHighlighterOverlayView: UIView {
         config.image = selectedAnnotationTool.image.withRenderingMode(.alwaysTemplate)
         config.baseForegroundColor = UIColor(hex: selectedColor)
         colorButton?.configuration = config
+        colorButton?.accessibilityValue = annotationStyleDescription
+    }
+
+    private var annotationStyleDescription: String {
+        return [selectedAnnotationTool.name, AnnotationsConfig.colorNames[selectedColor]].compactMap({ $0 }).joined(separator: ", ")
     }
 
     private func colorSwatchImage(for hex: String) -> UIImage {
