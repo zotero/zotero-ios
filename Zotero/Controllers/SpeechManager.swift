@@ -1350,6 +1350,9 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
             }
             navigate(pending.direction, by: .sentence, manager: self)
         }
+        // This tap moves to another position after the multi-tap window, so the current one (including the one just flushed
+        // above) doesn't need to be spoken anymore.
+        processor.cancelNavigationSpeech()
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             pendingNavigation = nil
@@ -1419,7 +1422,7 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
         DDLogInfo("SpeechManager: move to paragraph \(index), offset \(offset)")
         moveTo(paragraphIndex: index, offset: offset)
         if !state.value.isPaused {
-            startSpeaking(paragraphIndex: index, offset: offset, reportPageChange: false)
+            startSpeaking(paragraphIndex: index, offset: offset, reportPageChange: false, isNavigation: true)
         }
         delegate?.focusPage(paragraphs[index].page)
 
@@ -1486,7 +1489,8 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
         delegate?.readAloudHighlightChanged(position: highlightPosition(paragraph: paragraph, highlightRange: highlightRange), pageIndex: paragraph.page)
     }
 
-    private func startSpeaking(paragraphIndex index: Int, offset: Int = 0, reportPageChange: Bool) {
+    /// - parameter isNavigation: Indicates whether the user moved to the paragraph with forward/backward navigation.
+    private func startSpeaking(paragraphIndex index: Int, offset: Int = 0, reportPageChange: Bool, isNavigation: Bool = false) {
         isPausedBeforePlayback = false
         guard index < paragraphs.count else {
             stop()
@@ -1501,7 +1505,7 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
             delegate?.moved(to: paragraph.page, from: previousPage)
         }
         currentSpeakingPage = paragraph.page
-        processor.speak(segments: segments(forPage: paragraph.page), startPageTextOffset: paragraph.pageOffset + offset)
+        processor.speak(segments: segments(forPage: paragraph.page), startPageTextOffset: paragraph.pageOffset + offset, isNavigation: isNavigation)
     }
 
     private func currentPage(ofParagraph index: Int?) -> Delegate.Index? {
@@ -1568,11 +1572,15 @@ private protocol VoiceProcessor {
     func verifyPlaybackAllowed(completion: @escaping (SpeechState.OutOfCreditsReason?) -> Void)
     /// Starts speaking the page's `segments` (paragraphs, each with its page-text offset) from `startPageTextOffset`
     /// (a character offset within the page's readable text). The local voice speaks one segment per utterance;
-    /// the remote voice reads them segment by segment.
-    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int)
+    /// the remote voice reads them segment by segment. `isNavigation` indicates forward/backward navigation, which the
+    /// user may repeat right away, so the remote voice waits for it to settle.
+    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int, isNavigation: Bool)
     func pause()
     func resume()
     func stop()
+    /// Cancels speech which waits for navigation to settle. Called on each forward/backward tap, since the navigation itself
+    /// may be delayed. It always continues with `speak` or `stop`, unless paused.
+    func cancelNavigationSpeech()
     /// Called when the speech position changes while paused (e.g., via forward/backward navigation).
     /// The processor should invalidate current playback state so that resume() starts from the new position.
     func invalidateCurrentPlayback()
@@ -1582,6 +1590,9 @@ extension VoiceProcessor {
     var language: String {
         return preferredLanguage ?? detectedLanguage ?? "en"
     }
+
+    /// Local voices don't wait for navigation to settle.
+    func cancelNavigationSpeech() {}
 
     /// Local voices are free, so playback can always start.
     func verifyPlaybackAllowed(completion: @escaping (SpeechState.OutOfCreditsReason?) -> Void) {
@@ -1655,7 +1666,7 @@ private final class LocalVoiceProcessor: NSObject, VoiceProcessor {
         synthesizer.delegate = self
     }
 
-    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int) {
+    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int, isNavigation: Bool) {
         currentUtterance = nil
         if synthesizer.isSpeaking || synthesizer.isPaused {
             synthesizer.stopSpeaking(at: .immediate)
@@ -1745,7 +1756,7 @@ private final class LocalVoiceProcessor: NSObject, VoiceProcessor {
         if synthesizer.isSpeaking {
             synthesizer.pauseSpeaking(at: .immediate)
         }
-        speak(segments: segments, startPageTextOffset: speechRange.location)
+        speak(segments: segments, startPageTextOffset: speechRange.location, isNavigation: false)
     }
 
     private func continueWithNextParagraph() {
@@ -1838,6 +1849,8 @@ private final class RemoteVoiceProcessor: NSObject, VoiceProcessor {
 
     /// Number of segments to keep preloaded ahead of current playback
     private static let preloadAheadCount = 2
+    /// Time without another forward/backward navigation after which the segment at the new position is spoken
+    private static let navigationDebounceInterval: TimeInterval = 0.25
     /// Interval for polling remaining credits from the server
     private static let creditPollInterval: TimeInterval = 60
 
@@ -1929,7 +1942,7 @@ private final class RemoteVoiceProcessor: NSObject, VoiceProcessor {
             .map({ VoiceUtility.findRemoteVoice(for: language, tier: .standard, response: $0) })
     }
 
-    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int) {
+    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int, isNavigation: Bool) {
         // Immediate: stop current playback and update state
         if self.segments.map(\.text) != segments.map(\.text) || startPageTextOffset != 0 {
             stopPreloadingAndClearCache()
@@ -1954,19 +1967,20 @@ private final class RemoteVoiceProcessor: NSObject, VoiceProcessor {
             delegate.state.accept(.loading)
         }
 
-        // If the voice is not known yet, start loading immediately so that there is no unnecessary delay
-        if voice == nil {
+        // Start immediately so that there is no unnecessary delay, unless the user is navigating. If the voice is not known
+        // yet, it's loaded immediately in any case.
+        guard isNavigation, voice != nil else {
             loadVoiceAndStartSpeaking(startIndex: startPageTextOffset, processor: self)
             return
         }
 
-        // Debounce segment download so rapid forward/backward taps don't trigger multiple network requests
+        // Debounce navigation so rapid forward/backward taps don't trigger multiple network requests
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             loadVoiceAndStartSpeaking(startIndex: startPageTextOffset, processor: self)
         }
         debouncedSpeakWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: workItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.navigationDebounceInterval, execute: workItem)
 
         // The debounced work item above is stored by the processor, so this takes the processor rather than capturing
         // it — capturing would keep the processor alive until the item fires.
@@ -2040,7 +2054,7 @@ private final class RemoteVoiceProcessor: NSObject, VoiceProcessor {
             startSpeaking(startIndex: startIndex, voice: voice)
         } else {
             // Paused before the voice loaded.
-            speak(segments: segments, startPageTextOffset: startIndex)
+            speak(segments: segments, startPageTextOffset: startIndex, isNavigation: false)
         }
     }
 
@@ -2048,6 +2062,11 @@ private final class RemoteVoiceProcessor: NSObject, VoiceProcessor {
         // Cancels voice, credit and segment requests (including preloading) before the stop is reported.
         disposeBag = DisposeBag()
         finishSpeaking()
+    }
+
+    func cancelNavigationSpeech() {
+        debouncedSpeakWorkItem?.cancel()
+        debouncedSpeakWorkItem = nil
     }
 
     func invalidateCurrentPlayback() {
