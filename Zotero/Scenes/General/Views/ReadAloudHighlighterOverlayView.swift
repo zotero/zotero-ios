@@ -11,6 +11,7 @@ import UIKit
 final class ReadAloudHighlighterOverlayView: UIView {
     static let topSpacing: CGFloat = 20
 
+    private weak var effectView: UIVisualEffectView?
     private weak var textLabel: UILabel?
     private weak var textContainer: UIView?
     private weak var colorButton: UIButton?
@@ -45,6 +46,14 @@ final class ReadAloudHighlighterOverlayView: UIView {
         updateTextPreviewAppearance()
     }
 
+    func setContentVisible(_ visible: Bool) {
+        if #available(iOS 26.0, *), let effectView {
+            ReaderControlStyle.set(glass: effectView, visible: visible)
+        } else {
+            alpha = visible ? 1 : 0
+        }
+    }
+
     // MARK: - Programmatic Updates
 
     func selectAnnotationTool(_ tool: AnnotationTool) {
@@ -63,20 +72,38 @@ final class ReadAloudHighlighterOverlayView: UIView {
     // MARK: - Setup
 
     private func setup(isCompact: Bool) {
-        backgroundColor = .systemBackground
-        layer.cornerRadius = 13
-        layer.masksToBounds = true
-        layer.borderWidth = 1 / UIScreen.main.scale
-        layer.borderColor = UIColor.separator.cgColor
+        let contentView: UIView
+        let separatorInset: CGFloat
+        if #available(iOS 26.0, *) {
+            let effectView = ReaderControlStyle.makeGlass(corners: .corners(radius: .fixed(16)))
+            addSubview(effectView)
+            NSLayoutConstraint.activate([
+                effectView.topAnchor.constraint(equalTo: topAnchor),
+                effectView.leadingAnchor.constraint(equalTo: leadingAnchor),
+                trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
+                bottomAnchor.constraint(equalTo: effectView.bottomAnchor)
+            ])
+            self.effectView = effectView
+            contentView = effectView.contentView
+            separatorInset = 16
+        } else {
+            backgroundColor = .systemBackground
+            layer.cornerRadius = 13
+            layer.masksToBounds = true
+            layer.borderWidth = 1 / UIScreen.main.scale
+            layer.borderColor = UIColor.separator.cgColor
+            contentView = self
+            separatorInset = 0
+        }
 
         let textLabel = createTextLabel()
         let textContainer = createTextContainer(textLabel: textLabel)
         let separator = createSeparator()
         let buttonStack = createButtonStack()
 
-        addSubview(textContainer)
-        addSubview(separator)
-        addSubview(buttonStack)
+        contentView.addSubview(textContainer)
+        contentView.addSubview(separator)
+        contentView.addSubview(buttonStack)
 
         if isCompact {
             // Compact: text on top, controls on bottom
@@ -85,8 +112,8 @@ final class ReadAloudHighlighterOverlayView: UIView {
                 textContainer.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
                 trailingAnchor.constraint(equalTo: textContainer.trailingAnchor, constant: 12),
                 separator.topAnchor.constraint(equalTo: textContainer.bottomAnchor, constant: 12),
-                separator.leadingAnchor.constraint(equalTo: leadingAnchor),
-                separator.trailingAnchor.constraint(equalTo: trailingAnchor),
+                separator.leadingAnchor.constraint(equalTo: leadingAnchor, constant: separatorInset),
+                trailingAnchor.constraint(equalTo: separator.trailingAnchor, constant: separatorInset),
                 separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
                 buttonStack.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 4),
                 buttonStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
@@ -100,8 +127,8 @@ final class ReadAloudHighlighterOverlayView: UIView {
                 buttonStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
                 trailingAnchor.constraint(equalTo: buttonStack.trailingAnchor, constant: 8),
                 separator.topAnchor.constraint(equalTo: buttonStack.bottomAnchor, constant: 4),
-                separator.leadingAnchor.constraint(equalTo: leadingAnchor),
-                separator.trailingAnchor.constraint(equalTo: trailingAnchor),
+                separator.leadingAnchor.constraint(equalTo: leadingAnchor, constant: separatorInset),
+                trailingAnchor.constraint(equalTo: separator.trailingAnchor, constant: separatorInset),
                 separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
                 textContainer.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 12),
                 textContainer.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
@@ -160,18 +187,30 @@ final class ReadAloudHighlighterOverlayView: UIView {
         stack.axis = .horizontal
         stack.alignment = .center
         stack.distribution = .equalSpacing
+        if #available(iOS 26.0, *) {
+            stack.maximumContentSizeCategory = .extraExtraExtraLarge
+            for button in stack.arrangedSubviews.compactMap({ $0 as? UIButton }) {
+                button.pointerStyleProvider = ReaderControlStyle.pointerStyleProvider(circular: true)
+            }
+        }
         return stack
     }
 
     private func createButton(
         systemName: String,
         config: UIImage.SymbolConfiguration,
-        tintColor: UIColor = Asset.Colors.zoteroBlueWithDarkMode.color,
+        tintColor: UIColor? = nil,
         action: @escaping () -> Void
     ) -> UIButton {
         var buttonConfig = UIButton.Configuration.plain()
         buttonConfig.image = UIImage(systemName: systemName, withConfiguration: config)
-        buttonConfig.baseForegroundColor = tintColor
+        if let tintColor {
+            buttonConfig.baseForegroundColor = tintColor
+        } else if #available(iOS 26.0, *) {
+            buttonConfig.baseForegroundColor = .label
+        } else {
+            buttonConfig.baseForegroundColor = Asset.Colors.zoteroBlueWithDarkMode.color
+        }
         buttonConfig.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
         let button = UIButton(configuration: buttonConfig)
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -263,7 +302,8 @@ final class ReadAloudHighlighterOverlayView: UIView {
                     .underlineStyle: NSUnderlineStyle.thick.rawValue,
                     .underlineColor: color,
                     .font: UIFont.preferredFont(forTextStyle: .body),
-                    .foregroundColor: UIColor.label
+                    // Glass redraws text in the system label color, which also discards the underline color.
+                    .foregroundColor: UIColor { UIColor.label.resolvedColor(with: $0) }
                 ]
             )
 

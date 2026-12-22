@@ -10,11 +10,21 @@ import UIKit
 enum ReaderControlStyle {
     @available(iOS 26.0, *)
     @MainActor
-    static func makeGlassCapsule() -> UIVisualEffectView {
+    static func makeGlass(corners: UICornerConfiguration) -> UIVisualEffectView {
         let effectView = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
-        effectView.cornerConfiguration = .capsule()
+        effectView.cornerConfiguration = corners
         effectView.translatesAutoresizingMaskIntoConstraints = false
         return effectView
+    }
+
+    /// Animate the glass material itself. Fading its ancestor interferes with backdrop rendering.
+    @available(iOS 26.0, *)
+    @MainActor
+    static func set(glass effectView: UIVisualEffectView, visible: Bool) {
+        effectView.contentView.alpha = visible ? 1 : 0
+        if visible != (effectView.effect != nil) {
+            effectView.effect = visible ? UIGlassEffect(style: .regular) : nil
+        }
     }
 
     static func pointerStyleProvider(circular: Bool = false) -> UIButton.PointerStyleProvider {
