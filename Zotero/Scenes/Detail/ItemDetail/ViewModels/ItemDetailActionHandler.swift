@@ -134,7 +134,7 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         case .toggleAbstractDetailCollapsed:
             self.update(viewModel: viewModel) { state in
                 state.abstractCollapsed = !state.abstractCollapsed
-                state.reload = .section(.abstract)
+                state.reload = .rows([.abstract])
             }
 
         case .deleteTag(let tag):
