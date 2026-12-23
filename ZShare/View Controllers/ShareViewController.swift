@@ -514,6 +514,9 @@ final class ShareViewController: UIViewController {
         case .downloadFailed:
             return L10n.Errors.Shareext.downloadFailed
 
+        case .snapshotFailed:
+            return L10n.Errors.Shareext.snapshotFailed
+
         case .itemsNotFound:
             return L10n.Errors.Shareext.itemsNotFound
 
@@ -797,7 +800,7 @@ final class ShareViewController: UIViewController {
         )
         recognizerController.webViewProvider = self
 
-        return ExtensionViewModel(
+        let viewModel = ExtensionViewModel(
             webView: webView,
             apiClient: apiClient,
             attachmentDownloader: attachmentDownloader,
@@ -812,6 +815,8 @@ final class ShareViewController: UIViewController {
             translatorsController: translatorsController,
             recognizerController: recognizerController
         )
+        viewModel.webViewProvider = self
+        return viewModel
     }
 }
 
