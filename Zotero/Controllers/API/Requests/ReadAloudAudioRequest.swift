@@ -31,6 +31,31 @@ struct ReadAloudAudioRequest: ApiRequest {
     }
 }
 
+/// Requests an audio file which `ReadAloudAudioRequest` was redirected to.
+struct ReadAloudAudioFileRequest: ApiRequest {
+    let url: URL
+
+    var endpoint: ApiEndpoint {
+        return .other(url)
+    }
+
+    var httpMethod: ApiHttpMethod {
+        return .get
+    }
+
+    var encoding: ApiParameterEncoding {
+        return .url
+    }
+
+    var parameters: [String: Any]? {
+        return nil
+    }
+
+    var headers: [String: String]? {
+        return nil
+    }
+}
+
 struct ReadAloudSampleRequest: ApiRequest {
     let voiceId: String
 
