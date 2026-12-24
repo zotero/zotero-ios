@@ -99,5 +99,81 @@ final class DateParserSpec: QuickSpec {
                 expect(date?.order).to(equal("dmy"))
             }
         }
+
+        describe("a special date value") {
+            it("should be converted to local date") {
+                let calendar = Calendar(identifier: .gregorian)
+                for (text, dayOffset) in [("yesterday", -1), ("today", 0), (" Tomorrow ", 1)] {
+                    let components = calendar.dateComponents([.year, .month, .day], from: calendar.date(byAdding: .day, value: dayOffset, to: Date())!)
+                    let expected = String(format: "%04d-%02d-%02d", components.year!, components.month!, components.day!)
+                    expect(ItemDetailDataCreator.dateFromSpecialValue(text)).to(equal(expected))
+                }
+            }
+
+            it("should ignore other text") {
+                for text in ["", "toda", "today or later", "2026", "now"] {
+                    expect(ItemDetailDataCreator.dateFromSpecialValue(text)).to(beNil())
+                }
+            }
+        }
+
+        describe("an access date") {
+            let parser = DateParser()
+
+            func accessDate(_ text: String) -> String? {
+                return ItemDetailDataCreator.accessDate(from: text, dateParser: parser)
+            }
+
+            it("should keep date without time") {
+                expect(accessDate("2026-12-24")).to(equal("2026-12-24"))
+                expect(accessDate(" 2026-12-24 ")).to(equal("2026-12-24"))
+            }
+
+            it("should convert other date formats to date without time") {
+                expect(accessDate("24 December 2026")).to(equal("2026-12-24"))
+            }
+
+            it("should keep ISO 8601 date with time") {
+                expect(accessDate("2026-12-24T10:30:45Z")).to(equal("2026-12-24T10:30:45Z"))
+                expect(accessDate("2026-12-24T10:30:45+02:00")).to(equal("2026-12-24T08:30:45Z"))
+            }
+
+            it("should read time without time zone as local") {
+                let calendar = Calendar(identifier: .gregorian)
+                let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 10, minute: 30))!
+                let expected = Formatter.iso8601.string(from: date)
+                expect(accessDate("2026-12-24 10:30:00")).to(equal(expected))
+                expect(accessDate("2026-12-24 10:30")).to(equal(expected))
+                expect(accessDate("2026-12-24T10:30:00")).to(equal(expected))
+            }
+
+            it("should accept hours with a single digit") {
+                let calendar = Calendar(identifier: .gregorian)
+                let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 2, minute: 30))!
+                let expected = Formatter.iso8601.string(from: date)
+                expect(accessDate("2026-12-24 2:30:00")).to(equal(expected))
+                expect(accessDate("2026-12-24 2:30")).to(equal(expected))
+            }
+
+            it("should convert today to local date") {
+                let components = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
+                expect(accessDate("Today")).to(equal(String(format: "%04d-%02d-%02d", components.year!, components.month!, components.day!)))
+            }
+
+            it("should allow empty value") {
+                expect(accessDate("")).to(equal(""))
+            }
+
+            it("should reject incomplete and invalid dates") {
+                for text in ["2", "2026", "2026-02-30", "026-12-24 10:30:45", "hello"] {
+                    expect(accessDate(text)).to(beNil())
+                }
+            }
+
+            it("should show the same date and time which was entered") {
+                let value = accessDate("2026-12-24 10:30:45")!
+                expect(ItemDetailDataCreator.accessDateAdditionalInfo(for: value)?[.formattedEditDate]).to(equal("2026-12-24 10:30:45"))
+            }
+        }
     }
 }

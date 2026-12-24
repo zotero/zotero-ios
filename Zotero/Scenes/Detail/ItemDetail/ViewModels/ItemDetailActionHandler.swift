@@ -122,6 +122,9 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         case .setFieldValue(let id, let value):
             self.setField(value: value, for: id, in: viewModel)
 
+        case .endFieldEditing(let ids):
+            endFieldEditing(ids: ids, in: viewModel)
+
         case .updateDownload(let update):
             self.process(downloadUpdate: update, in: viewModel)
 
@@ -708,6 +711,8 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
     }
 
     private func endEditing(in viewModel: ViewModel<ItemDetailActionHandler>) {
+        endFieldEditing(ids: Array(viewModel.state.data.fields.keys), in: viewModel)
+
         switch viewModel.state.type {
         case .creation, .duplication:
             endEditing(state: viewModel.state, isSaving: true)
@@ -805,6 +810,9 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
     }
 
     private func changeType(to newType: String, in viewModel: ViewModel<ItemDetailActionHandler>) {
+        // All field values are stored when type changes, so make sure that dates are valid.
+        endFieldEditing(ids: Array(viewModel.state.data.fields.keys), in: viewModel)
+
         let itemData: ItemDetailState.Data
         do {
             itemData = try data(for: newType, from: viewModel.state.data)
@@ -965,19 +973,12 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         field.isTappable = ItemDetailDataCreator.isTappable(key: field.key, value: field.value, urlDetector: urlDetector, doiDetector: FieldKeys.Item.isDoi)
 
         // If a date field has it's value edited, update only additional info here, as the user may still be typing.
-        // Date and accessed date field values may be modified when the delayed items field edit takes place.
-        switch (field.key, field.baseField) {
-        case (FieldKeys.Item.date, _), (_, FieldKeys.Item.date):
-            if let order = dateParser.parse(string: field.value)?.orderWithSpaces {
-                var info = field.additionalInfo ?? [:]
-                info[.dateOrder] = order
-                field.additionalInfo = info
-            } else {
-                field.additionalInfo = nil
-            }
-
-        default:
-            break
+        // The value itself may be modified when its editing ends.
+        if field.key == FieldKeys.Item.accessDate {
+            // Formatted values belong to the previous value. If they were kept, they would be shown instead of the edited text.
+            field.additionalInfo = nil
+        } else if field.isDate {
+            field.additionalInfo = dateParser.parse(string: field.value).map({ [.dateOrder: $0.orderWithSpaces] })
         }
 
         guard previousField != field else { return }
@@ -987,7 +988,71 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
             state.reload = .row(.field(key: field.key, multiline: (field.id == FieldKeys.Item.extra)))
         }
 
+        // Access date is validated and stored when its editing ends, see `endFieldEditing(ids:in:)`.
+        guard field.key != FieldKeys.Item.accessDate else { return }
+        // Known issue: special date values, e.g. "today", are stored as text until editing of the field ends. If the app is terminated before that, the text stays in the database and is not converted
+        // later, because it's not known which day it meant.
         delayItemFieldsEdit(fieldValues: [KeyBaseKeyPair(key: field.key, baseKey: field.baseField): field.value], in: viewModel)
+    }
+
+    /// Processes values which can be modified only when their editing ends. Fields which were not edited are ignored.
+    private func endFieldEditing(ids: [String], in viewModel: ViewModel<ItemDetailActionHandler>) {
+        for id in ids {
+            switch id {
+            case FieldKeys.Item.accessDate:
+                commitAccessDateEdit()
+
+            default:
+                commitDateEdit(for: id)
+            }
+        }
+
+        /// Validates edited access date and stores it. If there is no valid date in the edited text, the access date is cleared, same as in the desktop app.
+        func commitAccessDateEdit() {
+            let key = FieldKeys.Item.accessDate
+            // Snapshot is available only while editing.
+            guard let originalField = viewModel.state.snapshot?.fields[key], let field = viewModel.state.data.fields[key] else { return }
+
+            var updatedField = originalField
+            if field.value != originalField.value {
+                updatedField.value = ItemDetailDataCreator.accessDate(from: field.value, dateParser: dateParser) ?? ""
+                updatedField.additionalInfo = ItemDetailDataCreator.accessDateAdditionalInfo(for: updatedField.value)
+            }
+            guard updatedField.value != field.value || updatedField.additionalInfo != field.additionalInfo || updatedField.value != originalField.value else { return }
+
+            update(viewModel: viewModel) { state in
+                state.data.fields[key] = updatedField
+                state.snapshot?.fields[key] = updatedField
+                state.reload = .rows([.field(key: key, multiline: false)])
+            }
+
+            guard updatedField.value != originalField.value else { return }
+            store(fieldValues: [KeyBaseKeyPair(key: key, baseKey: updatedField.baseField): updatedField.value], in: viewModel)
+        }
+
+        /// Converts special values, e.g. "today", in edited date field and stores the date. Other text is kept as is.
+        func commitDateEdit(for id: String) {
+            // Snapshot is available only while editing. If the value didn't change, it was not entered by the user, so its meaning is not known.
+            guard let snapshot = viewModel.state.snapshot,
+                  var field = viewModel.state.data.fields[id],
+                  field.supportsSpecialDateValues,
+                  field.value != snapshot.fields[id]?.value,
+                  let value = ItemDetailDataCreator.dateFromSpecialValue(field.value)
+            else { return }
+
+            field.value = value
+            field.additionalInfo = dateParser.parse(string: value).map({ [.dateOrder: $0.orderWithSpaces] })
+
+            update(viewModel: viewModel) { state in
+                state.data.fields[id] = field
+                state.reload = .rows([.field(key: field.key, multiline: false)])
+            }
+
+            // The original text may still be waiting to be stored, don't let it overwrite the date.
+            let keyPair = KeyBaseKeyPair(key: field.key, baseKey: field.baseField)
+            pendingFieldValues[keyPair] = nil
+            store(fieldValues: [keyPair: value], in: viewModel)
+        }
     }
 
     private func deleteCreator(with id: String, in viewModel: ViewModel<ItemDetailActionHandler>) {
@@ -1035,6 +1100,28 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         }
     }
 
+    private func store(fieldValues: [KeyBaseKeyPair: String], in viewModel: ViewModel<ItemDetailActionHandler>) {
+        let request = EditItemFieldsDbResponseRequest(
+            key: viewModel.state.key,
+            libraryId: viewModel.state.library.identifier,
+            fieldValues: fieldValues,
+            dateParser: dateParser
+        )
+        perform(request: request, invalidateRealm: false) { [weak self, weak viewModel] result in
+            switch result {
+            case .success(let dateModified):
+                guard let self, let viewModel, let dateModified else { return }
+                update(viewModel: viewModel) { state in
+                    state.data.dateModified = dateModified
+                    state.reload = .section(.dates)
+                }
+
+            case .failure(let error):
+                DDLogError("ItemDetailActionHandler: can't store item fields edit - \(error)")
+            }
+        }
+    }
+
     private var pendingFieldValues: [KeyBaseKeyPair: String] = [:]
     private var delayTimer: BackgroundTimer?
     static private let delay: DispatchTimeInterval = .milliseconds(500)
@@ -1054,109 +1141,13 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
             delayTimer?.eventHandler = { [weak self] in
                 guard let self else { return }
                 // Deadline has been reached, process pending field values, and free the timer.
-                storeItemFieldsEdit(fieldValues: pendingFieldValues, in: viewModel)
+                if !pendingFieldValues.isEmpty {
+                    store(fieldValues: pendingFieldValues, in: viewModel)
+                }
                 pendingFieldValues = [:]
                 delayTimer = nil
             }
         }
         delayTimer?.resume()
-
-        func storeItemFieldsEdit(fieldValues: [KeyBaseKeyPair: String], in viewModel: ViewModel<ItemDetailActionHandler>) {
-            guard !fieldValues.isEmpty else { return }
-            var updatedFieldValues = fieldValues
-
-            var updatedState = viewModel.state
-            var updatedRows: [ItemDetailCollectionViewHandler.Row] = []
-            // Just before storing, modify date & access date values if needed. If so update state.
-            if let (key, _) = updatedFieldValues.first(where: { $0.key.key == FieldKeys.Item.accessDate }), let field = updatedState.data.fields[key.key] {
-                let updated = updated(accessDateField: field, originalField: viewModel.state.snapshot?.fields[FieldKeys.Item.accessDate])
-                if updated.value != field.value {
-                    updatedFieldValues[key] = updated.value
-                    updatedState.data.fields[updated.key] = updated
-                    updatedRows.append(.field(key: updated.key, multiline: false))
-                }
-            }
-            if let (key, _) = updatedFieldValues.first(where: { $0.key.baseKey == FieldKeys.Item.date || $0.key.key == FieldKeys.Item.date }),
-               let field = updatedState.data.fields[key.key],
-               let updated = updated(dateField: field),
-               updated.value != field.value {
-                updatedFieldValues[key] = updated.value
-                updatedState.data.fields[updated.key] = updated
-                updatedRows.append(.field(key: updated.key, multiline: false))
-            }
-            if !updatedRows.isEmpty {
-                update(viewModel: viewModel) { state in
-                    state = updatedState
-                    state.reload = .rows(updatedRows)
-                }
-            }
-
-            let request = EditItemFieldsDbResponseRequest(
-                key: viewModel.state.key,
-                libraryId: viewModel.state.library.identifier,
-                fieldValues: updatedFieldValues,
-                dateParser: dateParser
-            )
-            perform(request: request, invalidateRealm: false) { [weak self, weak viewModel] result in
-                switch result {
-                case .success(let dateModified):
-                    guard let self, let viewModel, let dateModified else { return }
-                    update(viewModel: viewModel) { state in
-                        state.data.dateModified = dateModified
-                        state.reload = .section(.dates)
-                    }
-
-                case .failure(let error):
-                    DDLogError("ItemDetailActionHandler: can't store item fields edit - \(error)")
-                }
-            }
-
-            func updated(accessDateField: ItemDetailState.Field, originalField: ItemDetailState.Field?) -> ItemDetailState.Field {
-                var field = accessDateField
-
-                if let date = parseDateSpecialValue(from: field.value) ?? Formatter.sqlFormat.date(from: field.value) {
-                    field.value = Formatter.iso8601.string(from: date)
-                    field.additionalInfo = [.formattedDate: Formatter.dateAndTime.string(from: date), .formattedEditDate: Formatter.sqlFormat.string(from: date)]
-                } else {
-                    if let originalField {
-                        field = originalField
-                    } else {
-                        field.value = ""
-                        field.additionalInfo = [:]
-                    }
-                }
-
-                return field
-            }
-
-            func updated(dateField: ItemDetailState.Field) -> ItemDetailState.Field? {
-                guard let date = parseDateSpecialValue(from: dateField.value) else { return nil }
-                var field = dateField
-                field.value = Formatter.dateWithDashes.string(from: date)
-                if let order = dateParser.parse(string: field.value)?.orderWithSpaces {
-                    var info = field.additionalInfo ?? [:]
-                    info[.dateOrder] = order
-                    field.additionalInfo = info
-                }
-                return field
-            }
-
-            func parseDateSpecialValue(from value: String) -> Date? {
-                // TODO: - check for current localization
-                switch value.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) {
-                case "tomorrow":
-                    return Calendar.current.date(byAdding: .day, value: 1, to: Date())
-
-                case "today":
-                    return Date()
-
-                case "yesterday":
-                    return Calendar.current.date(byAdding: .day, value: -1, to: Date())
-
-                default:
-                    return nil
-                }
-            }
-        }
     }
 }

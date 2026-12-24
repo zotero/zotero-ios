@@ -98,8 +98,9 @@ final class ItemDetailViewController: UIViewController {
                 .observe(on: MainScheduler.instance)
                 .subscribe(onNext: { [weak self] _ in
                     guard let self else { return }
-                    // Need to reload data to current state before going back to foreground. iOS reloads the collection view when going to foreground with current snapshot. When
-                    // editing text fields we don't update the snapshot (so that the cell is not reloaded while typing), so the edited fields are reset to previous state.
+                    // Need to reload data to current state before going back to foreground. iOS reloads the collection view when going to foreground with current snapshot.
+                    // Not needed while editing, edited rows are reconfigured with each change, and reloading would end editing of the focused field.
+                    guard !viewModel.state.isEditing else { return }
                     collectionViewHandler.reloadAll(to: viewModel.state, animated: false)
                 })
                 .disposed(by: disposeBag)
@@ -140,15 +141,30 @@ final class ItemDetailViewController: UIViewController {
     }
 
     deinit {
+        // Dates are validated, and access date is stored, only when their editing ends, which is not processed if this screen is replaced while the field is still focused, e.g. when another
+        // collection is selected on iPad. So it has to be ended here, otherwise the edit would be lost. This does nothing if there is no pending edit.
+        viewModel.process(action: .endFieldEditing(ids: Array(viewModel.state.data.fields.keys)))
         DDLogInfo("ItemDetailViewController deinitialized")
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
-        coordinator.animate { _ in
-            self.collectionView?.reloadData()
+        // When the split view collapses, UIKit resigns the focused field and focuses it again afterwards. The user didn't finish editing, so it has to be ignored, otherwise unfinished access date
+        // would be cleared. If the field doesn't get focused again, its value is processed when editing of the item ends.
+        let isTrackingTransition = isViewLoaded
+        if isTrackingTransition {
+            collectionViewHandler.activeSizeTransitions += 1
         }
+
+        coordinator.animate(alongsideTransition: { [weak self] _ in
+            // Only the collapsed abstract depends on width. It's not shown while editing, and reloading would end editing of the focused field.
+            guard let self, !viewModel.state.isEditing else { return }
+            collectionView?.reloadData()
+        }, completion: { [weak self] _ in
+            guard let self, isTrackingTransition else { return }
+            collectionViewHandler.activeSizeTransitions -= 1
+        })
     }
 
     // MARK: - Navigation
@@ -285,7 +301,7 @@ final class ItemDetailViewController: UIViewController {
                 collectionViewHandler.updateHeightAndScrollToUpdated(row: row, state: state)
 
             case .rows(let rows):
-                collectionViewHandler.updateRows(rows: rows, state: state)
+                collectionViewHandler.updateRows(rows: rows)
 
             case .section(let section):
                 collectionViewHandler.reload(section: section, state: state, animated: true)

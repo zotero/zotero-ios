@@ -27,6 +27,8 @@ struct FieldKeys {
         static let doi = "DOI"
         static let url = "url"
         static let accessDate = "accessDate"
+        static let filingDate = "filingDate"
+        static let originalDate = "originalDate"
         static let extra = "extra"
         static let language = "language"
         static let pages = "pages"
