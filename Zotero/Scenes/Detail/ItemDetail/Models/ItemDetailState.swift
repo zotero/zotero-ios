@@ -47,6 +47,8 @@ struct ItemDetailState: ViewModelState {
             case dateOrder, formattedDate, formattedEditDate
         }
 
+        private static let dateKeys: Set<String> = [FieldKeys.Item.date, FieldKeys.Item.filingDate, FieldKeys.Item.originalDate]
+
         let key: String
         let baseField: String?
         var name: String
@@ -57,6 +59,20 @@ struct ItemDetailState: ViewModelState {
         var additionalInfo: [AdditionalInfoKey: String]?
 
         var id: String { return self.key }
+
+        /// Date fields contain free text, unlike access date, which always has to be a valid date.
+        var isDate: Bool {
+            return Self.isDate(key: key, baseField: baseField)
+        }
+
+        /// Special values, e.g. "today", are not converted in original date and fields based on it, same as in the desktop app.
+        var supportsSpecialDateValues: Bool {
+            return isDate && key != FieldKeys.Item.originalDate && baseField != FieldKeys.Item.originalDate
+        }
+
+        static func isDate(key: String, baseField: String?) -> Bool {
+            return dateKeys.contains(key) || baseField.flatMap({ dateKeys.contains($0) }) == true
+        }
 
         static func == (lhs: Field, rhs: Field) -> Bool {
             return lhs.key == rhs.key && lhs.value == rhs.value

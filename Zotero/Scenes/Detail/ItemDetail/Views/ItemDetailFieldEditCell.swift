@@ -16,6 +16,7 @@ final class ItemDetailFieldEditCell: UICollectionViewListCell {
         let titleWidth: CGFloat
         let layoutMargins: UIEdgeInsets
         let textChanged: (String) -> Void
+        let editingEnded: () -> Void
 
         func makeContentView() -> UIView & UIContentView {
             return ContentView(configuration: self)
@@ -54,6 +55,7 @@ final class ItemDetailFieldEditCell: UICollectionViewListCell {
 
         private func apply(configuration: ContentConfiguration) {
             contentView.textChanged = configuration.textChanged
+            contentView.editingEnded = configuration.editingEnded
             contentView.layoutMargins = configuration.layoutMargins
             contentView.setup(with: configuration.field, titleWidth: configuration.titleWidth)
         }

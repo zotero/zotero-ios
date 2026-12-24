@@ -252,19 +252,10 @@ struct ItemDetailDataCreator {
             let isTappable = ItemDetailDataCreator.isTappable(key: key, value: value, urlDetector: urlDetector, doiDetector: doiDetector)
             var additionalInfo: [ItemDetailState.Field.AdditionalInfoKey: String]?
 
-            switch (key, baseField) {
-            case (FieldKeys.Item.date, _), (_, FieldKeys.Item.date):
-                if let order = dateParser.parse(string: value)?.orderWithSpaces {
-                    additionalInfo = [.dateOrder: order]
-                }
-
-            case (FieldKeys.Item.accessDate, _):
-                if let date = Formatter.iso8601.date(from: value) {
-                    additionalInfo = [.formattedDate: Formatter.dateAndTime.string(from: date), .formattedEditDate: Formatter.sqlFormat.string(from: date)]
-                }
-
-            default:
-                break
+            if key == FieldKeys.Item.accessDate {
+                additionalInfo = accessDateAdditionalInfo(for: value)
+            } else if ItemDetailState.Field.isDate(key: key, baseField: baseField), let order = dateParser.parse(string: value)?.orderWithSpaces {
+                additionalInfo = [.dateOrder: order]
             }
 
             fields[key] = ItemDetailState.Field(
@@ -290,6 +281,86 @@ struct ItemDetailDataCreator {
     /// Returns ordered set of keys for fields that are either editable or have non-empty values.
     static func editableOrNonEmptyFieldKeys(from fields: OrderedDictionary<String, ItemDetailState.Field>) -> OrderedSet<String> {
         return fields.filter({ $0.value.isEditable || !$0.value.value.isEmpty }).keys
+    }
+
+    /// Creates formatted values shown for given access date.
+    /// - parameter value: Stored access date, either an ISO 8601 date with time, or just a date.
+    /// - returns: Formatted values, `nil` if value is not a valid access date.
+    static func accessDateAdditionalInfo(for value: String) -> [ItemDetailState.Field.AdditionalInfoKey: String]? {
+        if let date = Formatter.iso8601.date(from: value) {
+            return [.formattedDate: Formatter.dateAndTime.string(from: date), .formattedEditDate: Formatter.localSqlFormat.string(from: date)]
+        }
+        if let date = dateWithoutTime(from: value) {
+            return [.formattedDate: Formatter.dateWithoutTime.string(from: date)]
+        }
+        return nil
+    }
+
+    /// Converts text entered by the user to an access date which can be stored. Accepts the same formats as the desktop app.
+    /// - parameter text: Text entered by the user. Time without a time zone is in the time zone of the user.
+    /// - parameter dateParser: Date parser used when text is not in one of the known formats.
+    /// - returns: ISO 8601 date with time, or just a date if text has no time. Empty string if text is empty. `nil` if there is no valid date in text.
+    static func accessDate(from text: String, dateParser: DateParser) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty {
+            return ""
+        }
+        if text.lowercased() == "now" {
+            return Formatter.iso8601.string(from: Date())
+        }
+        if let date = dateFromSpecialValue(text) {
+            return date
+        }
+        if dateWithoutTime(from: text) != nil {
+            return text
+        }
+        if let date = dateWithTime(from: text) {
+            return Formatter.iso8601.string(from: date)
+        }
+        // Years with less than 4 digits are most likely incomplete.
+        guard let components = dateParser.parse(string: text), components.year >= 1000, components.month > 0, components.day > 0 else { return nil }
+        let value = String(format: "%04d-%02d-%02d", components.year, components.month, components.day)
+        return dateWithoutTime(from: value) != nil ? value : nil
+
+        func dateWithTime(from text: String) -> Date? {
+            // The formatters accept years with less than 4 digits, so check the format first.
+            // Known issues, both rare and similar to the desktop app: ISO 8601 formatters move invalid days to the next month, e.g. "2026-02-30T10:30:45Z" becomes March 2, and time is dropped
+            // when it has a time zone but no seconds, e.g. "2026-12-24T10:30Z".
+            guard text.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{1,2}:[0-9]{2}"#, options: .regularExpression) != nil else { return nil }
+            if let date = Formatter.iso8601.date(from: text) ?? Formatter.iso8601WithFractionalSeconds.date(from: text) {
+                return date
+            }
+            let localText = text.replacingOccurrences(of: "T", with: " ")
+            return Formatter.localSqlFormat.date(from: localText) ?? Formatter.localSqlFormat.date(from: localText + ":00")
+        }
+    }
+
+    private static func dateWithoutTime(from value: String) -> Date? {
+        // The formatter accepts invalid days and moves them to the next month, so compare the result with the original value.
+        guard let date = Formatter.dateWithDashes.date(from: value), Formatter.dateWithDashes.string(from: date) == value else { return nil }
+        return date
+    }
+
+    /// Converts "yesterday", "today" and "tomorrow" to a date in the time zone of the user.
+    /// - parameter text: Text entered by the user.
+    /// - returns: Date without time, `nil` if text is something else.
+    static func dateFromSpecialValue(_ text: String) -> String? {
+        // TODO: - check for current localization
+        let dayOffset: Int
+        switch text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "tomorrow":
+            dayOffset = 1
+
+        case "today":
+            dayOffset = 0
+
+        case "yesterday":
+            dayOffset = -1
+
+        default:
+            return nil
+        }
+        return Calendar.current.date(byAdding: .day, value: dayOffset, to: Date()).map({ Formatter.localSqlDateFormat.string(from: $0) })
     }
 
     /// Checks whether field is tappable based on its key and value.
