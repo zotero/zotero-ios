@@ -110,6 +110,24 @@ final class DateParserSpec: QuickSpec {
                 }
             }
 
+            it("should be recognized in language of the user and in English") {
+                let german = Locale(identifier: "de_DE")
+                let french = Locale(identifier: "fr_FR")
+                for (text, locale, english) in [
+                    ("gestern", german, "yesterday"),
+                    ("Heute", german, "today"),
+                    ("morgen", german, "tomorrow"),
+                    ("today", german, "today"),
+                    ("aujourd'hui", french, "today"),
+                    ("aujourd’hui", french, "today")
+                ] {
+                    let value = ItemDetailDataCreator.dateFromSpecialValue(text, locale: locale)
+                    expect(value).toNot(beNil())
+                    expect(value).to(equal(ItemDetailDataCreator.dateFromSpecialValue(english)))
+                }
+                expect(ItemDetailDataCreator.dateFromSpecialValue("heute", locale: french)).to(beNil())
+            }
+
             it("should ignore other text") {
                 for text in ["", "toda", "today or later", "2026", "now"] {
                     expect(ItemDetailDataCreator.dateFromSpecialValue(text)).to(beNil())

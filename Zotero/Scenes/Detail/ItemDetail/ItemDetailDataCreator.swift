@@ -341,26 +341,46 @@ struct ItemDetailDataCreator {
         return date
     }
 
-    /// Converts "yesterday", "today" and "tomorrow" to a date in the time zone of the user.
+    /// Converts "yesterday", "today" and "tomorrow", in English or in given locale, to a date in the time zone of the user.
     /// - parameter text: Text entered by the user.
+    /// - parameter locale: Locale of localized values.
     /// - returns: Date without time, `nil` if text is something else.
-    static func dateFromSpecialValue(_ text: String) -> String? {
-        // TODO: - check for current localization
-        let dayOffset: Int
-        switch text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) {
-        case "tomorrow":
-            dayOffset = 1
-
-        case "today":
-            dayOffset = 0
-
-        case "yesterday":
-            dayOffset = -1
-
-        default:
-            return nil
-        }
+    static func dateFromSpecialValue(_ text: String, locale: Locale = .autoupdatingCurrent) -> String? {
+        let text = normalized(text)
+        guard !text.isEmpty, let dayOffset = englishDayOffset(for: text) ?? localizedDayOffset(for: text) else { return nil }
         return Calendar.current.date(byAdding: .day, value: dayOffset, to: Date()).map({ Formatter.localSqlDateFormat.string(from: $0) })
+
+        func englishDayOffset(for text: String) -> Int? {
+            switch text {
+            case "yesterday":
+                return -1
+
+            case "today":
+                return 0
+
+            case "tomorrow":
+                return 1
+
+            default:
+                return nil
+            }
+        }
+
+        /// The desktop app uses its own translations, which differ in a few languages, e.g. "dziś" instead of "dzisiaj" in Polish.
+        func localizedDayOffset(for text: String) -> Int? {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.locale = locale
+            formatter.dateTimeStyle = .named
+            return [-1, 0, 1].first(where: { normalized(formatter.localizedString(from: DateComponents(day: $0))) == text })
+        }
+
+        /// Localized values can contain a typographic apostrophe, e.g. "aujourd’hui" in French, while the user can enter a straight one.
+        func normalized(_ text: String) -> String {
+            return text
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+                .replacingOccurrences(of: "[’ʼ]", with: "'", options: .regularExpression)
+        }
     }
 
     /// Checks whether field is tappable based on its key and value.
