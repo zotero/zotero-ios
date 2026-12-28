@@ -1242,9 +1242,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         let attachmentKey = viewModel.state.key
         let libraryId = viewModel.state.library.identifier
         let userId = viewModel.state.userId
-        backgroundQueue.async { [weak self, weak viewModel] in
-            guard let self else { return }
-
+        backgroundQueue.async { [self, weak viewModel] in
             var restoredTagsByKey: [String: [Tag]] = [:]
             for annotation in documentAnnotations {
                 restoredTagsByKey[annotation.key] = tagsOfDeletedAnnotationsByKey.removeValue(forKey: annotation.key)
@@ -1611,9 +1609,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         guard !keys.isEmpty else { return }
 
         let request = MarkAnnotationsAsDeletedDbRequest(keys: keys, libraryId: viewModel.state.library.identifier)
-        backgroundQueue.async { [weak self, weak viewModel] in
-            guard let self else { return }
-
+        backgroundQueue.async { [self, weak viewModel] in
             do {
                 let tagsByKey = try dbStorage.perform(request: request, on: backgroundQueue, invalidateRealm: true)
                 for key in keys {
