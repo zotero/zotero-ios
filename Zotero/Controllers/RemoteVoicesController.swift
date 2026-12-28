@@ -22,7 +22,7 @@ final class RemoteVoicesController {
     }
 
     private unowned let apiClient: ApiClient
-    /// URLs of audio files which the server already redirected to. The files are cached by the system (`URLCache`), but the
+    /// URLs of audio files which the server redirected to. The files are cached by the system (`URLCache`), but the
     /// request which redirects to them is a POST, which isn't. Accessed only on the main thread.
     private var soundUrls: [SoundKey: URL]
 
@@ -92,16 +92,22 @@ final class RemoteVoicesController {
     }
 
     private func requestSound(for key: SoundKey) -> Single<Data> {
-        let request = ReadAloudAudioRequest(voiceId: key.voiceId, text: key.text)
         return apiClient
-            .send(request: request)
-            .flatMap({ [weak self] (data, response) in
-                guard let data else { return .error(Error.noData) }
-                // Audio is stored in a separate file, which the server redirects to.
-                if let url = response.url, url.absoluteString != request.debugUrl {
-                    self?.soundUrls[key] = url
+            .send(request: ReadAloudAudioRequest(voiceId: key.voiceId, text: key.text))
+            .flatMap({ [weak self] (data, response) -> Single<Data> in
+                guard let self else { return .error(Error.noData) }
+                guard DefaultStatusCodes.redirect.contains(response.statusCode) else {
+                    // The server responded with audio directly.
+                    guard let data else { return .error(Error.noData) }
+                    return .just(data)
                 }
-                return .just(data)
+                guard let location = response.value(forHTTPHeaderField: "Location"), let url = URL(string: location, relativeTo: response.url)?.absoluteURL else {
+                    DDLogError("RemoteVoicesController: missing sound file location")
+                    return .error(Error.noData)
+                }
+                // Stored before the file is downloaded, so that it's kept even if the download is cancelled.
+                soundUrls[key] = url
+                return downloadFile(from: url)
             })
     }
 
