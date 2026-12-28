@@ -243,6 +243,27 @@ final class PDFAnnotationReconciliationSpec: QuickSpec {
                 }
             }
 
+            it("returns tags only for annotations marked as deleted by the request") {
+                func markAsDeleted() -> [String: [Tag]] {
+                    var tagsByKey: [String: [Tag]] = [:]
+                    try! realm.write {
+                        tagsByKey = try! MarkAnnotationsAsDeletedDbRequest(keys: [annotationKey], libraryId: libraryId).process(in: realm)
+                    }
+                    return tagsByKey
+                }
+
+                expect(markAsDeleted()[annotationKey]?.map({ $0.name })).to(equal(["orange"]))
+                expect(markAsDeleted()[annotationKey]).to(beNil())
+
+                try! realm.write {
+                    let item = realm.objects(RItem.self).filter(.key(annotationKey, in: libraryId)).first!
+                    item.deleted = false
+                    realm.delete(item.tags)
+                }
+
+                expect(markAsDeleted()[annotationKey]).to(equal([]))
+            }
+
             it("keeps tags of an annotation restored before its deletion is synced") {
                 var tagsByKey: [String: [Tag]] = [:]
                 try! realm.write {

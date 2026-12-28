@@ -1612,8 +1612,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         backgroundQueue.async { [self, weak viewModel] in
             do {
                 let tagsByKey = try dbStorage.perform(request: request, on: backgroundQueue, invalidateRealm: true)
-                for key in keys {
-                    tagsOfDeletedAnnotationsByKey[key] = tagsByKey[key]
+                for (key, tags) in tagsByKey {
+                    tagsOfDeletedAnnotationsByKey[key] = tags
                 }
             } catch let error {
                 DDLogError("PDFReaderActionHandler: can't remove annotations \(keys) - \(error)")

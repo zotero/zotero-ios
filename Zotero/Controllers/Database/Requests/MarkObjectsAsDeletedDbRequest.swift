@@ -25,8 +25,8 @@ struct MarkObjectsAsDeletedDbRequest<Obj: DeletableObject&Updatable>: DbRequest 
     }
 }
 
-/// Marks annotations as deleted and returns their tags by key. Tags are deleted together with annotations when their deletion is synced, so they're kept
-/// to be added back if the annotations are restored afterwards.
+/// Marks annotations as deleted and returns their tags by key, without annotations which were already marked before. Tags are deleted together with annotations
+/// when their deletion is synced, so they're kept to be added back if the annotations are restored afterwards.
 struct MarkAnnotationsAsDeletedDbRequest: DbResponseRequest {
     typealias Response = [String: [Tag]]
 
@@ -41,9 +41,7 @@ struct MarkAnnotationsAsDeletedDbRequest: DbResponseRequest {
             guard !item.deleted else { continue }
             item.deleted = true
             item.changeType = .user
-            if !item.tags.isEmpty {
-                tagsByKey[item.key] = item.tags.map({ Tag(tag: $0) })
-            }
+            tagsByKey[item.key] = item.tags.map({ Tag(tag: $0) })
         }
         return tagsByKey
     }
