@@ -30,6 +30,7 @@ enum ItemDetailAction {
     case processNoteSaveResult(note: Note)
     case setFieldValue(id: String, value: String)
     case endFieldEditing(ids: [String])
+    case storeValidAccessDate
     case setTags([Tag])
     case setTitle(NSAttributedString)
     case setAbstract(String)

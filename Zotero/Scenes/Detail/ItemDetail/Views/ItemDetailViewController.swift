@@ -94,6 +94,15 @@ final class ItemDetailViewController: UIViewController {
                 .disposed(by: disposeBag)
 
             NotificationCenter.default.rx
+                .notification(UIApplication.didEnterBackgroundNotification)
+                .observe(on: MainScheduler.instance)
+                .subscribe(onNext: { [weak self] _ in
+                    // Access date is stored only when its editing ends, so it would be lost if the app is terminated in background.
+                    self?.viewModel.process(action: .storeValidAccessDate)
+                })
+                .disposed(by: disposeBag)
+
+            NotificationCenter.default.rx
                 .notification(UIApplication.willEnterForegroundNotification)
                 .observe(on: MainScheduler.instance)
                 .subscribe(onNext: { [weak self] _ in

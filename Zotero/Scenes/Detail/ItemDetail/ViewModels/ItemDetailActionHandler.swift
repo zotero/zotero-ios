@@ -125,6 +125,9 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         case .endFieldEditing(let ids):
             endFieldEditing(ids: ids, in: viewModel)
 
+        case .storeValidAccessDate:
+            storeValidAccessDate(in: viewModel)
+
         case .updateDownload(let update):
             self.process(downloadUpdate: update, in: viewModel)
 
@@ -993,6 +996,26 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         // Known issue: special date values, e.g. "today", are stored as text until editing of the field ends. If the app is terminated before that, the text stays in the database and is not converted
         // later, because it's not known which day it meant.
         delayItemFieldsEdit(fieldValues: [KeyBaseKeyPair(key: field.key, baseKey: field.baseField): field.value], in: viewModel)
+    }
+
+    /// Stores edited access date if its text is a valid date, without ending its editing. The text is not changed, and unfinished or empty text is ignored, because the user may continue typing.
+    private func storeValidAccessDate(in viewModel: ViewModel<ItemDetailActionHandler>) {
+        let key = FieldKeys.Item.accessDate
+        // Snapshot is available only while editing.
+        guard let originalField = viewModel.state.snapshot?.fields[key],
+              let field = viewModel.state.data.fields[key],
+              field.value != originalField.value,
+              let value = ItemDetailDataCreator.accessDate(from: field.value, dateParser: dateParser),
+              !value.isEmpty,
+              value != originalField.value
+        else { return }
+
+        // The stored value becomes the original one, so that it's replaced if the user changes the text back to the previous date.
+        update(viewModel: viewModel, notifyListeners: false) { state in
+            state.snapshot?.fields[key]?.value = value
+            state.snapshot?.fields[key]?.additionalInfo = ItemDetailDataCreator.accessDateAdditionalInfo(for: value)
+        }
+        store(fieldValues: [KeyBaseKeyPair(key: key, baseKey: field.baseField): value], in: viewModel)
     }
 
     /// Processes values which can be modified only when their editing ends. Fields which were not edited are ignored.
