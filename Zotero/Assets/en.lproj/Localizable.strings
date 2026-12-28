@@ -97,6 +97,7 @@
 "collections.create_bibliography" = "Create Bibliography from Collection";
 "collections.download_attachments" = "Download Attachments";
 "collections.delete_attachment_files" = "Remove Downloads";
+"collections.cancel_downloads" = "Cancel Downloads";
 
 "sync_toolbar.starting" = "Sync starting";
 "sync_toolbar.groups" = "Syncing groups";

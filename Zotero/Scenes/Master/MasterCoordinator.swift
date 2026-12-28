@@ -87,7 +87,13 @@ final class MasterCoordinator: NSObject, Coordinator {
         let handler = CollectionsActionHandler(dbStorage: dbStorage, fileStorage: controllers.fileStorage, attachmentDownloader: attachmentDownloader, fileCleanupController: fileCleanupController)
         let state = CollectionsState(libraryId: libraryId, selectedCollectionId: selectedCollectionId)
         let viewModel = ViewModel(initialState: state, handler: handler)
-        return CollectionsViewController(viewModel: viewModel, dbStorage: dbStorage, syncScheduler: syncScheduler, coordinatorDelegate: self)
+        return CollectionsViewController(
+            viewModel: viewModel,
+            dbStorage: dbStorage,
+            attachmentDownloader: attachmentDownloader,
+            syncScheduler: syncScheduler,
+            coordinatorDelegate: self
+        )
     }
 
     @discardableResult

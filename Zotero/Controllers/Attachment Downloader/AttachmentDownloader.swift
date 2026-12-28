@@ -602,22 +602,66 @@ final class AttachmentDownloader: NSObject {
         }
     }
 
+    func downloadKeys(in libraryId: LibraryIdentifier) -> Set<String> {
+        var keys: Set<String> = []
+        accessQueue.sync { [weak self] in
+            guard let self else { return }
+            for download in activeDownloads.keys where download.libraryId == libraryId {
+                keys.insert(download.key)
+            }
+            for enqueuedDownload in queue where enqueuedDownload.download.libraryId == libraryId {
+                keys.insert(enqueuedDownload.download.key)
+            }
+        }
+        return keys
+    }
+
+    func cancel(keys: Set<String>, libraryId: LibraryIdentifier) {
+        guard !keys.isEmpty else { return }
+        DDLogInfo("AttachmentDownloader: cancel \(keys.count) downloads in \(libraryId)")
+
+        var downloads: Set<Download> = []
+        accessQueue.sync { [weak self] in
+            guard let self else { return }
+            for download in activeDownloads.keys where download.libraryId == libraryId && keys.contains(download.key) {
+                downloads.insert(download)
+            }
+            for enqueuedDownload in queue where enqueuedDownload.download.libraryId == libraryId && keys.contains(enqueuedDownload.download.key) {
+                downloads.insert(enqueuedDownload.download)
+            }
+        }
+        cancel(downloads: downloads)
+
+        dbQueue.async { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try dbStorage.perform(request: DeleteDownloadsDbRequest(keys: keys, libraryId: libraryId), on: dbQueue)
+            } catch let error {
+                DDLogError("AttachmentDownloader: can't delete downloads in \(libraryId) - \(error)")
+            }
+        }
+    }
+
     private func cancel(downloads: Set<Download>) {
-        var taskId: Int?
+        guard !downloads.isEmpty else { return }
+        var taskIds: Set<Int> = []
 
         accessQueue.sync(flags: .barrier) { [weak self] in
             guard let self else { return }
+            var cancelled: Set<Download> = []
             for download in downloads {
-                if let activeDownload = activeDownloads[download] {
-                    activeDownloads[download] = nil
-                    taskIdToDownload[activeDownload.taskId] = nil
-                    extractions[download] = nil
-                    taskId = activeDownload.taskId
-                } else if let index = queue.firstIndex(where: { $0.download == download }) {
-                    queue.remove(at: index)
-                } else {
-                    continue
-                }
+                guard let activeDownload = activeDownloads.removeValue(forKey: download) else { continue }
+                taskIdToDownload[activeDownload.taskId] = nil
+                extractions[download] = nil
+                taskIds.insert(activeDownload.taskId)
+                cancelled.insert(download)
+            }
+            queue.removeAll(where: { enqueuedDownload in
+                guard downloads.contains(enqueuedDownload.download) else { return false }
+                cancelled.insert(enqueuedDownload.download)
+                return true
+            })
+            for download in cancelled {
                 errors[download] = nil
                 batchProgress?.totalUnitCount -= 100
                 totalCount -= 1
@@ -626,10 +670,11 @@ final class AttachmentDownloader: NSObject {
             startNextDownloadIfPossible()
         }
 
-        if let taskId {
+        if !taskIds.isEmpty {
             session?.getAllTasks { tasks in
-                guard let task = tasks.first(where: { $0.taskIdentifier == taskId }) else { return }
-                task.cancel()
+                for task in tasks where taskIds.contains(task.taskIdentifier) {
+                    task.cancel()
+                }
             }
         }
 
