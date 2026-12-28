@@ -672,7 +672,8 @@ final class ItemDetailCollectionViewHandler: NSObject {
             return
         }
         let section = sections[index]
-        let snapshot = sectionSnapshot(for: section.section, state: state)
+        // Sections are applied one by one, so data can change in the meantime, e.g. date modified when an edit is stored. Use the current state, so that the change is not overwritten.
+        let snapshot = sectionSnapshot(for: section.section, state: viewModel.state)
         dataSource.apply(snapshot, to: section, animatingDifferences: animated) { [weak self] in
             self?.continueApplyingSectionSnapshots(at: index + 1, in: sections, state: state, animated: animated, completion: completion)
         }
