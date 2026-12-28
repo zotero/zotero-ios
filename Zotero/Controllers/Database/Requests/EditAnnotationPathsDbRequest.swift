@@ -14,6 +14,7 @@ struct EditAnnotationPathsDbRequest: DbRequest {
     let key: String
     let libraryId: LibraryIdentifier
     let paths: [[CGPoint]]
+    let sortIndex: String
     let boundingBoxConverter: AnnotationBoundingBoxConverter
 
     var needsWrite: Bool { return true }
@@ -53,7 +54,11 @@ struct EditAnnotationPathsDbRequest: DbRequest {
             item.paths.append(rPath)
         }
 
-        item.changes.append(RObjectChange.create(changes: RItemChanges.paths))
+        var changes: RItemChanges = .paths
+        if item.set(annotationSortIndex: sortIndex) {
+            changes.insert(.fields)
+        }
+        item.changes.append(RObjectChange.create(changes: changes))
         item.changeType = .user
     }
 

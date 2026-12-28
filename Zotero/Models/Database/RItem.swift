@@ -242,6 +242,16 @@ final class RItem: Object {
         self.hasPublisher = publisher?.isEmpty == false
     }
 
+    /// Sets the annotation sort index, kept both in its field and in `annotationSortIndex`.
+    /// - returns: `true` if the field changed.
+    func set(annotationSortIndex sortIndex: String) -> Bool {
+        guard let field = fields.filter(.key(FieldKeys.Item.Annotation.sortIndex)).first, field.value != sortIndex else { return false }
+        field.value = sortIndex
+        field.changed = true
+        annotationSortIndex = sortIndex
+        return true
+    }
+
     func updateDerivedTitles() {
         let displayTitle = ItemTitleFormatter.displayTitle(for: self)
         if self.displayTitle != displayTitle {

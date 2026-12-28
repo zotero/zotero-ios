@@ -16,15 +16,18 @@ struct EditAnnotationRectsDbRequest: DbRequest {
     let rects: [CGRect]
     /// `true` if `rects` are the part of an annotation spanning a page break which is on the next page (`RItem.nextPageRects`).
     let isNextPagePart: Bool
+    /// New sort index, `nil` for the next page part, whose rects don't affect it.
+    let sortIndex: String?
     let boundingBoxConverter: AnnotationBoundingBoxConverter
 
     var needsWrite: Bool { return true }
 
-    init(key: String, libraryId: LibraryIdentifier, rects: [CGRect], isNextPagePart: Bool = false, boundingBoxConverter: AnnotationBoundingBoxConverter) {
+    init(key: String, libraryId: LibraryIdentifier, rects: [CGRect], isNextPagePart: Bool = false, sortIndex: String?, boundingBoxConverter: AnnotationBoundingBoxConverter) {
         self.key = key
         self.libraryId = libraryId
         self.rects = rects
         self.isNextPagePart = isNextPagePart
+        self.sortIndex = sortIndex
         self.boundingBoxConverter = boundingBoxConverter
     }
 
@@ -49,7 +52,11 @@ struct EditAnnotationRectsDbRequest: DbRequest {
             itemRects.append(rRect)
         }
 
-        item.changes.append(RObjectChange.create(changes: RItemChanges.rects))
+        var changes: RItemChanges = .rects
+        if let sortIndex, item.set(annotationSortIndex: sortIndex) {
+            changes.insert(.fields)
+        }
+        item.changes.append(RObjectChange.create(changes: changes))
         item.changeType = .user
     }
 

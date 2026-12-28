@@ -103,6 +103,8 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
     /// Number of document changes per annotation key which were not written to the database yet. While an annotation has pending writes, the document
     /// is ahead of the database, so database changes of that annotation are not applied to the document.
     private var pendingDocumentWriteCountByKey: [String: Int] = [:]
+    /// Tags of annotations removed by a merge, which are set again when undo adds them back to the document.
+    private var tagsToRestoreByKey: [String: [Tag]] = [:]
 
     init(
         dbStorage: DbStorage,
@@ -532,7 +534,10 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             }
 
             return tuples.sorted(by: { lTuple, rTuple in
-                return (lTuple.1.creationDate ?? Date()).compare(rTuple.1.creationDate ?? Date()) == .orderedAscending
+                if lTuple.0.dateAdded != rTuple.0.dateAdded {
+                    return lTuple.0.dateAdded < rTuple.0.dateAdded
+                }
+                return lTuple.0.key < rTuple.0.key
             })
 
             func groupedAnnotationsByPage(from keys: Set<PDFReaderAnnotationKey>, state: PDFReaderState) -> [Int: [PDFAnnotation]] {
@@ -553,6 +558,9 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             }
 
             let toDeleteDocumentAnnotations = annotations.dropFirst().map({ $0.1 })
+
+            let undoManager = viewModel.state.document.undoController.undoManager
+            undoManager.beginUndoGrouping()
 
             // Update PDF document with merged annotations
             viewModel.state.document.undoController.recordCommand(named: nil, in: { recorder in
@@ -578,6 +586,21 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 }
             })
 
+            var removedTagsByKey: [String: [Tag]] = [:]
+            for (annotation, _) in annotations.dropFirst() where !annotation.tags.isEmpty {
+                removedTagsByKey[annotation.key] = annotation.tags
+            }
+            registerMergeTagsUndo(
+                key: oldestAnnotation.key,
+                tags: oldestAnnotation.tags,
+                redoTags: tags,
+                removedTagsByKey: removedTagsByKey,
+                restoresRemovedAnnotations: true,
+                viewModel: viewModel
+            )
+
+            undoManager.endUndoGrouping()
+
             // Update tags in merged annotation
             set(tags: tags, key: oldestAnnotation.key, viewModel: viewModel)
 
@@ -587,7 +610,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 guard let (oldestAnnotation, oldestDocumentAnnotation) = annotations.first, let oldestInkAnnotation = oldestDocumentAnnotation as? PSPDFKit.InkAnnotation else { return nil }
 
                 var lines: [[DrawingPoint]] = oldestInkAnnotation.lines ?? []
-                var lineWidthData: [CGFloat: (Int, Date)] = [oldestInkAnnotation.lineWidth: (1, (oldestInkAnnotation.creationDate ?? Date(timeIntervalSince1970: 0)))]
+                var lineWidthData: [CGFloat: (Int, Date)] = [oldestInkAnnotation.lineWidth: (1, oldestAnnotation.dateAdded)]
                 // TODO: - enable comment merging when ink annotations support commenting
 //                var comment = oldestAnnotation.comment
                 var tags: [Tag] = oldestAnnotation.tags
@@ -598,13 +621,9 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                     lines += inkAnnotation.lines ?? []
 
                     if let (count, date) = lineWidthData[documentAnnotation.lineWidth] {
-                        var newDate = date
-                        if let annotationDate = documentAnnotation.creationDate, annotationDate < date {
-                            newDate = annotationDate
-                        }
-                        lineWidthData[documentAnnotation.lineWidth] = ((count + 1), newDate)
+                        lineWidthData[documentAnnotation.lineWidth] = ((count + 1), min(date, annotation.dateAdded))
                     } else {
-                        lineWidthData[documentAnnotation.lineWidth] = (1, (documentAnnotation.creationDate ?? Date(timeIntervalSince1970: 0)))
+                        lineWidthData[documentAnnotation.lineWidth] = (1, annotation.dateAdded)
                     }
 
 //                    comment += "\n\n" + annotation.comment
@@ -960,6 +979,33 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         update(annotation: annotation, contents: htmlComment, in: viewModel)
     }
 
+    /// Registers undo of tags changed by a merge, which alternates between undo and redo.
+    /// - parameter restoresRemovedAnnotations: `true` if this undo adds the annotations removed by the merge back.
+    private func registerMergeTagsUndo(
+        key: String,
+        tags: [Tag],
+        redoTags: [Tag],
+        removedTagsByKey: [String: [Tag]],
+        restoresRemovedAnnotations: Bool,
+        viewModel: ViewModel<PDFReaderActionHandler>
+    ) {
+        viewModel.state.document.undoController.undoManager.registerUndo(withTarget: self) { [weak viewModel] handler in
+            guard let viewModel else { return }
+            handler.set(tags: tags, key: key, viewModel: viewModel)
+            for (removedKey, removedTags) in removedTagsByKey {
+                handler.tagsToRestoreByKey[removedKey] = restoresRemovedAnnotations ? removedTags : nil
+            }
+            handler.registerMergeTagsUndo(
+                key: key,
+                tags: redoTags,
+                redoTags: tags,
+                removedTagsByKey: removedTagsByKey,
+                restoresRemovedAnnotations: !restoresRemovedAnnotations,
+                viewModel: viewModel
+            )
+        }
+    }
+
     private func set(tags: [Tag], key: String, viewModel: ViewModel<PDFReaderActionHandler>) {
         let request = EditTagsForItemDbRequest(key: key, libraryId: viewModel.state.library.identifier, tags: tags)
         perform(request: request) { [weak self, weak viewModel] error in
@@ -1253,6 +1299,10 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 state.error = .cantAddAnnotations
             }
         }
+        for annotation in documentAnnotations {
+            guard let tags = tagsToRestoreByKey.removeValue(forKey: annotation.key) else { continue }
+            set(tags: tags, key: annotation.key, viewModel: viewModel)
+        }
 
         func transformIfNeeded(annotations: [PSPDFKit.Annotation], state: PDFReaderState) -> (keptAsIs: [PSPDFKit.Annotation], toRemove: [PSPDFKit.Annotation], toAdd: [PSPDFKit.Annotation]) {
             var keptAsIs: [PSPDFKit.Annotation] = []
@@ -1487,6 +1537,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                     libraryId: viewModel.state.library.identifier,
                     rects: rects,
                     isNextPagePart: true,
+                    sortIndex: nil,
                     boundingBoxConverter: boundingBoxConverter
                 )
                 perform(writeRequests: [request]) { [weak self, weak viewModel] error in
@@ -1500,10 +1551,20 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             return
         }
 
+        let sortIndex = { AnnotationConverter.sortIndex(from: annotation, boundingBoxConverter: boundingBoxConverter) }
+
         if let inkAnnotation = annotation as? PSPDFKit.InkAnnotation {
             if hasChanges([.paths, .boundingBox]) {
                 let paths = AnnotationConverter.paths(from: inkAnnotation)
-                requests.append(EditAnnotationPathsDbRequest(key: key, libraryId: viewModel.state.library.identifier, paths: paths, boundingBoxConverter: boundingBoxConverter))
+                requests.append(
+                    EditAnnotationPathsDbRequest(
+                        key: key,
+                        libraryId: viewModel.state.library.identifier,
+                        paths: paths,
+                        sortIndex: sortIndex(),
+                        boundingBoxConverter: boundingBoxConverter
+                    )
+                )
             }
 
             if hasChanges(.lineWidth) {
@@ -1515,7 +1576,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
             var editFontSize = hasChanges([.fontSize])
             // FreeTextAnnotation has only `boundingBox` change, not paired with paths or rects.
             if hasChanges([.boundingBox]), let rects = AnnotationConverter.rects(from: annotation) {
-                requests.append(EditAnnotationRectsDbRequest(key: key, libraryId: viewModel.state.library.identifier, rects: rects, boundingBoxConverter: boundingBoxConverter))
+                requests.append(EditAnnotationRectsDbRequest(key: key, libraryId: viewModel.state.library.identifier, rects: rects, sortIndex: sortIndex(), boundingBoxConverter: boundingBoxConverter))
                 // Font size may change due to the user resizing the bounding box, but it is not communicated properly in the PSPDFKit notification.
                 // Therefore, we always edit font size in this case, even if it didn't change.
                 editFontSize = true
@@ -1530,7 +1591,7 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
                 requests.append(EditAnnotationFontSizeDbRequest(key: key, libraryId: viewModel.state.library.identifier, size: roundedFontSize))
             }
         } else if hasChanges([.boundingBox, .rects]), let rects = AnnotationConverter.rects(from: annotation) {
-            requests.append(EditAnnotationRectsDbRequest(key: key, libraryId: viewModel.state.library.identifier, rects: rects, boundingBoxConverter: boundingBoxConverter))
+            requests.append(EditAnnotationRectsDbRequest(key: key, libraryId: viewModel.state.library.identifier, rects: rects, sortIndex: sortIndex(), boundingBoxConverter: boundingBoxConverter))
         }
 
         if hasChanges(.color) {
@@ -2047,6 +2108,14 @@ final class PDFReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessi
         let pageCount = viewModel.state.document.pageCount
 
         DDLogInfo("PDFReaderActionHandler: database annotation changed")
+
+        // Annotations are sorted by sort index, an annotation whose sort index changed is reported as deleted and inserted.
+        let insertedKeys = Set(insertions.compactMap({ $0 < objects.count ? objects[$0].key : nil }))
+        let movedDeletions = deletions.filter({ $0 < databaseAnnotations.count && insertedKeys.contains(databaseAnnotations[$0].key) })
+        let movedKeys = Set(movedDeletions.map({ databaseAnnotations[$0].key }))
+        let deletions = deletions.filter({ !movedDeletions.contains($0) })
+        let insertions = insertions.filter({ $0 >= objects.count || !movedKeys.contains(objects[$0].key) })
+        let modifications = modifications + movedDeletions.filter({ !modifications.contains($0) })
 
         var texts = viewModel.state.texts
         var comments = viewModel.state.comments

@@ -45,7 +45,7 @@ struct AnnotationConverter {
         let pageLabel = defaultPageLabel?.label(for: Int(annotation.pageIndex)) ?? document.pageLabelForPage(at: annotation.pageIndex, substituteWithPlainLabel: false) ?? "\(annotation.pageIndex + 1)"
         let isAuthor = annotation.user == displayName || annotation.user == username
         let comment = annotation.contents.flatMap({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) ?? ""
-        let sortIndex = sortIndex(from: annotation, boundingBoxConverter: boundingBoxConverter)
+        let sortIndex = AnnotationConverter.sortIndex(from: annotation, boundingBoxConverter: boundingBoxConverter)
         let date = Date()
         let dateAdded = annotation.creationDate ?? date
         let dateModified = annotation.lastModified ?? date
@@ -132,26 +132,6 @@ struct AnnotationConverter {
             return (rects, text)
         }
 
-        /// Creates sort index from annotation and bounding box.
-        /// - parameter annotation: PSPDFKit annotation from which sort index is created
-        /// - parameter boundingBox; Bounding box converted to screen coordinates.
-        /// - returns: Sort index (5 places for page, 6 places for character offset, 5 places for y position)
-        func sortIndex(from annotation: PSPDFKit.Annotation, boundingBoxConverter: AnnotationBoundingBoxConverter?) -> String {
-            let rect: CGRect
-            if annotation is PSPDFKit.HighlightAnnotation || annotation is PSPDFKit.UnderlineAnnotation {
-                rect = annotation.rects?.first ?? annotation.boundingBox
-            } else {
-                rect = annotation.boundingBox
-            }
-
-            let textOffset = boundingBoxConverter?.textOffset(rect: rect, page: annotation.pageIndex) ?? 0
-            let minY = boundingBoxConverter?.sortIndexMinY(rect: rect, page: annotation.pageIndex).flatMap({ Int(round($0)) }) ?? 0
-            if minY < 0 {
-                DDLogWarn("AnnotationConverter: annotation \(String(describing: annotation.key)) has negative y position \(minY)")
-            }
-            return String(format: "%05d|%06d|%05d", annotation.pageIndex, textOffset, max(0, minY))
-        }
-
         func createName(from displayName: String, username: String) -> String {
             if !displayName.isEmpty {
                 return displayName
@@ -160,6 +140,26 @@ struct AnnotationConverter {
             }
             return L10n.unknown
         }
+    }
+
+    /// Creates sort index from annotation and bounding box.
+    /// - parameter annotation: PSPDFKit annotation from which sort index is created
+    /// - parameter boundingBox; Bounding box converted to screen coordinates.
+    /// - returns: Sort index (5 places for page, 6 places for character offset, 5 places for y position)
+    static func sortIndex(from annotation: PSPDFKit.Annotation, boundingBoxConverter: AnnotationBoundingBoxConverter?) -> String {
+        let rect: CGRect
+        if annotation is PSPDFKit.HighlightAnnotation || annotation is PSPDFKit.UnderlineAnnotation {
+            rect = annotation.rects?.first ?? annotation.boundingBox
+        } else {
+            rect = annotation.boundingBox
+        }
+
+        let textOffset = boundingBoxConverter?.textOffset(rect: rect, page: annotation.pageIndex) ?? 0
+        let minY = boundingBoxConverter?.sortIndexMinY(rect: rect, page: annotation.pageIndex).flatMap({ Int(round($0)) }) ?? 0
+        if minY < 0 {
+            DDLogWarn("AnnotationConverter: annotation \(String(describing: annotation.key)) has negative y position \(minY)")
+        }
+        return String(format: "%05d|%06d|%05d", annotation.pageIndex, textOffset, max(0, minY))
     }
 
     static func paths(from annotation: PSPDFKit.InkAnnotation) -> [[CGPoint]] {
