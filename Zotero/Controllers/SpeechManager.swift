@@ -291,6 +291,10 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
 
     /// Time window within which a second forward/backward call upgrades the pending sentence skip to a paragraph skip.
     private let navigationMultiTapInterval: TimeInterval = 0.3
+    /// Time without another forward/backward navigation after which the new position is spoken.
+    private static var navigationDebounceInterval: TimeInterval { 0.5 }
+    /// Shorter debounce for navigation which was already delayed by `navigationMultiTapInterval`.
+    private let multiTapNavigationDebounceInterval: TimeInterval = 0.25
     private let parsingQueue: DispatchQueue
     let state: BehaviorRelay<SpeechState>
     let remainingTime: BehaviorRelay<TimeInterval?>
@@ -1366,47 +1370,49 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
         func navigate(_ direction: NavigationDirection, by unit: NLTokenUnit, manager: SpeechManager<Delegate>) {
             switch direction {
             case .forward:
-                manager.forward(by: unit)
+                manager.forward(by: unit, debounceInterval: manager.multiTapNavigationDebounceInterval)
 
             case .backward:
-                manager.backward(by: unit)
+                manager.backward(by: unit, debounceInterval: manager.multiTapNavigationDebounceInterval)
             }
         }
     }
 
-    func forward(by unit: NLTokenUnit) {
+    /// Moves forward by given unit. The highlight moves immediately, the remote voice speaks after `debounceInterval`.
+    func forward(by unit: NLTokenUnit, debounceInterval: TimeInterval = navigationDebounceInterval) {
         guard let position, position.paragraphIndex < paragraphs.count else { return }
         if unit == .paragraph {
-            move(toParagraph: position.paragraphIndex + 1, offset: 0)
+            move(toParagraph: position.paragraphIndex + 1, offset: 0, debounceInterval: debounceInterval)
             return
         }
         // Sentences are detected within the current paragraph's text, so they never span a paragraph boundary.
         let paragraph = paragraphs[position.paragraphIndex]
         let currentEnd = position.range.location + position.range.length
         if let next = TextTokenizer.nextSentenceStart(after: currentEnd, in: paragraph.text), next < paragraph.text.count {
-            move(toParagraph: position.paragraphIndex, offset: next)
+            move(toParagraph: position.paragraphIndex, offset: next, debounceInterval: debounceInterval)
         } else {
-            move(toParagraph: position.paragraphIndex + 1, offset: 0)
+            move(toParagraph: position.paragraphIndex + 1, offset: 0, debounceInterval: debounceInterval)
         }
     }
 
-    func backward(by unit: NLTokenUnit) {
+    /// Moves backward by given unit. The highlight moves immediately, the remote voice speaks after `debounceInterval`.
+    func backward(by unit: NLTokenUnit, debounceInterval: TimeInterval = navigationDebounceInterval) {
         guard let position, position.paragraphIndex < paragraphs.count else { return }
         let paragraph = paragraphs[position.paragraphIndex]
         if unit == .paragraph {
             // A back press within a paragraph returns to its start; at the start it moves to the previous paragraph.
-            move(toParagraph: position.range.location > 0 ? position.paragraphIndex : position.paragraphIndex - 1, offset: 0)
+            move(toParagraph: position.range.location > 0 ? position.paragraphIndex : position.paragraphIndex - 1, offset: 0, debounceInterval: debounceInterval)
             return
         }
         if let previous = TextTokenizer.previousSentenceStart(before: position.range.location, in: paragraph.text) {
-            move(toParagraph: position.paragraphIndex, offset: previous)
+            move(toParagraph: position.paragraphIndex, offset: previous, debounceInterval: debounceInterval)
         } else if position.paragraphIndex > 0 {
             // At the first sentence of the paragraph: go to the previous paragraph's last sentence.
             let previousParagraph = paragraphs[position.paragraphIndex - 1]
             let lastSentence = TextTokenizer.previousSentenceStart(before: previousParagraph.text.count, in: previousParagraph.text) ?? 0
-            move(toParagraph: position.paragraphIndex - 1, offset: lastSentence)
+            move(toParagraph: position.paragraphIndex - 1, offset: lastSentence, debounceInterval: debounceInterval)
         } else if position.range.location != 0 {
-            move(toParagraph: position.paragraphIndex, offset: 0)
+            move(toParagraph: position.paragraphIndex, offset: 0, debounceInterval: debounceInterval)
         } else {
             stop()
         }
@@ -1414,7 +1420,7 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
 
     /// Moves to a paragraph position: updates the highlight, restarts playback (unless paused), and focuses the page.
     /// Stops when the target index is out of bounds (start/end of document).
-    private func move(toParagraph index: Int, offset: Int) {
+    private func move(toParagraph index: Int, offset: Int, debounceInterval: TimeInterval) {
         guard index >= 0, index < paragraphs.count else {
             stop()
             return
@@ -1422,7 +1428,7 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
         DDLogInfo("SpeechManager: move to paragraph \(index), offset \(offset)")
         moveTo(paragraphIndex: index, offset: offset)
         if !state.value.isPaused {
-            startSpeaking(paragraphIndex: index, offset: offset, reportPageChange: false, isNavigation: true)
+            startSpeaking(paragraphIndex: index, offset: offset, reportPageChange: false, debounceInterval: debounceInterval)
         }
         delegate?.focusPage(paragraphs[index].page)
 
@@ -1489,8 +1495,8 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
         delegate?.readAloudHighlightChanged(position: highlightPosition(paragraph: paragraph, highlightRange: highlightRange), pageIndex: paragraph.page)
     }
 
-    /// - parameter isNavigation: Indicates whether the user moved to the paragraph with forward/backward navigation.
-    private func startSpeaking(paragraphIndex index: Int, offset: Int = 0, reportPageChange: Bool, isNavigation: Bool = false) {
+    /// - parameter debounceInterval: See `VoiceProcessor.speak`.
+    private func startSpeaking(paragraphIndex index: Int, offset: Int = 0, reportPageChange: Bool, debounceInterval: TimeInterval? = nil) {
         isPausedBeforePlayback = false
         guard index < paragraphs.count else {
             stop()
@@ -1505,7 +1511,7 @@ final class SpeechManager<Delegate: SpeechManagerDelegate>: NSObject, VoiceProce
             delegate?.moved(to: paragraph.page, from: previousPage)
         }
         currentSpeakingPage = paragraph.page
-        processor.speak(segments: segments(forPage: paragraph.page), startPageTextOffset: paragraph.pageOffset + offset, isNavigation: isNavigation)
+        processor.speak(segments: segments(forPage: paragraph.page), startPageTextOffset: paragraph.pageOffset + offset, debounceInterval: debounceInterval)
     }
 
     private func currentPage(ofParagraph index: Int?) -> Delegate.Index? {
@@ -1572,9 +1578,9 @@ private protocol VoiceProcessor {
     func verifyPlaybackAllowed(completion: @escaping (SpeechState.OutOfCreditsReason?) -> Void)
     /// Starts speaking the page's `segments` (paragraphs, each with its page-text offset) from `startPageTextOffset`
     /// (a character offset within the page's readable text). The local voice speaks one segment per utterance;
-    /// the remote voice reads them segment by segment. `isNavigation` indicates forward/backward navigation, which the
-    /// user may repeat right away, so the remote voice waits for it to settle.
-    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int, isNavigation: Bool)
+    /// the remote voice reads them segment by segment. Forward/backward navigation passes a `debounceInterval`, which the
+    /// remote voice waits for before speaking, since the user may navigate again right away. Otherwise it's `nil`.
+    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int, debounceInterval: TimeInterval?)
     func pause()
     func resume()
     func stop()
@@ -1666,7 +1672,7 @@ private final class LocalVoiceProcessor: NSObject, VoiceProcessor {
         synthesizer.delegate = self
     }
 
-    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int, isNavigation: Bool) {
+    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int, debounceInterval: TimeInterval?) {
         currentUtterance = nil
         if synthesizer.isSpeaking || synthesizer.isPaused {
             synthesizer.stopSpeaking(at: .immediate)
@@ -1756,7 +1762,7 @@ private final class LocalVoiceProcessor: NSObject, VoiceProcessor {
         if synthesizer.isSpeaking {
             synthesizer.pauseSpeaking(at: .immediate)
         }
-        speak(segments: segments, startPageTextOffset: speechRange.location, isNavigation: false)
+        speak(segments: segments, startPageTextOffset: speechRange.location, debounceInterval: nil)
     }
 
     private func continueWithNextParagraph() {
@@ -1849,8 +1855,6 @@ private final class RemoteVoiceProcessor: NSObject, VoiceProcessor {
 
     /// Number of segments to keep preloaded ahead of current playback
     private static let preloadAheadCount = 2
-    /// Time without another forward/backward navigation after which the segment at the new position is spoken
-    private static let navigationDebounceInterval: TimeInterval = 0.25
     /// Interval for polling remaining credits from the server
     private static let creditPollInterval: TimeInterval = 60
 
@@ -1942,7 +1946,7 @@ private final class RemoteVoiceProcessor: NSObject, VoiceProcessor {
             .map({ VoiceUtility.findRemoteVoice(for: language, tier: .standard, response: $0) })
     }
 
-    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int, isNavigation: Bool) {
+    func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int, debounceInterval: TimeInterval?) {
         // Immediate: stop current playback and update state
         if self.segments.map(\.text) != segments.map(\.text) || startPageTextOffset != 0 {
             stopPreloadingAndClearCache()
@@ -1969,7 +1973,7 @@ private final class RemoteVoiceProcessor: NSObject, VoiceProcessor {
 
         // Start immediately so that there is no unnecessary delay, unless the user is navigating. If the voice is not known
         // yet, it's loaded immediately in any case.
-        guard isNavigation, voice != nil else {
+        guard let debounceInterval, voice != nil else {
             loadVoiceAndStartSpeaking(startIndex: startPageTextOffset, processor: self)
             return
         }
@@ -1980,7 +1984,7 @@ private final class RemoteVoiceProcessor: NSObject, VoiceProcessor {
             loadVoiceAndStartSpeaking(startIndex: startPageTextOffset, processor: self)
         }
         debouncedSpeakWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.navigationDebounceInterval, execute: workItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + debounceInterval, execute: workItem)
 
         // The debounced work item above is stored by the processor, so this takes the processor rather than capturing
         // it — capturing would keep the processor alive until the item fires.
@@ -2054,7 +2058,7 @@ private final class RemoteVoiceProcessor: NSObject, VoiceProcessor {
             startSpeaking(startIndex: startIndex, voice: voice)
         } else {
             // Paused before the voice loaded.
-            speak(segments: segments, startPageTextOffset: startIndex, isNavigation: false)
+            speak(segments: segments, startPageTextOffset: startIndex, debounceInterval: nil)
         }
     }
 
