@@ -220,7 +220,7 @@ final class DeletableObjectSpec: QuickSpec {
                 expect(realm.objects(RItem.self).filter(.key(annotationKey, in: libraryId)).first).to(beNil())
             }
 
-            it("deletes submitted deletions and keeps annotations restored in the meantime") {
+            it("deletes only submitted annotations and keeps those restored in the meantime") {
                 let restoredKey = "RESTORED"
                 let deletedKey = "DELETED1"
                 let itemKey = "ITEM0001"
@@ -230,6 +230,7 @@ final class DeletableObjectSpec: QuickSpec {
                     let deleted = createItem(key: deletedKey, rawType: ItemTypes.annotation)
                     deleted.deleted = true
                     let item = createItem(key: itemKey)
+                    item.deleted = true
 
                     realm.add(restored)
                     realm.add(deleted)
@@ -246,7 +247,7 @@ final class DeletableObjectSpec: QuickSpec {
                 expect(restored?.version).to(equal(0))
                 expect(restored?.isChanged).to(beTrue())
                 expect(realm.objects(RItem.self).filter(.key(deletedKey, in: libraryId)).first).to(beNil())
-                expect(realm.objects(RItem.self).filter(.key(itemKey, in: libraryId)).first).to(beNil())
+                expect(realm.objects(RItem.self).filter(.key(itemKey, in: libraryId)).first).toNot(beNil())
             }
 
             it("clears only last read changes from remotely missing item updates") {

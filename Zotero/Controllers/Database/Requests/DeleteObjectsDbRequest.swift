@@ -22,8 +22,8 @@ struct DeleteObjectsDbRequest<Obj: DeletableObject>: DbRequest {
     }
 }
 
-/// Deletes items whose deletion was submitted to the backend. Annotations restored locally in the meantime (by undo) are kept and marked as changed,
-/// so that they are created again by the next sync.
+/// Deletes annotations whose deletion was submitted to the backend, other items are ignored. Annotations restored locally in the meantime (by undo) are kept
+/// and marked as changed, so that they are created again by the next sync.
 struct DeleteSubmittedAnnotationsDbRequest: DbRequest {
     let keys: [String]
     let libraryId: LibraryIdentifier
@@ -31,12 +31,10 @@ struct DeleteSubmittedAnnotationsDbRequest: DbRequest {
     var needsWrite: Bool { return true }
 
     func process(in database: Realm) throws {
-        let items = database.objects(RItem.self).filter(.keys(keys, in: libraryId))
-        let restoredAnnotations = items.filter(.item(type: ItemTypes.annotation)).filter(.deleted(false))
-        let restoredKeys = Set(restoredAnnotations.map({ $0.key }))
-        for annotation in restoredAnnotations {
+        let annotations = database.objects(RItem.self).filter(.keys(keys, in: libraryId)).filter(.item(type: ItemTypes.annotation))
+        for annotation in annotations.filter(.deleted(false)) {
             annotation.markAsChanged(in: database)
         }
-        database.delete(deletable: items.filter(.key(notIn: restoredKeys)))
+        database.delete(deletable: annotations.filter(.deleted(true)))
     }
 }

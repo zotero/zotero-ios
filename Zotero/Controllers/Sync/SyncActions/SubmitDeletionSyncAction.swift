@@ -52,9 +52,15 @@ struct SubmitDeletionSyncAction: SyncAction {
                         requests.insert(DeleteObjectsDbRequest<RCollection>(keys: self.keys, libraryId: self.libraryId), at: 0)
 
                     case .item, .trash:
+                        let otherKeys = Array(
+                            try coordinator.perform(request: ReadItemsWithKeysDbRequest(keys: Set(self.keys), libraryId: self.libraryId))
+                                .filter(.item(notTypeIn: [ItemTypes.annotation]))
+                                .map({ $0.key })
+                        )
                         requests.insert(DeleteSubmittedAnnotationsDbRequest(keys: self.keys, libraryId: self.libraryId), at: 0)
+                        requests.insert(DeleteObjectsDbRequest<RItem>(keys: otherKeys, libraryId: self.libraryId), at: 0)
                         if self.webDavEnabled {
-                            // This one needs to happen before `DeleteSubmittedAnnotationsDbRequest`, because it reads item keys and checks whether they are actually attachment items
+                            // This one needs to happen before `DeleteObjectsDbRequest`, because it reads item keys and checks whether they are actually attachment items
                             didCreateDeletions = try coordinator.perform(request: CreateWebDavDeletionsDbRequest(keys: self.keys, libraryId: self.libraryId))
                         }
 
