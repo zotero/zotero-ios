@@ -1657,6 +1657,7 @@ private final class LocalVoiceProcessor: NSObject, VoiceProcessor {
 
     func speak(segments: [SpeechDocumentParser.Segment], startPageTextOffset: Int) {
         currentUtterance = nil
+        shouldReloadUtteranceOnResume = false
         if synthesizer.isSpeaking || synthesizer.isPaused {
             synthesizer.stopSpeaking(at: .immediate)
         }
@@ -1939,6 +1940,7 @@ private final class RemoteVoiceProcessor: NSObject, VoiceProcessor {
             player?.stop()
         }
         player = nil
+        shouldReloadOnResume = false
         disposeBag = DisposeBag()
         // Disposing cancels the downloads, so they mustn't be waited for.
         loadingSegments.removeAll()
