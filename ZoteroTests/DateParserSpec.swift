@@ -167,6 +167,20 @@ final class DateParserSpec: QuickSpec {
                 expect(accessDate(displayedValue)).to(equal(value))
             }
 
+            it("should keep date and time in the displayed format with a year in the Buddhist calendar") {
+                let locale = Locale(identifier: "th_TH")
+                let formatter = DateFormatter()
+                formatter.locale = locale
+                formatter.calendar = locale.calendar
+                formatter.dateStyle = .short
+                formatter.timeStyle = .medium
+
+                for value in ["2026-12-24T10:30:45Z", "2024-02-29T10:30:45Z", "1999-07-11T10:30:45Z"] {
+                    let displayedValue = formatter.string(from: Formatter.iso8601.date(from: value)!)
+                    expect(ItemDetailDataCreator.accessDate(from: displayedValue, dateParser: parser, displayFormatter: formatter)).to(equal(value))
+                }
+            }
+
             it("should read time without time zone as local") {
                 let calendar = Calendar(identifier: .gregorian)
                 let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 10, minute: 30))!

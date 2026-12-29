@@ -299,8 +299,9 @@ struct ItemDetailDataCreator {
     /// Converts text entered by the user to an access date which can be stored. Accepts the same formats as the desktop app, and the format in which access date is shown.
     /// - parameter text: Text entered by the user. Time without a time zone is in the time zone of the user.
     /// - parameter dateParser: Date parser used when text is not in one of the known formats.
+    /// - parameter displayFormatter: Formatter with which access date with time is shown.
     /// - returns: ISO 8601 date with time, or just a date if text has no time. Empty string if text is empty. `nil` if there is no valid date in text.
-    static func accessDate(from text: String, dateParser: DateParser) -> String? {
+    static func accessDate(from text: String, dateParser: DateParser, displayFormatter: DateFormatter = Formatter.dateAndTime) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty {
             return ""
@@ -335,9 +336,19 @@ struct ItemDetailDataCreator {
 
         /// Reads the format shown when the field is not edited, which can be copied and pasted back.
         func displayedDateWithTime(from text: String) -> Date? {
-            // The formatter can return a wrong year, e.g. year 3 for "1/2/3, 4:05:06 AM", or year 12026 for a year with 2 digits in the Buddhist calendar.
-            guard let date = Formatter.dateAndTime.date(from: text), (1000...9999).contains(Calendar(identifier: .gregorian).component(.year, from: date)) else { return nil }
-            return date
+            guard let date = displayFormatter.date(from: text) else { return nil }
+            let calendar = Calendar(identifier: .gregorian)
+            var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+            // A year with a single digit is not expanded, e.g. "1/2/3, 4:05:06 AM" is in year 3.
+            guard let year = components.year, year >= 1000 else { return nil }
+            if year <= 9999 {
+                return date
+            }
+            // A year with 2 digits in the Buddhist calendar, used in Thai, gets a wrong century, e.g. 12026 instead of 2026, or 12099 instead of 1999. Use the latest year with the same last
+            // 2 digits which is not in the future.
+            let currentYear = calendar.component(.year, from: Date())
+            components.year = currentYear - (currentYear - year % 100) % 100
+            return calendar.date(from: components)
         }
     }
 
