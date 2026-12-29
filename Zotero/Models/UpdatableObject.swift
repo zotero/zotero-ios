@@ -266,6 +266,8 @@ extension RItem: Updatable {
     func deleteChanges(uuids: [String], database: Realm) {
         database.delete(self.changes.filter("identifier in %@", uuids))
         self.changeType = .syncResponse
+        // Fields could have been edited again during submission, keep them marked so that the new values are submitted.
+        guard !self.changedFields.contains(.fields) else { return }
         self.fields.filter("changed = true").forEach { field in
             field.changed = false
         }
