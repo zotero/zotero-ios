@@ -252,19 +252,10 @@ struct ItemDetailDataCreator {
             let isTappable = ItemDetailDataCreator.isTappable(key: key, value: value, urlDetector: urlDetector, doiDetector: doiDetector)
             var additionalInfo: [ItemDetailState.Field.AdditionalInfoKey: String]?
 
-            switch (key, baseField) {
-            case (FieldKeys.Item.date, _), (_, FieldKeys.Item.date):
-                if let order = dateParser.parse(string: value)?.orderWithSpaces {
-                    additionalInfo = [.dateOrder: order]
-                }
-
-            case (FieldKeys.Item.accessDate, _):
-                if let date = Formatter.iso8601.date(from: value) {
-                    additionalInfo = [.formattedDate: Formatter.dateAndTime.string(from: date), .formattedEditDate: Formatter.sqlFormat.string(from: date)]
-                }
-
-            default:
-                break
+            if key == FieldKeys.Item.accessDate {
+                additionalInfo = accessDateAdditionalInfo(for: value)
+            } else if ItemDetailState.Field.isDate(key: key, baseField: baseField), let order = dateParser.parse(string: value)?.orderWithSpaces {
+                additionalInfo = [.dateOrder: order]
             }
 
             fields[key] = ItemDetailState.Field(
@@ -290,6 +281,123 @@ struct ItemDetailDataCreator {
     /// Returns ordered set of keys for fields that are either editable or have non-empty values.
     static func editableOrNonEmptyFieldKeys(from fields: OrderedDictionary<String, ItemDetailState.Field>) -> OrderedSet<String> {
         return fields.filter({ $0.value.isEditable || !$0.value.value.isEmpty }).keys
+    }
+
+    /// Creates formatted values shown for given access date.
+    /// - parameter value: Stored access date, either an ISO 8601 date with time, or just a date.
+    /// - returns: Formatted values, `nil` if value is not a valid access date.
+    static func accessDateAdditionalInfo(for value: String) -> [ItemDetailState.Field.AdditionalInfoKey: String]? {
+        if let date = Formatter.iso8601.date(from: value) {
+            return [.formattedDate: Formatter.dateAndTime.string(from: date), .formattedEditDate: Formatter.localSqlFormat.string(from: date)]
+        }
+        if let date = dateWithoutTime(from: value) {
+            return [.formattedDate: Formatter.dateWithoutTime.string(from: date)]
+        }
+        return nil
+    }
+
+    /// Converts text entered by the user to an access date which can be stored. Accepts the same formats as the desktop app, and the format in which access date is shown.
+    /// - parameter text: Text entered by the user. Time without a time zone is in the time zone of the user.
+    /// - parameter dateParser: Date parser used when text is not in one of the known formats.
+    /// - parameter displayFormatter: Formatter with which access date with time is shown.
+    /// - returns: ISO 8601 date with time, or just a date if text has no time. Empty string if text is empty. `nil` if there is no valid date in text.
+    static func accessDate(from text: String, dateParser: DateParser, displayFormatter: DateFormatter = Formatter.dateAndTime) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty {
+            return ""
+        }
+        if text.lowercased() == "now" {
+            return Formatter.iso8601.string(from: Date())
+        }
+        if let date = dateFromSpecialValue(text) {
+            return date
+        }
+        if dateWithoutTime(from: text) != nil {
+            return text
+        }
+        if let date = dateWithTime(from: text) ?? displayedDateWithTime(from: text) {
+            return Formatter.iso8601.string(from: date)
+        }
+        // Years with less than 4 digits are most likely incomplete.
+        guard let components = dateParser.parse(string: text), components.year >= 1000, components.month > 0, components.day > 0 else { return nil }
+        let value = String(format: "%04d-%02d-%02d", components.year, components.month, components.day)
+        return dateWithoutTime(from: value) != nil ? value : nil
+
+        func dateWithTime(from text: String) -> Date? {
+            // The formatters accept years with less than 4 digits, so check the format first.
+            // Known issue, rare and similar to the desktop app: ISO 8601 formatters move invalid days to the next month, e.g. "2026-02-30T10:30:45Z" becomes March 2.
+            guard text.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{1,2}:[0-9]{2}"#, options: .regularExpression) != nil else { return nil }
+            if let date = Formatter.iso8601.date(from: text) ?? Formatter.iso8601WithFractionalSeconds.date(from: text) ?? Formatter.iso8601WithoutSeconds.date(from: text) {
+                return date
+            }
+            let localText = text.replacingOccurrences(of: "T", with: " ")
+            return Formatter.localSqlFormat.date(from: localText) ?? Formatter.localSqlFormat.date(from: localText + ":00")
+        }
+
+        /// Reads the format shown when the field is not edited, which can be copied and pasted back.
+        func displayedDateWithTime(from text: String) -> Date? {
+            guard let date = displayFormatter.date(from: text) else { return nil }
+            let calendar = Calendar(identifier: .gregorian)
+            var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+            // A year with a single digit is not expanded, e.g. "1/2/3, 4:05:06 AM" is in year 3.
+            guard let year = components.year, year >= 1000 else { return nil }
+            if year <= 9999 {
+                return date
+            }
+            // A year with 2 digits in the Buddhist calendar, used in Thai, gets a wrong century, e.g. 12026 instead of 2026, or 12099 instead of 1999. Use the latest year with the same last
+            // 2 digits which is not in the future.
+            let currentYear = calendar.component(.year, from: Date())
+            components.year = currentYear - (currentYear - year % 100) % 100
+            return calendar.date(from: components)
+        }
+    }
+
+    private static func dateWithoutTime(from value: String) -> Date? {
+        // The formatter accepts invalid days and moves them to the next month, so compare the result with the original value.
+        guard let date = Formatter.dateWithDashes.date(from: value), Formatter.dateWithDashes.string(from: date) == value else { return nil }
+        return date
+    }
+
+    /// Converts "yesterday", "today" and "tomorrow", in English or in given locale, to a date in the time zone of the user.
+    /// - parameter text: Text entered by the user.
+    /// - parameter locale: Locale of localized values.
+    /// - returns: Date without time, `nil` if text is something else.
+    static func dateFromSpecialValue(_ text: String, locale: Locale = .autoupdatingCurrent) -> String? {
+        let text = normalized(text)
+        guard !text.isEmpty, let dayOffset = englishDayOffset(for: text) ?? localizedDayOffset(for: text) else { return nil }
+        return Calendar.current.date(byAdding: .day, value: dayOffset, to: Date()).map({ Formatter.localSqlDateFormat.string(from: $0) })
+
+        func englishDayOffset(for text: String) -> Int? {
+            switch text {
+            case "yesterday":
+                return -1
+
+            case "today":
+                return 0
+
+            case "tomorrow":
+                return 1
+
+            default:
+                return nil
+            }
+        }
+
+        /// The desktop app uses its own translations, which differ in a few languages, e.g. "dziś" instead of "dzisiaj" in Polish.
+        func localizedDayOffset(for text: String) -> Int? {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.locale = locale
+            formatter.dateTimeStyle = .named
+            return [-1, 0, 1].first(where: { normalized(formatter.localizedString(from: DateComponents(day: $0))) == text })
+        }
+
+        /// Localized values can contain a typographic apostrophe, e.g. "aujourd’hui" in French, while the user can enter a straight one.
+        func normalized(_ text: String) -> String {
+            return text
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+                .replacingOccurrences(of: "[’ʼ]", with: "'", options: .regularExpression)
+        }
     }
 
     /// Checks whether field is tappable based on its key and value.

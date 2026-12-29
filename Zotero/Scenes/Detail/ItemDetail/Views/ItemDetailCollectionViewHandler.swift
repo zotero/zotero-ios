@@ -101,6 +101,8 @@ final class ItemDetailCollectionViewHandler: NSObject {
     private unowned let collectionView: UICollectionView
     private let disposeBag: DisposeBag
     let observer: PublishSubject<Action>
+    /// Number of size transitions in progress. End of editing of text fields is ignored during them, see `ItemDetailViewController.viewWillTransition(to:with:)`.
+    var activeSizeTransitions: Int = 0
 
     // Width of title for field cells when editing is enabled (all fields are visible)
     private var maxTitleWidth: CGFloat = 0
@@ -586,8 +588,12 @@ final class ItemDetailCollectionViewHandler: NSObject {
         }
     }
 
-    func updateRows(rows: [Row], state: ItemDetailState) {
-        reconfigure(rows: rows)
+    /// Reconfigures given rows. The rows can change while the collection view is being updated, e.g. when a removed cell ends editing of its text field, so they are reconfigured later,
+    /// to avoid applying a snapshot during that update.
+    func updateRows(rows: [Row]) {
+        DispatchQueue.main.async { [weak self] in
+            self?.reconfigure(rows: rows)
+        }
     }
 
     func updateAttachment(with attachment: Attachment, isProcessing: Bool) {
@@ -666,7 +672,8 @@ final class ItemDetailCollectionViewHandler: NSObject {
             return
         }
         let section = sections[index]
-        let snapshot = sectionSnapshot(for: section.section, state: state)
+        // Sections are applied one by one, so data can change in the meantime, e.g. date modified when an edit is stored. Use the current state, so that the change is not overwritten.
+        let snapshot = sectionSnapshot(for: section.section, state: viewModel.state)
         dataSource.apply(snapshot, to: section, animatingDifferences: animated) { [weak self] in
             self?.continueApplyingSectionSnapshots(at: index + 1, in: sections, state: state, animated: animated, completion: completion)
         }
@@ -844,9 +851,18 @@ final class ItemDetailCollectionViewHandler: NSObject {
     private lazy var fieldEditRegistration: UICollectionView.CellRegistration<ItemDetailFieldEditCell, (ItemDetailState.Field, CGFloat)> = {
         return UICollectionView.CellRegistration { [weak self] cell, indexPath, data in
             guard let self else { return }
-            let configuration = ItemDetailFieldEditCell.ContentConfiguration(field: data.0, titleWidth: data.1, layoutMargins: layoutMargins(for: indexPath, self: self)) { [weak self] text in
-                self?.viewModel.process(action: .setFieldValue(id: data.0.key, value: text))
-            }
+            let configuration = ItemDetailFieldEditCell.ContentConfiguration(
+                field: data.0,
+                titleWidth: data.1,
+                layoutMargins: layoutMargins(for: indexPath, self: self),
+                textChanged: { [weak self] text in
+                    self?.viewModel.process(action: .setFieldValue(id: data.0.key, value: text))
+                },
+                editingEnded: { [weak self] in
+                    guard let self, activeSizeTransitions == 0 else { return }
+                    viewModel.process(action: .endFieldEditing(ids: [data.0.key]))
+                }
+            )
             cell.contentConfiguration = configuration
         }
     }()
