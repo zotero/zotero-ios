@@ -189,6 +189,46 @@ final class UpdatableObjectSpec: QuickSpec {
                     expect(item.fields.filter("changed = true")).to(beEmpty())
                     expect(item.updateParameters?[FieldKeys.Item.extra]).to(beNil())
                 }
+
+                it("reloads item detail only for remote changes") {
+                    let item = realm.objects(RItem.self).filter(.key(key)).first!
+                    var reloads: [Bool] = []
+                    let token = item.observe(keyPaths: RItem.observableKeypathsForItemDetail) { change in
+                        guard case .change(_, let changes) = change else { return }
+                        reloads.append(ItemDetailActionHandler.shouldReloadData(for: changes))
+                    }
+                    defer { token.invalidate() }
+
+                    // Old values are reported only for changes made on a different thread.
+                    func writeInBackground(_ action: @escaping (Realm, RItem) throws -> Void) {
+                        let configuration = realm.configuration
+                        let group = DispatchGroup()
+                        DispatchQueue.global().async(group: group) {
+                            autoreleasepool {
+                                let realm = try! Realm(configuration: configuration)
+                                try! realm.write { try action(realm, realm.objects(RItem.self).filter(.key(key)).first!) }
+                            }
+                        }
+                        group.wait()
+                    }
+
+                    func submissionResponse(version: Int) {
+                        writeInBackground { realm, _ in
+                            try MarkObjectsAsSyncedDbRequest<RItem>(libraryId: .custom(.myLibrary), keys: [key], changeUuids: [:], version: version).process(in: realm)
+                        }
+                    }
+
+                    submissionResponse(version: 200)
+                    expect(reloads).toEventually(equal([false]))
+                    submissionResponse(version: 201)
+                    expect(reloads).toEventually(equal([false, false]))
+
+                    writeInBackground { _, item in
+                        item.version = 202
+                        item.changeType = .sync
+                    }
+                    expect(reloads).toEventually(equal([false, false, true]))
+                }
             }
 
             context("when applying My Library last-read deletions") {
