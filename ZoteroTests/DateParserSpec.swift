@@ -156,6 +156,17 @@ final class DateParserSpec: QuickSpec {
                 expect(accessDate("2026-12-24T10:30:45+02:00")).to(equal("2026-12-24T08:30:45Z"))
             }
 
+            it("should keep time of ISO 8601 date without seconds") {
+                expect(accessDate("2026-12-24T10:30Z")).to(equal("2026-12-24T10:30:00Z"))
+                expect(accessDate("2026-12-24T10:30+02:00")).to(equal("2026-12-24T08:30:00Z"))
+            }
+
+            it("should keep time of date in the displayed format") {
+                let value = "2026-12-24T10:30:45Z"
+                let displayedValue = ItemDetailDataCreator.accessDateAdditionalInfo(for: value)![.formattedDate]!
+                expect(accessDate(displayedValue)).to(equal(value))
+            }
+
             it("should read time without time zone as local") {
                 let calendar = Calendar(identifier: .gregorian)
                 let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 10, minute: 30))!

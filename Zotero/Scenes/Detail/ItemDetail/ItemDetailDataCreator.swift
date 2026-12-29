@@ -296,7 +296,7 @@ struct ItemDetailDataCreator {
         return nil
     }
 
-    /// Converts text entered by the user to an access date which can be stored. Accepts the same formats as the desktop app.
+    /// Converts text entered by the user to an access date which can be stored. Accepts the same formats as the desktop app, and the format in which access date is shown.
     /// - parameter text: Text entered by the user. Time without a time zone is in the time zone of the user.
     /// - parameter dateParser: Date parser used when text is not in one of the known formats.
     /// - returns: ISO 8601 date with time, or just a date if text has no time. Empty string if text is empty. `nil` if there is no valid date in text.
@@ -314,7 +314,7 @@ struct ItemDetailDataCreator {
         if dateWithoutTime(from: text) != nil {
             return text
         }
-        if let date = dateWithTime(from: text) {
+        if let date = dateWithTime(from: text) ?? displayedDateWithTime(from: text) {
             return Formatter.iso8601.string(from: date)
         }
         // Years with less than 4 digits are most likely incomplete.
@@ -324,14 +324,20 @@ struct ItemDetailDataCreator {
 
         func dateWithTime(from text: String) -> Date? {
             // The formatters accept years with less than 4 digits, so check the format first.
-            // Known issues, both rare and similar to the desktop app: ISO 8601 formatters move invalid days to the next month, e.g. "2026-02-30T10:30:45Z" becomes March 2, and time is dropped
-            // when it has a time zone but no seconds, e.g. "2026-12-24T10:30Z".
+            // Known issue, rare and similar to the desktop app: ISO 8601 formatters move invalid days to the next month, e.g. "2026-02-30T10:30:45Z" becomes March 2.
             guard text.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{1,2}:[0-9]{2}"#, options: .regularExpression) != nil else { return nil }
-            if let date = Formatter.iso8601.date(from: text) ?? Formatter.iso8601WithFractionalSeconds.date(from: text) {
+            if let date = Formatter.iso8601.date(from: text) ?? Formatter.iso8601WithFractionalSeconds.date(from: text) ?? Formatter.iso8601WithoutSeconds.date(from: text) {
                 return date
             }
             let localText = text.replacingOccurrences(of: "T", with: " ")
             return Formatter.localSqlFormat.date(from: localText) ?? Formatter.localSqlFormat.date(from: localText + ":00")
+        }
+
+        /// Reads the format shown when the field is not edited, which can be copied and pasted back.
+        func displayedDateWithTime(from text: String) -> Date? {
+            // The formatter can return a wrong year, e.g. year 3 for "1/2/3, 4:05:06 AM", or year 12026 for a year with 2 digits in the Buddhist calendar.
+            guard let date = Formatter.dateAndTime.date(from: text), (1000...9999).contains(Calendar(identifier: .gregorian).component(.year, from: date)) else { return nil }
+            return date
         }
     }
 

@@ -21,6 +21,15 @@ extension Formatter {
         return formatter
     }()
 
+    /// ISO 8601 date and time with a time zone, but without seconds, e.g. "2026-12-24T10:30Z", which `ISO8601DateFormatter` can't parse.
+    static let iso8601WithoutSeconds: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mmXXXXX"
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter
+    }()
+
     static let dateAndTime: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale.autoupdatingCurrent
