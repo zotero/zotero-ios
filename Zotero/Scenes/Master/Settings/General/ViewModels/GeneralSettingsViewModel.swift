@@ -29,6 +29,11 @@ struct GeneralSettingsActionHandler: ViewModelActionHandler {
                 state.openLinksInExternalBrowser = value
             }
 
+        case .setSpotlightIndexEnabled(let value):
+            update(viewModel: viewModel) { state in
+                state.spotlightIndexEnabled = value
+            }
+
         case .setAutoEmptyTrashThreshold(let value):
             update(viewModel: viewModel) { state in
                 state.autoEmptyTrashThreshold = value

@@ -19,6 +19,10 @@ protocol AppDelegateCoordinatorDelegate: AnyObject {
     func didRotate(to size: CGSize)
     @discardableResult
     func showScreen(for urlContext: UIOpenURLContext, animated: Bool) -> Bool
+    @discardableResult
+    func showScreen(for kind: CustomURLController.Kind, animated: Bool) -> Bool
+    @discardableResult
+    func showPendingScreen() -> Bool
     func showMainScreen(with data: RestoredStateData, session: UISceneSession) -> Bool
 }
 
@@ -170,6 +174,10 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
         }
 
         func process(urlContext: UIOpenURLContext?, data: RestoredStateData?) {
+            if showPendingScreen() {
+                return
+            }
+
             if let urlContext, showScreen(for: urlContext, animated: false) {
                  return
             }
@@ -282,10 +290,7 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
                         func loadNotePresentation(key: String, libraryId: LibraryIdentifier, coordinator: DbCoordinator) throws -> ItemPresentation? {
                             let library = try coordinator.perform(request: ReadLibraryDbRequest(libraryId: libraryId))
                             let rItem = try coordinator.perform(request: ReadItemDbRequest(libraryId: libraryId, key: key))
-                            let note = Note(item: rItem)
-                            let parentTitleData: NoteEditorState.TitleData? = rItem.parent.flatMap { .init(type: $0.rawType, title: $0.displayTitle) }
-                            guard let note else { return nil }
-                            return .note(library: library, key: note.key, text: note.text, tags: note.tags, parentTitleData: parentTitleData, title: note.title)
+                            return .note(from: rItem, library: library)
                         }
                     }
                 }
@@ -303,11 +308,27 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
     func showScreen(for urlContext: UIOpenURLContext, animated: Bool) -> Bool {
         let sourceApp = urlContext.options.sourceApplication ?? "unknown"
         DDLogInfo("AppCoordinator: show screen for \(urlContext.url.absoluteString) from \(sourceApp)")
-        guard let window, let mainController = window.rootViewController as? MainViewController else {
+        guard window?.rootViewController is MainViewController else {
             DDLogWarn("AppCoordinator: show screen aborted - invalid root view controller")
             return false
         }
         guard let urlController = controllers.userControllers?.customUrlController, let kind = urlController.process(url: urlContext.url) else { return false }
+        return showScreen(for: kind, animated: animated)
+    }
+
+    @discardableResult
+    func showPendingScreen() -> Bool {
+        guard window?.rootViewController is MainViewController, let urlController = controllers.userControllers?.customUrlController, let kind = urlController.pendingKind else { return false }
+        urlController.pendingKind = nil
+        return showScreen(for: kind, animated: false)
+    }
+
+    @discardableResult
+    func showScreen(for kind: CustomURLController.Kind, animated: Bool) -> Bool {
+        guard let window, let mainController = window.rootViewController as? MainViewController else {
+            DDLogWarn("AppCoordinator: show screen aborted - invalid root view controller")
+            return false
+        }
 
         switch kind {
         case .itemDetail(let key, let libraryId, let preselectedChildKey):
@@ -336,6 +357,41 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
                     }
                 }
             }
+
+        case .note(let presentation, let parentKey):
+            let key = presentation.key
+            let libraryId = presentation.library.identifier
+            DDLogInfo("AppCoordinator: show screen - note; key=\(key); library=\(libraryId)")
+            mainController.getDetailCoordinator(for: nil, and: nil) { coordinator in
+                let presentedController = coordinator.navigationController?.presentedViewController as? UINavigationController
+                if let editor = presentedController?.viewControllers.first as? NoteEditorViewController, editor.viewModel.state.kind.key == key {
+                    return
+                }
+                showItem(presentation: presentation, window: window, detailCoordinator: coordinator, animated: animated) {
+                    if let parentKey {
+                        showItemDetail(in: mainController, key: parentKey, libraryId: libraryId, selectChildKey: key, animated: false, dismissIfPresenting: false)
+                    } else {
+                        showItems(in: mainController, collectionId: .custom(.all), libraryId: libraryId, animated: false, dismissIfPresenting: false, configure: { _, _ in })
+                    }
+                }
+            }
+
+        case .items(let collectionId, let libraryId, let searchTerm):
+            DDLogInfo("AppCoordinator: show screen - items; collection=\(collectionId); library=\(libraryId); search=\(searchTerm != nil)")
+            showItems(in: mainController, collectionId: collectionId, libraryId: libraryId, animated: animated, dismissIfPresenting: true, configure: { coordinator, _ in
+                guard let searchTerm else { return }
+                coordinator.showItems(matching: searchTerm)
+            })
+
+        case .identifierLookup(let libraryId):
+            DDLogInfo("AppCoordinator: show screen - identifier lookup; library=\(libraryId)")
+            // Found items are added to the selected collection.
+            let collectionId = Defaults.shared.selectedLibraryId == libraryId ? Defaults.shared.selectedCollectionId : .custom(.all)
+            showItems(in: mainController, collectionId: collectionId, libraryId: libraryId, animated: false, dismissIfPresenting: true, configure: { _, _ in }, completion: {
+                mainController.getDetailCoordinator(for: nil, and: nil) { coordinator in
+                    coordinator.showLookup()
+                }
+            })
         }
 
         return true
@@ -349,24 +405,35 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
             dismissIfPresenting: Bool,
             completion: (() -> Void)? = nil
         ) {
+            // Show item detail of given key in "All" collection of given library/group.
+            showItems(in: mainController, collectionId: .custom(.all), libraryId: libraryId, animated: animated, dismissIfPresenting: dismissIfPresenting, configure: { coordinator, animated in
+                guard (coordinator.navigationController?.topViewController as? ItemDetailViewController)?.key != key else { return }
+                coordinator.showItemDetail(for: .preview(key: key), libraryId: libraryId, scrolledToKey: childKey, animated: animated)
+            }, completion: completion)
+        }
+
+        func showItems(
+            in mainController: MainViewController,
+            collectionId: CollectionIdentifier,
+            libraryId: LibraryIdentifier,
+            animated: Bool,
+            dismissIfPresenting: Bool,
+            configure: @escaping (DetailCoordinator, Bool) -> Void,
+            completion: (() -> Void)? = nil
+        ) {
             let dismissPresented = dismissIfPresenting && (mainController.presentedViewController != nil)
-            let itemDetailAnimated = dismissPresented ? false : animated
+            let itemsAnimated = dismissPresented ? false : animated
 
-            // Show "All" collection in given library/group.
-            let collectionId: CollectionIdentifier = .custom(.all)
-            mainController.masterCoordinator?.showCollections(for: libraryId, preselectedCollection: collectionId, animated: itemDetailAnimated)
+            mainController.masterCoordinator?.showCollections(for: libraryId, preselectedCollection: collectionId, animated: itemsAnimated)
 
-            // Show item detail of given key.
             // If switching from another library or root view controller, while in split mode,
             // then the current detail coordinator will be replaced, so wait for the new one for the specific library and collection.
             mainController.getDetailCoordinator(for: !mainController.isCollapsed ? libraryId : nil, and: !mainController.isCollapsed ? collectionId : nil) { coordinator in
                 guard let detailNavigationController = coordinator.navigationController else { return }
-                if (detailNavigationController.topViewController as? ItemDetailViewController)?.key != key {
-                    coordinator.showItemDetail(for: .preview(key: key), libraryId: libraryId, scrolledToKey: childKey, animated: itemDetailAnimated)
-                }
+                configure(coordinator, itemsAnimated)
                 if detailNavigationController.parent == nil, mainController.isCollapsed, let navigationController = mainController.masterCoordinator?.navigationController {
                     // In collapsed mode, if the detail is not already handled by the split view controller, then it needs to be push in the stack.
-                    navigationController.pushViewController(detailNavigationController, animated: itemDetailAnimated)
+                    navigationController.pushViewController(detailNavigationController, animated: itemsAnimated)
                 }
             }
 

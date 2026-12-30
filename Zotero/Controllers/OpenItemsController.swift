@@ -120,6 +120,12 @@ final class OpenItemsController {
         case epub(library: Library, key: String, parentKey: String?, url: URL, preselectedAnnotationKey: String?)
         case note(library: Library, key: String, text: String, tags: [Tag], parentTitleData: NoteEditorState.TitleData?, title: String)
 
+        static func note(from item: RItem, library: Library) -> Presentation? {
+            guard let note = Note(item: item) else { return nil }
+            let parentTitleData = item.parent.flatMap({ NoteEditorState.TitleData(type: $0.rawType, title: $0.displayTitle) })
+            return .note(library: library, key: note.key, text: note.text, tags: note.tags, parentTitleData: parentTitleData, title: note.title)
+        }
+
         // MARK: Properties
         var isFileBased: Bool {
             switch self {

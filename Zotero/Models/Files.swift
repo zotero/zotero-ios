@@ -98,6 +98,14 @@ struct Files {
         return FileData(rootPath: Files.appGroupPath, relativeComponents: ["database"], name: "translators", ext: "realm")
     }
 
+    #if MAINAPP
+
+    static var spotlightIndexManifest: File {
+        return FileData(rootPath: Files.appGroupPath, relativeComponents: ["spotlight"], name: "manifest", ext: "plist")
+    }
+
+    #endif
+
     // MARK: - Logging
 
     static var debugLogDirectory: File {

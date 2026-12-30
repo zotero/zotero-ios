@@ -8,7 +8,7 @@
 
 import Foundation
 
-enum AnnotationType: String, CaseIterable {
+enum AnnotationType: String, CaseIterable, Sendable {
     case note
     case highlight
     case image

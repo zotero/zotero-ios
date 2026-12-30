@@ -123,14 +123,14 @@ final class MainViewController: UISplitViewController {
         detailCoordinatorGetter = (libraryId, collectionId, completion)
     }
 
-    private func showItems(for collection: Collection, in libraryId: LibraryIdentifier, searchItemKeys: [String]?) {
+    private func showItems(for collection: Collection, in libraryId: LibraryIdentifier, searchTerm: String?) {
         let navigationController = UINavigationController()
         let tagFilterController = (viewControllers.first as? MasterContainerViewController)?.bottomController as? ItemsTagFilterDelegate
 
         let newDetailCoordinator = DetailCoordinator(
             libraryId: libraryId,
             collection: collection,
-            searchItemKeys: searchItemKeys,
+            searchTerm: searchTerm,
             navigationController: navigationController,
             mainCoordinatorDelegate: self,
             itemsTagFilterDelegate: tagFilterController,
@@ -166,14 +166,14 @@ extension MainViewController: MainCoordinatorDelegate {
             }
             return
         }
-        showItems(for: collection, in: libraryId, searchItemKeys: nil)
+        showItems(for: collection, in: libraryId, searchTerm: nil)
     }
 }
 
 extension MainViewController: MainCoordinatorSyncToolbarDelegate {
     func showItems(with keys: [String], in libraryId: LibraryIdentifier, collectionType: CollectionIdentifier.CustomType) {
         masterCoordinator?.showCollections(for: libraryId, preselectedCollection: .custom(collectionType), animated: true)
-        showItems(for: Collection(custom: collectionType), in: libraryId, searchItemKeys: keys)
+        showItems(for: Collection(custom: collectionType), in: libraryId, searchTerm: keys.joined(separator: " "))
     }
 
     func showLogin() {

@@ -32,12 +32,10 @@ struct ReadItemsDbRequest: DbResponseRequest {
     func process(in database: Realm) throws -> Results<RItem> {
         var results: Results<RItem>
 
-        if Defaults.shared.showSubcollectionItems, case .collection(let key) = collectionId {
-            // Filter results with subcollections
-            let keys = database.selfAndSubcollectionKeys(for: key, libraryId: libraryId)
+        if case .collection(let key) = collectionId {
+            let keys = try ReadDisplayedCollectionKeysDbRequest(collectionKey: key, libraryId: libraryId).process(in: database)
             results = database.objects(RItem.self).filter(.items(forCollections: keys, libraryId: libraryId))
         } else {
-            // Filter results from given collection only
             results = database.objects(RItem.self).filter(.items(for: collectionId, libraryId: libraryId))
         }
         // Apply search
@@ -48,16 +46,10 @@ struct ReadItemsDbRequest: DbResponseRequest {
         for filter in filters {
             switch filter {
             case .downloadedFiles:
-                results = results.filter("fileDownloaded = true or any children.fileDownloaded = true")
+                results = results.filter(.itemHasDownloadedFile)
 
             case .tags(let tags):
-                var predicates: [NSPredicate] = []
-                for tag in tags {
-                    predicates.append(NSPredicate(
-                        format: "any tags.tag.name == %@ or any children.tags.tag.name == %@ or SUBQUERY(children, $item, any $item.children.tags.tag.name == %@).@count > 0", tag, tag, tag)
-                    )
-                }
-                results = results.filter(NSCompoundPredicate(andPredicateWithSubpredicates: predicates))
+                results = results.filter(NSCompoundPredicate(andPredicateWithSubpredicates: tags.map({ .itemTag(named: $0) })))
             }
         }
         // Sort if needed
@@ -94,5 +86,33 @@ struct ReadCollectionItemsDbRequest: DbResponseRequest {
     func process(in database: Realm) throws -> Results<RItem> {
         let keys = includeSubcollections ? database.selfAndSubcollectionKeys(for: collectionKey, libraryId: libraryId) : [collectionKey]
         return database.objects(RItem.self).filter(.items(forCollections: keys, libraryId: libraryId)).sorted(by: sortType.descriptors)
+    }
+}
+
+/// Keys of collections whose items are shown in given collection. Includes subcollections if user chose to show their items.
+struct ReadDisplayedCollectionKeysDbRequest: DbResponseRequest {
+    typealias Response = Set<String>
+
+    let collectionKey: String
+    let libraryId: LibraryIdentifier
+
+    var needsWrite: Bool { return false }
+
+    func process(in database: Realm) throws -> Set<String> {
+        return Defaults.shared.showSubcollectionItems ? database.selfAndSubcollectionKeys(for: collectionKey, libraryId: libraryId) : [collectionKey]
+    }
+}
+
+/// Reads items of given type at any level, which are not in trash and don't have a parent in trash.
+struct ReadAvailableItemsDbRequest: DbResponseRequest {
+    typealias Response = Results<RItem>
+
+    let type: String
+    let libraryId: LibraryIdentifier
+
+    var needsWrite: Bool { return false }
+
+    func process(in database: Realm) throws -> Results<RItem> {
+        return database.objects(RItem.self).filter(.availableItems(type: type, libraryId: libraryId))
     }
 }

@@ -39,6 +39,16 @@ struct GeneralSettingsState: ViewModelState {
         }
     }
 
+    var spotlightIndexEnabled: Bool {
+        get {
+            return Defaults.shared.spotlightIndexEnabled
+        }
+
+        set {
+            Defaults.shared.spotlightIndexEnabled = newValue
+        }
+    }
+
     var autoEmptyTrashThreshold: Int {
         get {
             return Defaults.shared.trashAutoEmptyThreshold

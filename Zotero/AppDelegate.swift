@@ -6,6 +6,7 @@
 //  Copyright © 2019 Corporation for Digital Scholarship. All rights reserved.
 //
 
+import AppIntents
 import UIKit
 
 import CocoaLumberjackSwift
@@ -171,6 +172,12 @@ final class AppDelegate: UIResponder {
         #endif
     }
 
+    private func setupAppIntents() {
+        guard FeatureGates.enabled.contains(.appIntents) else { return }
+        let session = IntentSession(controllers: controllers)
+        AppDependencyManager.shared.add(dependency: session)
+    }
+
     private func setupAppearance() {
         // Navigation bars
         let appearance = UINavigationBarAppearance()
@@ -244,6 +251,7 @@ extension AppDelegate: UIApplicationDelegate {
         DeviceInfoProvider.delegateStart = CFAbsoluteTimeGetCurrent()
         self.setupLogs()
         self.controllers = Controllers()
+        self.setupAppIntents()
         self.setupAppearance()
         self.setupExportDefaults()
 

@@ -77,6 +77,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         coordinator.showScreen(for: urlContext, animated: (UIApplication.shared.applicationState == .active))
     }
 
+    func showScreen(for kind: CustomURLController.Kind) -> Bool {
+        return coordinator?.showScreen(for: kind, animated: UIApplication.shared.applicationState == .active) ?? false
+    }
+
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
         if shortcutItem.type == NSUserActivity.mainId {
             completionHandler(coordinator.showMainScreen(with: .myLibrary(), session: windowScene.session))
@@ -104,6 +108,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneWillEnterForeground(_ scene: UIScene) {
         activityCounter?.sceneWillEnterForeground()
+        coordinator?.showPendingScreen()
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {

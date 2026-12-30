@@ -47,6 +47,7 @@ final class Controllers {
     private var apiKey: String?
     private var sessionCancellable: AnyCancellable?
     private(set) var didInitialize: Bool
+    private var isInForeground = false
     /// Whether session initialization waits for the device to be unlocked, since the keychain can't be read before that
     /// (e.g. when the app is launched by CarPlay while locked).
     @Published private(set) var isWaitingForDeviceUnlock = false
@@ -117,26 +118,22 @@ final class Controllers {
 
         Defaults.shared.lastBuildNumber = DeviceInfoProvider.buildNumber
 
-        crashReporter.processPendingReports { [weak self] in
-            self?.initializeSessionIfPossible { success in
-                if success {
-                    self?.startApp()
-                }
-                self?.didInitialize = true
-            }
+        // Scenes connect before this is executed, so it's known whether the app is launched in foreground.
+        DispatchQueue.main.async { [weak self] in
+            self?.launch()
         }
     }
 
     // MARK: - App lifecycle
 
     func willEnterForeground() {
+        isInForeground = true
         guard didInitialize else { return }
-        crashReporter.processPendingReports { [weak self] in
-            self?.startApp()
-        }
+        processPendingReportsAndStartApp()
     }
 
     func didEnterBackground() {
+        isInForeground = false
         userControllers?.disableSync(apiKey: nil)
     }
 
@@ -145,6 +142,38 @@ final class Controllers {
     }
 
     // MARK: - Actions
+
+    private func launch() {
+        guard isInForeground else {
+            // The app can be launched in background (e.g. to run an app intent), where only the session is needed.
+            initializeSession { [weak self] success in
+                // The app could enter foreground while the session was waiting for the device to be unlocked, `willEnterForeground()` ignores that.
+                guard success, let self, isInForeground else { return }
+                processPendingReportsAndStartApp()
+            }
+            return
+        }
+        // Reports are processed before the session is initialized, so that crashes during initialization are reported as well.
+        crashReporter.processPendingReports { [weak self] in
+            self?.initializeSession { success in
+                guard success, let self, self.isInForeground else { return }
+                self.startApp()
+            }
+        }
+    }
+
+    private func initializeSession(completion: @escaping (Bool) -> Void) {
+        initializeSessionIfPossible { [weak self] success in
+            self?.didInitialize = true
+            completion(success)
+        }
+    }
+
+    private func processPendingReportsAndStartApp() {
+        crashReporter.processPendingReports { [weak self] in
+            self?.startApp()
+        }
+    }
 
     private func startApp() {
         translatorsAndStylesController.update()
