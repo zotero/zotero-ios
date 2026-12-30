@@ -8,6 +8,7 @@
 
 import SwiftUI
 
+// TODO: - Delete when iOS 16 support is dropped, see `AppLanguage.isSystemPickerAvailable`.
 struct LanguageSettingsView: View {
     @EnvironmentObject var viewModel: ViewModel<GeneralSettingsActionHandler>
     @State private var showRestartAlert = false

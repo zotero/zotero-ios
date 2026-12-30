@@ -51,8 +51,14 @@ enum AppLanguage {
         return CFPreferencesCopyValue(key as CFString, kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String] ?? Locale.preferredLanguages
     }
 
-    /// iOS shows the language option in Settings > Apps > Zotero only when the device has more than one language.
+    /// iOS 17+ always shows the language option in Zotero's page in the Settings app (`UIPrefersShowingLanguageSettings` in Info.plist).
+    /// iOS 16 ignores the key and shows it only when the device has more than one language.
     static var isSystemPickerAvailable: Bool {
+        // TODO: - Delete when iOS 16 support is dropped, together with the in-app picker (`LanguageSettingsView`, `showLanguageSettings`,
+        // `setLanguage`, the restart handling and their strings), and always open the Settings app.
+        if #available(iOS 17, *) {
+            return true
+        }
         return deviceLanguages.count > 1
     }
 
