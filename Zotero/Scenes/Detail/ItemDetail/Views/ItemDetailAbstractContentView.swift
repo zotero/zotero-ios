@@ -80,11 +80,11 @@ class ItemDetailAbstractContentView: UIView {
             attributes: [.font: bodyFont, .foregroundColor: UIColor.label, .paragraphStyle: ItemDetailAbstractContentView.paragraphStyle]
         )
         let showMoreLink = NSMutableAttributedString(string: L10n.ItemDetail.showMore, attributes: attributes)
-        showMoreLink.addAttribute(.link, value: CollapsibleTextView.toggleURL, range: NSRange(location: 0, length: showMoreLink.length))
+        showMoreLink.addAttribute(CollapsibleTextView.toggleAttribute, value: true, range: NSRange(location: 0, length: showMoreLink.length))
         showMore.append(showMoreLink)
 
         let showLessLink = NSMutableAttributedString(string: " \(L10n.ItemDetail.showLess)", attributes: attributes)
-        showLessLink.addAttribute(.link, value: CollapsibleTextView.toggleURL, range: NSRange(location: 0, length: showLessLink.length))
+        showLessLink.addAttribute(CollapsibleTextView.toggleAttribute, value: true, range: NSRange(location: 0, length: showLessLink.length))
 
         textView.collapsedNumberOfLines = 2
         textView.showLessString = showLessLink

@@ -9,7 +9,8 @@
 import UIKit
 
 final class CollapsibleTextView: UITextView {
-    static let toggleURL = URL(string: "zotero://toggle-collapse")!
+    /// Marks the part of the text which toggles between collapsed and expanded version. `.link` is not used, because `UITextView` delays link taps until its double-tap recognizer fails.
+    static let toggleAttribute = NSAttributedString.Key("CollapsibleTextViewToggle")
 
     var collapsedNumberOfLines: Int = 0
     var showMoreString: NSAttributedString?
@@ -23,7 +24,6 @@ final class CollapsibleTextView: UITextView {
     private var originalString: NSAttributedString?
     private var maxWidth: CGFloat = 0
     private var collapsedContextMenuInteraction: UIContextMenuInteraction?
-    private weak var toggleTapGestureRecognizer: UITapGestureRecognizer?
     private let toggleTapDelegate = ToggleTapDelegate()
 
     private var isShowingCollapsedVersion: Bool {
@@ -41,7 +41,7 @@ final class CollapsibleTextView: UITextView {
     }
 
     override var canBecomeFirstResponder: Bool {
-        // Disable text selection while collapsed; link taps still work because they don't require first-responder.
+        // Disable text selection while collapsed; toggle taps still work because they don't require first-responder.
         return !isShowingCollapsedVersion && super.canBecomeFirstResponder
     }
 
@@ -53,37 +53,30 @@ final class CollapsibleTextView: UITextView {
         self.textContainer.lineFragmentPadding = 0
         backgroundColor = .clear
         delegate = self
-        linkTextAttributes = [.foregroundColor: Asset.Colors.zoteroBlue.color]
 
         let toggleTap = UITapGestureRecognizer(target: self, action: #selector(handleToggleTap))
         toggleTapDelegate.textView = self
         toggleTap.delegate = toggleTapDelegate
         addGestureRecognizer(toggleTap)
-        toggleTapGestureRecognizer = toggleTap
     }
 
     @objc private func handleToggleTap() {
-        // Link taps wait for UITextView's double-tap recognizer to fail. Reset the text view's recognizers so the pending link tap doesn't toggle again.
-        for recognizer in gestureRecognizers ?? [] where recognizer !== toggleTapGestureRecognizer && recognizer.isEnabled {
-            recognizer.isEnabled = false
-            recognizer.isEnabled = true
-        }
         onToggle?()
     }
 
-    fileprivate func isOnToggleLink(_ point: CGPoint) -> Bool {
+    fileprivate func isToggle(at point: CGPoint) -> Bool {
         guard let attributedText, attributedText.length > 0 else { return false }
-        var isOnLink = false
-        attributedText.enumerateAttribute(.link, in: NSRange(location: 0, length: attributedText.length)) { value, range, stop in
-            guard (value as? URL) == Self.toggleURL else { return }
+        var isOnToggle = false
+        attributedText.enumerateAttribute(Self.toggleAttribute, in: NSRange(location: 0, length: attributedText.length)) { value, range, stop in
+            guard value != nil else { return }
             stop.pointee = true
             guard let start = position(from: beginningOfDocument, offset: range.location),
                   let end = position(from: start, offset: range.length),
                   let textRange = textRange(from: start, to: end)
             else { return }
-            isOnLink = selectionRects(for: textRange).contains(where: { $0.rect.insetBy(dx: -8, dy: -8).contains(point) })
+            isOnToggle = selectionRects(for: textRange).contains(where: { $0.rect.insetBy(dx: -8, dy: -8).contains(point) })
         }
-        return isOnLink
+        return isOnToggle
     }
 
     func set(text: NSAttributedString, isCollapsed: Bool, maxWidth: CGFloat) {
@@ -95,6 +88,7 @@ final class CollapsibleTextView: UITextView {
         attributedText = isCollapsed ? collapsedString : expandedString
         self.isCollapsed = isCollapsed
         updateCollapsedInteraction()
+        updateAccessibilityActions()
 
         func createStrings(from text: NSAttributedString, maxWidth: CGFloat) {
             if let string = createCollapsedString(from: text, maxWidth: maxWidth) {
@@ -134,6 +128,21 @@ final class CollapsibleTextView: UITextView {
             removeInteraction(interaction)
             collapsedContextMenuInteraction = nil
         }
+    }
+
+    private func updateAccessibilityActions() {
+        guard hasCollapsedVersion else {
+            accessibilityCustomActions = nil
+            return
+        }
+        let name = isCollapsed ? L10n.ItemDetail.showMore : L10n.ItemDetail.showLess
+        accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: name) { [weak self] _ in
+                guard let self, let onToggle else { return false }
+                onToggle()
+                return true
+            }
+        ]
     }
 
     private func fit(attributedString stringToFit: NSAttributedString, toLastLineOf string: NSAttributedString, lineLimit: Int?, maxWidth: CGFloat) -> NSAttributedString? {
@@ -230,16 +239,13 @@ final class CollapsibleTextView: UITextView {
     }
 }
 
+/// Limits the toggle tap recognizer to touches on the toggle, so that it doesn't interfere with text selection. It's a separate object, because `UITextView` can implement these methods for its own recognizers.
 private final class ToggleTapDelegate: NSObject, UIGestureRecognizerDelegate {
     weak var textView: CollapsibleTextView?
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard let textView else { return false }
-        return textView.isOnToggleLink(gestureRecognizer.location(in: textView))
-    }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        return true
+        return textView.isToggle(at: touch.location(in: textView))
     }
 }
 
@@ -257,34 +263,8 @@ extension CollapsibleTextView: UIContextMenuInteractionDelegate {
 }
 
 extension CollapsibleTextView: UITextViewDelegate {
-    func textView(_ textView: UITextView, shouldInteractWith URL: URL, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool {
-        if URL == Self.toggleURL {
-            if interaction == .invokeDefaultAction {
-                onToggle?()
-            }
-            return false
-        }
-        return true
-    }
-
-    @available(iOS 17.0, *)
-    func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
-        if case .link(let url) = textItem.content, url == Self.toggleURL {
-            return UIAction { [weak self] _ in self?.onToggle?() }
-        }
-        return defaultAction
-    }
-
-    @available(iOS 17.0, *)
-    func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
-        if case .link(let url) = textItem.content, url == Self.toggleURL {
-            return nil
-        }
-        return .init(menu: defaultMenu)
-    }
-
     func textViewDidChangeSelection(_ textView: UITextView) {
-        // The trailing toggle link (" show less") is appended to the displayed text and would otherwise be selectable along with the body. Trim selection back to the original text so the link can't be selected.
+        // The trailing toggle (" show less") is appended to the displayed text and would otherwise be selectable along with the body. Trim selection back to the original text so the toggle can't be selected.
         guard let originalLength = originalString?.length else { return }
         let selected = textView.selectedRange
         guard selected.length > 0, selected.location + selected.length > originalLength else { return }
