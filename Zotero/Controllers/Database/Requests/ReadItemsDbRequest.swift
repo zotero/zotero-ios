@@ -48,7 +48,7 @@ struct ReadItemsDbRequest: DbResponseRequest {
         for filter in filters {
             switch filter {
             case .downloadedFiles:
-                results = results.filter("fileDownloaded = true or any children.fileDownloaded = true")
+                results = results.filter(.itemHasDownloadedFile)
 
             case .tags(let tags):
                 var predicates: [NSPredicate] = []

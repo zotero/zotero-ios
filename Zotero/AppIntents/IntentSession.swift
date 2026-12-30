@@ -8,6 +8,7 @@
 
 import Combine
 import Foundation
+import UIKit
 
 /// Gives app intents access to user data. The system may launch the app in background just to run an intent, before the user session is initialized.
 @MainActor
@@ -35,7 +36,9 @@ final class IntentSession {
         queue = DispatchQueue(label: "org.zotero.IntentSession", qos: .userInitiated)
     }
 
+    /// Intents can run on a locked device, where user data must stay private.
     func userControllers() async throws -> UserControllers {
+        guard UIApplication.shared.isProtectedDataAvailable else { throw Error.deviceLocked }
         if controllers.userControllers == nil && !controllers.didInitialize && !controllers.isWaitingForDeviceUnlock {
             await waitForInitialization()
         }
@@ -63,6 +66,17 @@ final class IntentSession {
             }
         }
     }
+
+#if FEATURE_GATE_APP_INTENTS || FEATURE_GATE_ALL
+    func itemTypes() -> [ZoteroItemTypeEntity] {
+        let schemaController = controllers.schemaController
+        return schemaController.itemTypes.compactMap({ type in
+            guard type != ItemTypes.annotation, let name = schemaController.localized(itemType: type) else { return nil }
+            return ZoteroItemTypeEntity(id: type, name: name)
+        })
+        .sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending })
+    }
+#endif
 
     private func waitForInitialization() async {
         let didInitialize = controllers.userInitialized.map({ _ in })

@@ -360,6 +360,50 @@ extension NSPredicate {
         ])
     }
 
+    static var itemHasDownloadedFile: NSPredicate {
+        return NSPredicate(format: "fileDownloaded = true or any children.fileDownloaded = true")
+    }
+
+    static func itemTitle(contains text: String) -> NSPredicate {
+        return NSPredicate(format: "sortTitle contains[c] %@", RItem.sortTitle(from: text))
+    }
+
+    static func itemTitle(equalTo text: String) -> NSPredicate {
+        return NSPredicate(format: "sortTitle ==[c] %@", RItem.sortTitle(from: text))
+    }
+
+    /// Matches items with a creator whose name contains all words of given name.
+    static func itemCreator(matching name: String) -> NSPredicate {
+        let words = name.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return NSPredicate(value: false) }
+        let format = words.map({ _ in "($creator.name contains[cd] %@ or $creator.firstName contains[cd] %@ or $creator.lastName contains[cd] %@)" }).joined(separator: " and ")
+        return NSPredicate(format: "SUBQUERY(creators, $creator, \(format)).@count > 0", argumentArray: words.flatMap({ [$0, $0, $0] }))
+    }
+
+    static func itemYear(_ year: Int?) -> NSPredicate {
+        guard let year else { return NSPredicate(format: "hasParsedYear = false") }
+        return NSPredicate(format: "parsedYear = %d", year)
+    }
+
+    static func itemYear(from: Int?, to: Int?) -> NSPredicate {
+        var predicates = [NSPredicate(format: "hasParsedYear = true")]
+        if let from {
+            predicates.append(NSPredicate(format: "parsedYear >= %d", from))
+        }
+        if let to {
+            predicates.append(NSPredicate(format: "parsedYear <= %d", to))
+        }
+        return NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
+    }
+
+    /// Matches tags of the item, its children and their children, the same way as the tag filter in items list.
+    static func itemTag(named name: String) -> NSPredicate {
+        return NSPredicate(
+            format: "any tags.tag.name ==[c] %@ or any children.tags.tag.name ==[c] %@ or SUBQUERY(children, $item, any $item.children.tags.tag.name ==[c] %@).@count > 0",
+            name, name, name
+        )
+    }
+
     static func itemSearch(for components: [String]) -> NSPredicate {
         let predicates = components.map({ self.itemSearchSubpredicates(for: $0) })
         return NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
