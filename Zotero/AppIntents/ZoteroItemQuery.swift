@@ -22,7 +22,7 @@ struct ZoteroItemQuery: EntityQuery {
     static let maxCount = 1000
     private static let suggestionCount = 20
 
-    @Dependency private var session: IntentSession
+    @Dependency var session: IntentSession
 
     func entities(for identifiers: [LibraryObjectIdentifier]) async throws -> [ZoteroItemEntity] {
         return try await session.read { coordinator in

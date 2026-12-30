@@ -39,8 +39,8 @@ final class IntentSession {
     private nonisolated let queue: DispatchQueue
     private var sessionCancellable: AnyCancellable?
     private var collectionsToken: NotificationToken?
-    /// `SpotlightIndexController`, which requires iOS 18.
-    private var spotlightIndexController: AnyObject?
+    /// Stored properties can't be limited to iOS 18, which is required by `SpotlightIndexController`.
+    private var _spotlightIndexController: AnyObject?
 
     init(controllers: Controllers) {
         self.controllers = controllers
@@ -50,7 +50,7 @@ final class IntentSession {
             self?.observeCollections()
         }
         if #available(iOS 18.0, *) {
-            spotlightIndexController = SpotlightIndexController(controllers: controllers, session: self)
+            _spotlightIndexController = SpotlightIndexController(controllers: controllers, session: self)
         }
 #endif
     }
@@ -99,6 +99,11 @@ final class IntentSession {
     }
 
 #if FEATURE_GATE_APP_INTENTS || FEATURE_GATE_ALL
+    @available(iOS 18.0, *)
+    var spotlightIndexController: SpotlightIndexController? {
+        return _spotlightIndexController as? SpotlightIndexController
+    }
+
     /// The system stores names of collections for phrases of App Shortcuts and has to be told when they change.
     private func observeCollections() {
         collectionsToken = nil

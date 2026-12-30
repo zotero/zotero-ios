@@ -1468,6 +1468,7 @@
 		A1D7E0000000000000000027 /* IndexedEntities.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000028 /* IndexedEntities.swift */; };
 		A1D7E0000000000000000029 /* IndexedContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000002A /* IndexedContent.swift */; };
 		A1D7E000000000000000002B /* SpotlightIndexController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000002C /* SpotlightIndexController.swift */; };
+		A1D7E000000000000000002D /* SpotlightIndexManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000002E /* SpotlightIndexManifest.swift */; };
 		A1D7E0000000000000000025 /* ZoteroAppShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000026 /* ZoteroAppShortcuts.swift */; };
 		A1D7E0000000000000000017 /* ZoteroAttachmentEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000018 /* ZoteroAttachmentEntity.swift */; };
 		A1D7E0000000000000000019 /* ZoteroNoteEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000001A /* ZoteroNoteEntity.swift */; };
@@ -2841,6 +2842,7 @@
 		A1D7E0000000000000000028 /* IndexedEntities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexedEntities.swift; sourceTree = "<group>"; };
 		A1D7E000000000000000002A /* IndexedContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexedContent.swift; sourceTree = "<group>"; };
 		A1D7E000000000000000002C /* SpotlightIndexController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotlightIndexController.swift; sourceTree = "<group>"; };
+		A1D7E000000000000000002E /* SpotlightIndexManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotlightIndexManifest.swift; sourceTree = "<group>"; };
 		A1D7E0000000000000000026 /* ZoteroAppShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroAppShortcuts.swift; sourceTree = "<group>"; };
 		A1D7E0000000000000000018 /* ZoteroAttachmentEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroAttachmentEntity.swift; sourceTree = "<group>"; };
 		A1D7E000000000000000001A /* ZoteroNoteEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroNoteEntity.swift; sourceTree = "<group>"; };
@@ -5298,6 +5300,7 @@
 				A1D7E0000000000000000028 /* IndexedEntities.swift */,
 				A1D7E000000000000000002A /* IndexedContent.swift */,
 				A1D7E000000000000000002C /* SpotlightIndexController.swift */,
+				A1D7E000000000000000002E /* SpotlightIndexManifest.swift */,
 				A1D7E0000000000000000026 /* ZoteroAppShortcuts.swift */,
 				A1D7E0000000000000000018 /* ZoteroAttachmentEntity.swift */,
 				A1D7E000000000000000001A /* ZoteroNoteEntity.swift */,
@@ -6787,6 +6790,7 @@
 				A1D7E0000000000000000027 /* IndexedEntities.swift in Sources */,
 				A1D7E0000000000000000029 /* IndexedContent.swift in Sources */,
 				A1D7E000000000000000002B /* SpotlightIndexController.swift in Sources */,
+				A1D7E000000000000000002D /* SpotlightIndexManifest.swift in Sources */,
 				A1D7E0000000000000000025 /* ZoteroAppShortcuts.swift in Sources */,
 				A1D7E0000000000000000017 /* ZoteroAttachmentEntity.swift in Sources */,
 				A1D7E0000000000000000019 /* ZoteroNoteEntity.swift in Sources */,

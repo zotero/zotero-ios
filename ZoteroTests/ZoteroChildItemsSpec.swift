@@ -119,6 +119,10 @@ final class ZoteroChildItemsSpec: QuickSpec {
                 return value
             }
 
+            func fingerprints(of kind: IndexedContent.Kind) -> [String: Int] {
+                return read { try IndexedContent.fingerprints(of: kind, in: $0) }
+            }
+
             func attachments(_ predicate: NSPredicate? = nil) -> [String] {
                 return read { try ZoteroAttachmentQuery.entities(predicate: predicate, in: $0) }.map(\.id.key)
             }
@@ -199,15 +203,69 @@ final class ZoteroChildItemsSpec: QuickSpec {
                     tag.item = ink
                     realm.add(tag)
                 }
-                let items = read { try IndexedContent.itemIdentifiers(in: $0) }
-                expect(items.map(\.key)).to(contain("PAPER222", "ZIP22222", "LINK2222"))
-                expect(items).to(haveCount(3))
-                expect(Set(read { try IndexedContent.noteIdentifiers(in: $0) }.map(\.key))).to(equal(["NOTE2222", "ALONE222"]))
-                let annotations = read { try IndexedContent.annotationIdentifiers(in: $0) }
-                expect(Set(annotations.map(\.key))).to(equal(["ANN11111", "ANN33333", "COMMENT2", "TAGGED22"]))
+                expect(Set(fingerprints(of: .item).keys)).to(equal(["PAPER222", "ZIP22222", "LINK2222"]))
+                expect(Set(fingerprints(of: .note).keys)).to(equal(["NOTE2222", "ALONE222"]))
+                let annotations = Set(fingerprints(of: .annotation).keys)
+                expect(annotations).to(equal(["ANN11111", "ANN33333", "COMMENT2", "TAGGED22"]))
+                expect(Set(read { try IndexedContent.annotations(for: annotations, in: $0) }.map(\.id.key))).to(equal(annotations))
+            }
 
-                expect(Set(read { try IndexedContent.items(for: items, in: $0) }.map(\.id))).to(equal(Set(items)))
-                expect(read { try IndexedContent.annotations(for: annotations, in: $0) }.map(\.id)).to(equal(annotations))
+            it("finds changes for Spotlight index") {
+                var manifest = SpotlightIndexManifest(version: 1, userId: 1)
+                func difference(of kind: IndexedContent.Kind) -> SpotlightIndexManifest.Difference {
+                    let current = fingerprints(of: kind)
+                    let difference = manifest.difference(from: current, of: kind)
+                    manifest.setIndexed(difference.updated, of: kind, fingerprints: current)
+                    manifest.remove(difference.removed, of: kind)
+                    return difference
+                }
+                func edit(_ key: String, _ action: (RItem) -> Void) {
+                    try! realm.write { action(realm.objects(RItem.self).filter(.key(key)).first!) }
+                }
+                let unchanged = SpotlightIndexManifest.Difference(updated: [], removed: [])
+
+                expect(difference(of: .item)).to(equal(.init(updated: ["PAPER222", "ZIP22222", "LINK2222"], removed: [])))
+                expect(difference(of: .note).updated).to(equal(["NOTE2222", "ALONE222"]))
+                expect(difference(of: .annotation).updated).to(equal(["ANN11111", "ANN33333"]))
+                IndexedContent.Kind.allCases.forEach({ expect(difference(of: $0)).to(equal(unchanged)) })
+
+                edit("PAPER222") { $0.version += 1 }
+                expect(difference(of: .item).updated).to(equal(["PAPER222"]))
+                edit("PAPER222") { $0.changes.append(RObjectChange.create(changes: RItemChanges.fields)) }
+                expect(difference(of: .item).updated).to(equal(["PAPER222"]))
+                edit("PAPER222") { $0.changes.append(RObjectChange.create(changes: RItemChanges.fields)) }
+                expect(difference(of: .item).updated).to(equal(["PAPER222"]))
+                edit("PAPER222") { $0.effectiveLastRead = Date() }
+                expect(difference(of: .item).updated).to(equal(["PAPER222"]))
+                expect(difference(of: .note)).to(equal(unchanged))
+
+                // Children show the title of their parent.
+                edit("PAPER222") { $0.set(title: "Renamed") }
+                expect(difference(of: .note).updated).to(equal(["NOTE2222"]))
+                expect(difference(of: .annotation).updated).to(equal(["ANN11111", "ANN33333"]))
+
+                edit("PAPER222") { $0.trash = true }
+                expect(difference(of: .item)).to(equal(.init(updated: [], removed: ["PAPER222"])))
+                expect(difference(of: .note)).to(equal(.init(updated: [], removed: ["NOTE2222"])))
+                expect(difference(of: .annotation)).to(equal(.init(updated: [], removed: ["ANN11111", "ANN33333"])))
+                edit("PAPER222") { $0.trash = false }
+                expect(difference(of: .item)).to(equal(.init(updated: ["PAPER222"], removed: [])))
+            }
+
+            it("indexes requested and interrupted objects again") {
+                let current = ["A": 1, "B": 2]
+                var manifest = SpotlightIndexManifest(version: 1, userId: 1)
+                manifest.setIndexed(current.keys, of: .item, fingerprints: current)
+                manifest.setPending(["B", "DELETED"], of: .item)
+                expect(manifest.difference(from: current, of: .item)).to(equal(.init(updated: ["B"], removed: ["DELETED"])))
+                manifest.setAllPending(of: .item)
+                expect(manifest.difference(from: current, of: .item)).to(equal(.init(updated: ["A", "B"], removed: ["DELETED"])))
+
+                let file = Files.temporaryFile(ext: "plist")
+                expect(SpotlightIndexManifest.load(from: file)).to(beNil())
+                try! manifest.save(to: file)
+                expect(SpotlightIndexManifest.load(from: file)).to(equal(manifest))
+                try! FileManager.default.removeItem(at: file.createUrl())
             }
 
             it("describes content for Spotlight index") {
@@ -229,7 +287,7 @@ final class ZoteroChildItemsSpec: QuickSpec {
                     creator.primary = true
                     paper.creators.append(creator)
                 }
-                let ids = ["PAPER222", "NOTE2222", "ANN11111"].map({ LibraryObjectIdentifier(libraryId: .custom(.myLibrary), key: $0) })
+                let ids: Set = ["PAPER222", "NOTE2222", "ANN11111"]
 
                 let paper = read { try IndexedContent.items(for: ids, in: $0) }[0].attributeSet
                 expect(paper.textContent).to(equal("We study graphs."))

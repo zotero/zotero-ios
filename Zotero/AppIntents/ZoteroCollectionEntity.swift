@@ -56,7 +56,7 @@ struct ZoteroCollectionQuery: EnumerableEntityQuery {
         return IntentDescription("app_intents.find_collections.description", resultValueName: "app_intents.find_collections.result")
     }
 
-    @Dependency private var session: IntentSession
+    @Dependency var session: IntentSession
 
     func allEntities() async throws -> [ZoteroCollectionEntity] {
         return try await session.read { try Self.collections(in: $0) }

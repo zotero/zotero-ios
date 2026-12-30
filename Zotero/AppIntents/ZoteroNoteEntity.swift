@@ -62,7 +62,7 @@ struct ZoteroNoteEntity: AppEntity {
 }
 
 struct ZoteroNoteQuery: EntityQuery {
-    @Dependency private var session: IntentSession
+    @Dependency var session: IntentSession
 
     func entities(for identifiers: [LibraryObjectIdentifier]) async throws -> [ZoteroNoteEntity] {
         return try await session.read { coordinator in

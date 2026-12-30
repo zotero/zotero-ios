@@ -68,6 +68,52 @@ extension ZoteroAnnotationEntity: IndexedEntity {
     }
 }
 
+#if compiler(>=6.4)
+@available(iOS 27.0, *)
+extension ZoteroItemQuery: IndexedEntityQuery {
+    func reindexEntities(for identifiers: [LibraryObjectIdentifier], indexDescription: CSSearchableIndexDescription) async throws {
+        try await session.spotlightIndexController?.reindex(identifiers.map(\.key), of: .item)
+    }
+
+    func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
+        try await session.spotlightIndexController?.reindexAll(of: .item)
+    }
+}
+
+@available(iOS 27.0, *)
+extension ZoteroCollectionQuery: IndexedEntityQuery {
+    func reindexEntities(for identifiers: [LibraryObjectIdentifier], indexDescription: CSSearchableIndexDescription) async throws {
+        try await session.spotlightIndexController?.reindex(identifiers.map(\.key), of: .collection)
+    }
+
+    func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
+        try await session.spotlightIndexController?.reindexAll(of: .collection)
+    }
+}
+
+@available(iOS 27.0, *)
+extension ZoteroNoteQuery: IndexedEntityQuery {
+    func reindexEntities(for identifiers: [LibraryObjectIdentifier], indexDescription: CSSearchableIndexDescription) async throws {
+        try await session.spotlightIndexController?.reindex(identifiers.map(\.key), of: .note)
+    }
+
+    func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
+        try await session.spotlightIndexController?.reindexAll(of: .note)
+    }
+}
+
+@available(iOS 27.0, *)
+extension ZoteroAnnotationQuery: IndexedEntityQuery {
+    func reindexEntities(for identifiers: [LibraryObjectIdentifier], indexDescription: CSSearchableIndexDescription) async throws {
+        try await session.spotlightIndexController?.reindex(identifiers.map(\.key), of: .annotation)
+    }
+
+    func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
+        try await session.spotlightIndexController?.reindexAll(of: .annotation)
+    }
+}
+#endif
+
 /// Spotlight shows neither named images of display representations nor tint of template images.
 private enum SpotlightIcon {
     private static let cache = NSCache<NSString, NSData>()
