@@ -39,6 +39,7 @@ final class IntentSession {
     private nonisolated let queue: DispatchQueue
     private var sessionCancellable: AnyCancellable?
     private var collectionsToken: NotificationToken?
+    private var spotlightSettingCancellable: AnyCancellable?
     /// Stored properties can't be limited to iOS 18, which is required by `SpotlightIndexController`.
     private var _spotlightIndexController: AnyObject?
 
@@ -48,6 +49,11 @@ final class IntentSession {
 #if FEATURE_GATE_APP_INTENTS || FEATURE_GATE_ALL
         sessionCancellable = controllers.userInitialized.receive(on: DispatchQueue.main).sink { [weak self] _ in
             self?.observeCollections()
+        }
+        if #available(iOS 17.2, *) {
+            spotlightSettingCancellable = NotificationCenter.default.publisher(for: .spotlightIndexEnabledChanged).sink { _ in
+                ZoteroAppShortcuts.updateAppShortcutParameters()
+            }
         }
         if #available(iOS 18.0, *) {
             _spotlightIndexController = SpotlightIndexController(controllers: controllers, session: self)

@@ -67,6 +67,7 @@ final class SpotlightIndexController: NSObject {
     }
 
     private func reindex(_ setPending: (inout SpotlightIndexManifest) -> Void) async throws {
+        guard Defaults.shared.spotlightIndexEnabled else { return }
         _ = try await session.userControllers()
         await loadManifest()
         if var manifest {
@@ -110,8 +111,18 @@ final class SpotlightIndexController: NSObject {
         .startWith(UIApplication.shared.applicationState != .background)
         .share(replay: 1)
 
+        center.notification(.spotlightIndexEnabledChanged)
+            .subscribe(onNext: { [weak self] _ in
+                if Defaults.shared.spotlightIndexEnabled {
+                    libraryChanged.on(.next(()))
+                } else {
+                    self?.clear()
+                }
+            })
+            .disposed(by: disposeBag)
+
         isInForeground
-            .filter({ !$0 })
+            .filter({ !$0 && Defaults.shared.spotlightIndexEnabled })
             .subscribe(onNext: { [weak self] _ in
                 self?.task?.cancel()
             })
@@ -129,15 +140,23 @@ final class SpotlightIndexController: NSObject {
 
     // MARK: - Updates
 
+    /// The manifest is removed last, so an interrupted removal is finished by the next update.
     private func clear() {
         run { controller in
+            let url = controller.manifestFile.createUrl()
+            guard FileManager.default.fileExists(atPath: url.path) else { return }
             try await controller.index.deleteAllSearchableItems()
             controller.manifest = nil
-            try? FileManager.default.removeItem(at: controller.manifestFile.createUrl())
+            try FileManager.default.removeItem(at: url)
+            DDLogInfo("SpotlightIndexController: index removed")
         }
     }
 
     private func update() {
+        guard Defaults.shared.spotlightIndexEnabled else {
+            clear()
+            return
+        }
         run { controller in
             try await controller.prepareManifest()
             do {

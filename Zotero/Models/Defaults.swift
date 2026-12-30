@@ -65,6 +65,10 @@ final class Defaults {
     @UserDefault(key: "OpenLinksInExternalBrowser", defaultValue: false, defaults: .standard)
     var openLinksInExternalBrowser: Bool
 
+    /// Not reset on logout, so that indexing isn't turned on again without the user knowing.
+    @UserDefault(key: "SpotlightIndexEnabled", defaultValue: true, defaults: .standard, didChangeNotificationName: .spotlightIndexEnabledChanged)
+    var spotlightIndexEnabled: Bool
+
     @UserDefault(key: "QuickCopyStyleId", defaultValue: "http://www.zotero.org/styles/chicago-note-bibliography", defaults: .standard)
     var quickCopyStyleId: String
 

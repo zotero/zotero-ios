@@ -67,8 +67,9 @@ struct ZoteroCollectionQuery: EnumerableEntityQuery {
         return identifiers.compactMap({ id in collections.first(where: { $0.id == id }) })
     }
 
+    /// The system shows these in Spotlight as actions of App Shortcuts. Pickers can still search in all collections.
     func suggestedEntities() async throws -> [ZoteroCollectionEntity] {
-        return try await allEntities()
+        return Defaults.shared.spotlightIndexEnabled ? try await allEntities() : []
     }
 }
 

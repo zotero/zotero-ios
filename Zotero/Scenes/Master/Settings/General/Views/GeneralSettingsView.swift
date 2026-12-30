@@ -38,6 +38,18 @@ struct GeneralSettingsView: View {
                 Text(L10n.Settings.General.afterXDays(30)).tag(30)
                 Text(L10n.Settings.General.never).tag(0)
             }
+
+            if #available(iOS 18.0, *), FeatureGates.enabled.contains(.appIntents) {
+                Section {
+                    SettingsToggleRow(
+                        title: L10n.Settings.General.spotlightIndexTitle,
+                        subtitle: nil,
+                        value: viewModel.binding(keyPath: \.spotlightIndexEnabled, action: { .setSpotlightIndexEnabled($0) })
+                    )
+                } footer: {
+                    Text(L10n.Settings.General.spotlightIndexMessage)
+                }
+            }
         }
         .navigationBarTitle(L10n.Settings.General.title)
     }

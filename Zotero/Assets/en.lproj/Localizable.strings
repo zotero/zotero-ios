@@ -336,6 +336,8 @@
 "settings.general.open_links_in_external_browser" = "Open Links in External Browser";
 "settings.general.autoempty_title" = "Delete Items in Trash";
 "settings.general.never" = "Never";
+"settings.general.spotlight_index_title" = "Show My Library in Spotlight";
+"settings.general.spotlight_index_message" = "Spotlight and Siri can find items, collections, notes and annotations. The index is stored only on this device.";
 "settings.item_count" = "Item count";
 "settings.item_count_subtitle" = "Show item count for all collections.";
 "settings.sync.title" = "Account";
