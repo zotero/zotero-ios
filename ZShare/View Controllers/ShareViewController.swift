@@ -91,8 +91,9 @@ final class ShareViewController: UIViewController {
         return UIBarButtonItem(systemItem: cancel ? .cancel : .done, primaryAction: action)
     }
     lazy private var doneButton: UIBarButtonItem = {
-        let action = UIAction(title: L10n.Shareext.save) { [weak viewModel] _ in
-            viewModel?.submit()
+        // Captures self rather than the view model, which isn't created yet when this button is first set up in `setupNavbar(loggedIn:)`.
+        let action = UIAction(title: L10n.Shareext.save) { [weak self] _ in
+            self?.viewModel?.submit()
         }
         let item: UIBarButtonItem
         if #available(iOS 26.0.0, *) {
@@ -106,8 +107,8 @@ final class ShareViewController: UIViewController {
         return item
     }()
     lazy private var continueButton: UIBarButtonItem = {
-        let action = UIAction(title: L10n.Shareext.continue) { [weak viewModel] _ in
-            viewModel?.continueAfterChallenge()
+        let action = UIAction(title: L10n.Shareext.continue) { [weak self] _ in
+            self?.viewModel?.continueAfterChallenge()
         }
         let item = UIBarButtonItem(title: L10n.Shareext.continue, primaryAction: action)
         item.tintColor = Asset.Colors.zoteroBlue.color
