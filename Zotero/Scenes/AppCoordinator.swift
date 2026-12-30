@@ -360,6 +360,23 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
                     }
                 }
             }
+
+        case .items(let collectionId, let libraryId, let searchTerm):
+            DDLogInfo("AppCoordinator: show screen - items; collection=\(collectionId); library=\(libraryId); search=\(searchTerm != nil)")
+            showItems(in: mainController, collectionId: collectionId, libraryId: libraryId, animated: animated, dismissIfPresenting: true, configure: { coordinator, _ in
+                guard let searchTerm else { return }
+                coordinator.showItems(matching: searchTerm)
+            })
+
+        case .identifierLookup(let libraryId):
+            DDLogInfo("AppCoordinator: show screen - identifier lookup; library=\(libraryId)")
+            // Found items are added to the selected collection.
+            let collectionId = Defaults.shared.selectedLibraryId == libraryId ? Defaults.shared.selectedCollectionId : .custom(.all)
+            showItems(in: mainController, collectionId: collectionId, libraryId: libraryId, animated: false, dismissIfPresenting: true, configure: { _, _ in }, completion: {
+                mainController.getDetailCoordinator(for: nil, and: nil) { coordinator in
+                    coordinator.showLookup()
+                }
+            })
         }
 
         return true
@@ -373,24 +390,35 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
             dismissIfPresenting: Bool,
             completion: (() -> Void)? = nil
         ) {
+            // Show item detail of given key in "All" collection of given library/group.
+            showItems(in: mainController, collectionId: .custom(.all), libraryId: libraryId, animated: animated, dismissIfPresenting: dismissIfPresenting, configure: { coordinator, animated in
+                guard (coordinator.navigationController?.topViewController as? ItemDetailViewController)?.key != key else { return }
+                coordinator.showItemDetail(for: .preview(key: key), libraryId: libraryId, scrolledToKey: childKey, animated: animated)
+            }, completion: completion)
+        }
+
+        func showItems(
+            in mainController: MainViewController,
+            collectionId: CollectionIdentifier,
+            libraryId: LibraryIdentifier,
+            animated: Bool,
+            dismissIfPresenting: Bool,
+            configure: @escaping (DetailCoordinator, Bool) -> Void,
+            completion: (() -> Void)? = nil
+        ) {
             let dismissPresented = dismissIfPresenting && (mainController.presentedViewController != nil)
-            let itemDetailAnimated = dismissPresented ? false : animated
+            let itemsAnimated = dismissPresented ? false : animated
 
-            // Show "All" collection in given library/group.
-            let collectionId: CollectionIdentifier = .custom(.all)
-            mainController.masterCoordinator?.showCollections(for: libraryId, preselectedCollection: collectionId, animated: itemDetailAnimated)
+            mainController.masterCoordinator?.showCollections(for: libraryId, preselectedCollection: collectionId, animated: itemsAnimated)
 
-            // Show item detail of given key.
             // If switching from another library or root view controller, while in split mode,
             // then the current detail coordinator will be replaced, so wait for the new one for the specific library and collection.
             mainController.getDetailCoordinator(for: !mainController.isCollapsed ? libraryId : nil, and: !mainController.isCollapsed ? collectionId : nil) { coordinator in
                 guard let detailNavigationController = coordinator.navigationController else { return }
-                if (detailNavigationController.topViewController as? ItemDetailViewController)?.key != key {
-                    coordinator.showItemDetail(for: .preview(key: key), libraryId: libraryId, scrolledToKey: childKey, animated: itemDetailAnimated)
-                }
+                configure(coordinator, itemsAnimated)
                 if detailNavigationController.parent == nil, mainController.isCollapsed, let navigationController = mainController.masterCoordinator?.navigationController {
                     // In collapsed mode, if the detail is not already handled by the split view controller, then it needs to be push in the stack.
-                    navigationController.pushViewController(detailNavigationController, animated: itemDetailAnimated)
+                    navigationController.pushViewController(detailNavigationController, animated: itemsAnimated)
                 }
             }
 

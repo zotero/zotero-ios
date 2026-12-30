@@ -94,14 +94,14 @@ final class DetailCoordinator: Coordinator {
 
     let collection: Collection
     let libraryId: LibraryIdentifier
-    let searchItemKeys: [String]?
+    private(set) var searchTerm: String?
     private unowned let controllers: Controllers
     private let disposeBag: DisposeBag
 
     init(
         libraryId: LibraryIdentifier,
         collection: Collection,
-        searchItemKeys: [String]?,
+        searchTerm: String?,
         navigationController: UINavigationController,
         mainCoordinatorDelegate: MainCoordinatorDelegate,
         itemsTagFilterDelegate: ItemsTagFilterDelegate?,
@@ -109,7 +109,7 @@ final class DetailCoordinator: Coordinator {
     ) {
         self.libraryId = libraryId
         self.collection = collection
-        self.searchItemKeys = searchItemKeys
+        self.searchTerm = searchTerm
         self.navigationController = navigationController
         self.mainCoordinatorDelegate = mainCoordinatorDelegate
         self.itemsTagFilterDelegate = itemsTagFilterDelegate
@@ -135,7 +135,7 @@ final class DetailCoordinator: Coordinator {
             controller = createItemsViewController(
                 collection: collection,
                 libraryId: libraryId,
-                searchItemKeys: searchItemKeys,
+                searchTerm: searchTerm,
                 itemsTagFilterDelegate: itemsTagFilterDelegate,
                 controllers: controllers
             )
@@ -146,7 +146,6 @@ final class DetailCoordinator: Coordinator {
         func createTrashViewController(libraryId: LibraryIdentifier, itemsTagFilterDelegate: ItemsTagFilterDelegate?, controllers: Controllers) -> TrashViewController {
             itemsTagFilterDelegate?.clearSelection()
 
-            let searchTerm = searchItemKeys?.joined(separator: " ")
             let sortType = Defaults.shared.itemsSortType
             let downloadBatchData = ItemsState.DownloadBatchData(batchData: userControllers.fileDownloader.batchData)
             let state = TrashState(libraryId: libraryId, sortType: sortType, searchTerm: searchTerm, filters: [], downloadBatchData: downloadBatchData)
@@ -168,13 +167,12 @@ final class DetailCoordinator: Coordinator {
         func createItemsViewController(
             collection: Collection,
             libraryId: LibraryIdentifier,
-            searchItemKeys: [String]?,
+            searchTerm: String?,
             itemsTagFilterDelegate: ItemsTagFilterDelegate?,
             controllers: Controllers
         ) -> ItemsViewController {
             itemsTagFilterDelegate?.clearSelection()
 
-            let searchTerm = searchItemKeys?.joined(separator: " ")
             let downloadBatchData = ItemsState.DownloadBatchData(batchData: userControllers.fileDownloader.batchData)
             let remoteDownloadBatchData = ItemsState.DownloadBatchData(batchData: userControllers.remoteFileDownloader.batchData)
             let identifierLookupBatchData = ItemsState.IdentifierLookupBatchData(batchData: userControllers.identifierLookupController.batchData)
@@ -206,6 +204,12 @@ final class DetailCoordinator: Coordinator {
             itemsTagFilterDelegate?.delegate = controller
             return controller
         }
+    }
+
+    /// Replaces the items list, so that its previous search and filters don't apply.
+    func showItems(matching searchTerm: String) {
+        self.searchTerm = searchTerm
+        start(animated: false)
     }
 
     func showAttachment(key: String, parentKey: String?, libraryId: LibraryIdentifier, readerURL: URL?) {

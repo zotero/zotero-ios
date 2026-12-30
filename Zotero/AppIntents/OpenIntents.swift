@@ -69,11 +69,60 @@ struct OpenAnnotationIntent: OpenIntent {
     }
 }
 
+struct OpenCollectionIntent: OpenIntent {
+    static let title: LocalizedStringResource = "app_intents.open_collection.title"
+    static let description = IntentDescription("app_intents.open_collection.description")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "app_intents.collection.name")
+    var target: ZoteroCollectionEntity
+
+    @Dependency private var session: IntentSession
+
+    func perform() async throws -> some IntentResult {
+        let id = target.id
+        try await session.show { $0.collection(id) }
+        return .result()
+    }
+}
+
+struct OpenLibraryIntent: AppIntent {
+    static let title: LocalizedStringResource = "app_intents.open_library.title"
+    static let description = IntentDescription("app_intents.open_library.description")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+    static let openAppWhenRun = true
+
+    @Dependency private var session: IntentSession
+
+    func perform() async throws -> some IntentResult {
+        try await session.show { _ in .items(collectionId: .custom(.all), libraryId: .custom(.myLibrary), searchTerm: nil) }
+        return .result()
+    }
+}
+
+struct AddByIdentifierIntent: AppIntent {
+    static let title: LocalizedStringResource = "app_intents.add_by_identifier.title"
+    static let description = IntentDescription("app_intents.add_by_identifier.description")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+    static let openAppWhenRun = true
+
+    @Dependency private var session: IntentSession
+
+    func perform() async throws -> some IntentResult {
+        try await session.show { _ in .identifierLookup(libraryId: .custom(.myLibrary)) }
+        return .result()
+    }
+}
+
 extension CustomURLController {
     /// Attachments which can't be opened in a reader are shown in detail of their item.
     func attachment(_ id: LibraryObjectIdentifier, page: Int? = nil, annotation: String? = nil) -> Kind? {
         let pageIndex = page.flatMap({ $0 > 0 ? $0 - 1 : nil })
         return itemReader(key: id.key, libraryId: id.libraryId, page: pageIndex, annotation: annotation) ?? itemDetail(key: id.key, libraryId: id.libraryId)
+    }
+
+    func collection(_ id: LibraryObjectIdentifier) -> Kind? {
+        return collection(key: id.key, libraryId: id.libraryId)
     }
 }
 

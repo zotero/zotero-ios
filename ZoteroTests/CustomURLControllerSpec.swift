@@ -30,6 +30,11 @@ final class CustomURLControllerSpec: QuickSpec {
 
                 try! realm.write {
                     let paper = createItem(key: "PAPER222", type: "journalArticle", parent: nil)
+                    let collection = RCollection()
+                    collection.key = "COLLECT2"
+                    collection.name = "Thesis"
+                    collection.customLibraryKey = .myLibrary
+                    realm.add(collection)
                     createAttachment(key: "PDF22222", contentType: "application/pdf", linkMode: .importedFile, parent: paper)
                     createAttachment(key: "MISSPDF2", contentType: "application/pdf", linkMode: .importedFile, isUploaded: false, parent: paper)
                     createAttachment(key: "EPUB2222", contentType: "application/epub+zip", linkMode: .importedFile, parent: nil)
@@ -81,6 +86,12 @@ final class CustomURLControllerSpec: QuickSpec {
                 case .itemReader:
                     return "other"
 
+                case .items(let collectionId, let libraryId, let searchTerm):
+                    return "items \(libraryId == .custom(.myLibrary)) \(collectionId == .custom(.all) ? "all" : collectionId.key ?? "-") \(searchTerm ?? "-")"
+
+                case .identifierLookup:
+                    return "lookup"
+
                 case .none:
                     return nil
                 }
@@ -119,6 +130,16 @@ final class CustomURLControllerSpec: QuickSpec {
                 expect(attachment("IMAGE222")).to(equal("detail true PAPER222 IMAGE222"))
                 expect(attachment("LINK2222")).to(equal("detail true PAPER222 LINK2222"))
                 expect(attachment("MISSING2")).to(beNil())
+            }
+
+            it("shows collections and search for intents") {
+                func collection(_ key: String) -> String? {
+                    return describe(controller.collection(LibraryObjectIdentifier(libraryId: .custom(.myLibrary), key: key)))
+                }
+
+                expect(collection("COLLECT2")).to(equal("items true COLLECT2 -"))
+                expect(collection("MISSING2")).to(beNil())
+                expect(describe(controller.search(for: " neural networks\n"))).to(equal("items true all neural networks"))
             }
 #endif
         }

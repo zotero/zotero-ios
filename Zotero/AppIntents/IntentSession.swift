@@ -10,6 +10,9 @@ import Combine
 import Foundation
 import UIKit
 
+import CocoaLumberjackSwift
+import RealmSwift
+
 /// Gives app intents access to user data. The system may launch the app in background just to run an intent, before the user session is initialized.
 @MainActor
 final class IntentSession {
@@ -34,10 +37,17 @@ final class IntentSession {
 
     private unowned let controllers: Controllers
     private nonisolated let queue: DispatchQueue
+    private var sessionCancellable: AnyCancellable?
+    private var collectionsToken: NotificationToken?
 
     init(controllers: Controllers) {
         self.controllers = controllers
         queue = DispatchQueue(label: "org.zotero.IntentSession", qos: .userInitiated)
+#if FEATURE_GATE_APP_INTENTS || FEATURE_GATE_ALL
+        sessionCancellable = controllers.userInitialized.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.observeCollections()
+        }
+#endif
     }
 
     /// Intents can run on a locked device, where user data must stay private.
@@ -84,6 +94,25 @@ final class IntentSession {
     }
 
 #if FEATURE_GATE_APP_INTENTS || FEATURE_GATE_ALL
+    /// The system stores names of collections for phrases of App Shortcuts and has to be told when they change.
+    private func observeCollections() {
+        collectionsToken = nil
+        guard #available(iOS 17.2, *) else { return }
+        guard let dbStorage = controllers.userControllers?.dbStorage else {
+            ZoteroAppShortcuts.updateAppShortcutParameters()
+            return
+        }
+        do {
+            let collections = try dbStorage.perform(request: ReadCollectionsDbRequest(libraryId: .custom(.myLibrary)), on: .main)
+            collectionsToken = collections.observe(keyPaths: ["name", "parentKey"]) { _ in
+                guard UIApplication.shared.applicationState != .background else { return }
+                ZoteroAppShortcuts.updateAppShortcutParameters()
+            }
+        } catch let error {
+            DDLogError("IntentSession: can't observe collections - \(error)")
+        }
+    }
+
     func itemTypes() -> [ZoteroItemTypeEntity] {
         let schemaController = controllers.schemaController
         return schemaController.itemTypes.compactMap({ type in

@@ -717,3 +717,13 @@
 "app_intents.open_attachment.page_description" = "Number of the PDF page, counted from the start of the file.";
 "app_intents.open_annotation.title" = "Open Annotation";
 "app_intents.open_annotation.description" = "Opens the document of an annotation in Zotero and selects the annotation.";
+"app_intents.open_collection.title" = "Open Collection";
+"app_intents.open_collection.description" = "Shows items of a collection in Zotero.";
+"app_intents.open_library.title" = "Open My Library";
+"app_intents.open_library.description" = "Shows all items of My Library in Zotero.";
+"app_intents.add_by_identifier.title" = "Add by Identifier";
+"app_intents.add_by_identifier.description" = "Opens Zotero to add items by ISBN, DOI, PMID, arXiv ID, or ADS bibcode.";
+"app_intents.search.title" = "Search Library";
+"app_intents.search.description" = "Searches My Library and shows the results in Zotero.";
+"app_intents.search.term" = "Search Term";
+"app_intents.search.term_question" = "What do you want to search for?";

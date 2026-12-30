@@ -10,6 +10,7 @@
 
 import AppIntents
 import Foundation
+import UIKit
 
 struct ZoteroCollectionEntity: AppEntity, Equatable {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "app_intents.collection.name"
@@ -27,9 +28,15 @@ struct ZoteroCollectionEntity: AppEntity, Equatable {
         return DisplayRepresentation(
             title: "\(hasUniqueName ? name : (parentNames + [name]).joined(separator: " / "))",
             subtitle: parentNames.isEmpty ? nil : "\(parentNames.joined(separator: " / "))",
-            image: .init(named: Asset.Images.Cells.collection.name)
+            image: .init(data: Self.icon)
         )
     }
+
+    /// Spotlight ignores tint of template images and doesn't show symbols.
+    private static let icon: Data = {
+        let image = Asset.Images.Cells.collection.image.withTintColor(Asset.Colors.zoteroBlue.color)
+        return UIGraphicsImageRenderer(size: image.size).pngData { _ in image.draw(at: .zero) }
+    }()
 
     init(key: String, name: String, parentNames: [String], hasUniqueName: Bool) {
         id = LibraryObjectIdentifier(libraryId: .custom(.myLibrary), key: key)

@@ -20,6 +20,8 @@ final class CustomURLController {
     enum Kind {
         case itemDetail(key: String, libraryId: LibraryIdentifier, preselectedChildKey: String?)
         case itemReader(presentation: ItemPresentation, attachment: Attachment, isAvailable: Bool)
+        case items(collectionId: CollectionIdentifier, libraryId: LibraryIdentifier, searchTerm: String?)
+        case identifierLookup(libraryId: LibraryIdentifier)
     }
 
     private unowned let dbStorage: DbStorage
@@ -38,6 +40,16 @@ final class CustomURLController {
             return .itemDetail(key: (item.parent?.key ?? item.key), libraryId: libraryId, preselectedChildKey: item.key)
         } catch let error {
             DDLogError("CustomURLConverter: library (\(libraryId)) or item (\(key)) not found - \(error)")
+            return nil
+        }
+    }
+
+    func collection(key: String, libraryId: LibraryIdentifier) -> Kind? {
+        do {
+            let collection = try dbStorage.perform(request: ReadCollectionDbRequest(collectionId: .collection(key), libraryId: libraryId), on: .main)
+            return collection.flatMap({ .items(collectionId: $0.identifier, libraryId: libraryId, searchTerm: nil) })
+        } catch let error {
+            DDLogError("CustomURLConverter: library (\(libraryId)) or collection (\(key)) not found - \(error)")
             return nil
         }
     }
