@@ -25,6 +25,8 @@ final class CollapsibleTextView: UITextView {
     private var maxWidth: CGFloat = 0
     private var collapsedContextMenuInteraction: UIContextMenuInteraction?
     private let toggleTapDelegate = ToggleTapDelegate()
+    /// Height before a toggle by accessibility action, set until the text view is resized.
+    private var heightBeforeAccessibilityToggle: CGFloat?
 
     private var isShowingCollapsedVersion: Bool {
         return isCollapsed && hasCollapsedVersion
@@ -43,6 +45,17 @@ final class CollapsibleTextView: UITextView {
     override var canBecomeFirstResponder: Bool {
         // Disable text selection while collapsed; toggle taps still work because they don't require first-responder.
         return !isShowingCollapsedVersion && super.canBecomeFirstResponder
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+
+        guard let height = heightBeforeAccessibilityToggle, bounds.height != height else { return }
+        heightBeforeAccessibilityToggle = nil
+        // VoiceOver doesn't update its cursor when the focused element is resized. Notify it when the current layout pass is finished.
+        DispatchQueue.main.async { [weak self] in
+            UIAccessibility.post(notification: .layoutChanged, argument: self)
+        }
     }
 
     private func setupTextView() {
@@ -139,6 +152,7 @@ final class CollapsibleTextView: UITextView {
         accessibilityCustomActions = [
             UIAccessibilityCustomAction(name: name) { [weak self] _ in
                 guard let self, let onToggle else { return false }
+                heightBeforeAccessibilityToggle = bounds.height
                 onToggle()
                 return true
             }
