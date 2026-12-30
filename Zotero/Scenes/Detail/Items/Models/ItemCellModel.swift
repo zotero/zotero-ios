@@ -33,6 +33,8 @@ struct ItemCellModel {
     let tagEmojis: [String]
     let accessory: Accessory?
     let hasDetailButton: Bool
+    /// Whether the cell offers the accessibility "Open item" action. Trashed collections can't be opened.
+    let hasOpenAction: Bool
 
     init(item: RItem, typeName: String, title: NSAttributedString, subtitle: Subtitle?, accessory: Accessory?) {
         key = item.key
@@ -47,6 +49,7 @@ struct ItemCellModel {
         tagColors = colors
         tagEmojis = emojis
         hasDetailButton = true
+        hasOpenAction = true
     }
 
     init(item: RItem, typeName: String, title: NSAttributedString, accessory: ItemAccessory?, fileDownloader: AttachmentDownloader?, recognizerController: RecognizerController?) {
@@ -71,6 +74,7 @@ struct ItemCellModel {
         tagEmojis = []
         typeName = L10n.Accessibility.Items.collection
         hasDetailButton = false
+        hasOpenAction = false
     }
 
     static func createAccessory(from accessory: ItemAccessory?, fileDownloader: AttachmentDownloader?) -> ItemCellModel.Accessory? {

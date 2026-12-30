@@ -22,6 +22,7 @@ class ItemDetailFieldEditContentView: UIView {
         return constraint
     }()
     var textChanged: ((String) -> Void)?
+    var editingEnded: (() -> Void)?
     private(set) var disposeBag = DisposeBag()
 
     override func awakeFromNib() {
@@ -43,6 +44,15 @@ class ItemDetailFieldEditContentView: UIView {
             .subscribe(onNext: { [weak self] _ in
                 guard let self else { return }
                 textChanged?(valueTextField.text ?? "")
+            })
+            .disposed(by: disposeBag)
+
+        NotificationCenter.default
+            .rx
+            .notification(UITextField.textDidEndEditingNotification, object: valueTextField)
+            .observe(on: MainScheduler.instance)
+            .subscribe(onNext: { [weak self] _ in
+                self?.editingEnded?()
             })
             .disposed(by: disposeBag)
     }

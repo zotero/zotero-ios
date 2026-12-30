@@ -85,7 +85,10 @@ final class ZoteroApiClient: ApiClient {
     /// Creates and starts a data request, takes care of retrying request in case of failure.
     func send(request: ApiRequest, queue: DispatchQueue) -> Single<(Data?, HTTPURLResponse)> {
         let convertible = Convertible(request: request, baseUrl: self.url, token: token?.authHeader, additionalHeaders: self.manager.sessionConfiguration.httpAdditionalHeaders)
-        return self.createRequestSingle(for: request.endpoint) { $0.request(convertible).validate(acceptableStatusCodes: request.acceptableStatusCodes) }
+        return createRequestSingle(for: request.endpoint) { manager -> DataRequest in
+            let dataRequest = manager.request(convertible).validate(acceptableStatusCodes: request.acceptableStatusCodes)
+            return request.followsRedirects ? dataRequest : dataRequest.redirect(using: Redirector.doNotFollow)
+        }
                    .flatMap({ (dataRequest: DataRequest) -> Single<(Data?, HTTPURLResponse)> in
                        return dataRequest.rx.loggedResponseDataWithResponseError(queue: queue, encoding: request.encoding, logParams: request.logParams)
                                          .retryIfNeeded()

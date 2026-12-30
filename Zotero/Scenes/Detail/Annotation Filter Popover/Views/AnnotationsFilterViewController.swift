@@ -51,7 +51,7 @@ class AnnotationsFilterViewController: UIViewController {
         setupView()
         setupNavigationBar()
         colorPicker?.setSelected(hexColors: Array(viewModel.state.colors))
-        set(tags: viewModel.state.tags, availableTags: viewModel.state.availableTags)
+        set(tagIds: viewModel.state.tagIds, availableTags: viewModel.state.availableTags)
 
         viewModel.stateObservable
             .observe(on: MainScheduler.instance)
@@ -73,7 +73,7 @@ class AnnotationsFilterViewController: UIViewController {
                 circleOffset: circleOffset,
                 circleSelectionLineWidth: 2.5,
                 circleContentInsets: circleContentInsets,
-                trailingSpacerViewProvider: {
+                trailingSpacerViewProvider: { _ in
                     let spacerView = UIView()
                     spacerView.setContentHuggingPriority(.defaultLow, for: .horizontal)
                     return spacerView
@@ -112,7 +112,7 @@ class AnnotationsFilterViewController: UIViewController {
                 .observe(on: MainScheduler.instance)
                 .subscribe(onNext: { [weak self] _ in
                     guard let self else { return }
-                    coordinatorDelegate?.showTagPicker(with: viewModel.state.availableTags, selected: viewModel.state.tags) { [weak self] picked in
+                    coordinatorDelegate?.showTagPicker(with: viewModel.state.availableTags, selected: viewModel.state.tagIds) { [weak self] picked in
                         self?.viewModel.process(action: .setTags(picked))
                     }
                 })
@@ -135,12 +135,17 @@ class AnnotationsFilterViewController: UIViewController {
         }
 
         func setupNavigationBar() {
-            let closeBarButtonItem = UIBarButtonItem(title: L10n.close, style: .plain, target: nil, action: nil)
-            closeBarButtonItem.rx.tap
-                .subscribe(onNext: { _ in
-                    close()
-                })
-                .disposed(by: disposeBag)
+            let primaryAction = UIAction(title: L10n.close) { [weak self] _ in
+                guard let self else { return }
+                updateFilter()
+                navigationController?.presentingViewController?.dismiss(animated: true)
+            }
+            let closeBarButtonItem: UIBarButtonItem
+            if #available(iOS 26.0.0, *) {
+                closeBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: primaryAction)
+            } else {
+                closeBarButtonItem = UIBarButtonItem(primaryAction: primaryAction)
+            }
             navigationItem.leftBarButtonItem = closeBarButtonItem
 
             setupClearButton(visible: (!viewModel.state.colors.isEmpty || !viewModel.state.tags.isEmpty))
@@ -157,7 +162,7 @@ class AnnotationsFilterViewController: UIViewController {
             }
 
             if state.changes.contains(.tags) {
-                set(tags: state.tags, availableTags: state.availableTags)
+                set(tagIds: state.tagIds, availableTags: state.availableTags)
             }
 
             if state.changes.contains(.tags) || state.changes.contains(.colors) {
@@ -168,14 +173,15 @@ class AnnotationsFilterViewController: UIViewController {
             updatePreferredContentSize()
         }
 
-        func set(tags: Set<String>, availableTags: [Tag]) {
+        func set(tagIds: Set<Tag.ID>, availableTags: [Tag]) {
             guard !availableTags.isEmpty else {
                 tagsContainer?.isHidden = true
                 return
             }
 
             tagsContainer?.isHidden = false
-            let sorted = availableTags.compactMap({ tags.contains($0.name) ? $0 : nil })
+            // Listed in the order of available tags.
+            let sorted = availableTags.filter({ tagIds.contains($0.id) })
             let title = sorted.isEmpty ? L10n.Pdf.AnnotationsSidebar.Filter.tagsPlaceholder : sorted.map({ $0.name }).joined(separator: ", ")
             tagsLabel?.text = title
         }
@@ -190,12 +196,10 @@ class AnnotationsFilterViewController: UIViewController {
 
             guard navigationItem.rightBarButtonItem == nil else { return }
 
-            let clear = UIBarButtonItem(title: L10n.clear, style: .plain, target: nil, action: nil)
-            clear.rx.tap
-                .subscribe(onNext: { [weak self] _ in
-                    self?.viewModel.process(action: .clear)
-                })
-                .disposed(by: disposeBag)
+            let primaryAction = UIAction(title: L10n.clear) { [weak viewModel] _ in
+                viewModel?.process(action: .clear)
+            }
+            let clear = UIBarButtonItem(primaryAction: primaryAction)
             navigationItem.rightBarButtonItem = clear
         }
 

@@ -15,13 +15,13 @@ protocol AnnotationPopover: AnyObject {}
 protocol AnnotationPopoverAnnotationCoordinatorDelegate: AnyObject {
     func createShareAnnotationMenu(sender: UIButton) -> UIMenu?
     func showEdit(state: AnnotationPopoverState, saveAction: @escaping AnnotationEditSaveAction, deleteAction: @escaping AnnotationEditDeleteAction)
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, picked: @escaping ([Tag]) -> Void)
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, picked: @escaping ([Tag]) -> Void)
     func showFontSizePicker(picked: @escaping (CGFloat) -> Void)
     func didFinish()
 }
 
 protocol AnnotationEditCoordinatorDelegate: AnyObject {
-    func showPageLabelEditor(label: String, updateSubsequentPages: Bool, saveAction: @escaping AnnotationPageLabelSaveAction)
+    func showPageLabelEditor(label: String, saveAction: @escaping AnnotationPageLabelSaveAction)
     func showFontSizePicker(picked: @escaping (CGFloat) -> Void)
 }
 
@@ -79,6 +79,7 @@ extension AnnotationPopoverCoordinator: AnnotationPopoverAnnotationCoordinatorDe
         let data = AnnotationEditState.Data(
             type: state.type,
             isEditable: state.isEditable,
+            allowsPageLabelEditing: state.allowsPageLabelEditing,
             color: state.color,
             lineWidth: state.lineWidth,
             pageLabel: state.pageLabel,
@@ -99,7 +100,7 @@ extension AnnotationPopoverCoordinator: AnnotationPopoverAnnotationCoordinatorDe
         self.navigationController?.pushViewController(controller, animated: true)
     }
 
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, picked: @escaping ([Tag]) -> Void) {
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, picked: @escaping ([Tag]) -> Void) {
         guard let dbStorage = self.controllers.userControllers?.dbStorage else { return }
 
         let state = TagPickerState(libraryId: libraryId, selectedTags: selected)
@@ -119,8 +120,8 @@ extension AnnotationPopoverCoordinator: AnnotationPopoverAnnotationCoordinatorDe
 }
 
 extension AnnotationPopoverCoordinator: AnnotationEditCoordinatorDelegate {
-    func showPageLabelEditor(label: String, updateSubsequentPages: Bool, saveAction: @escaping AnnotationPageLabelSaveAction) {
-        let state = AnnotationPageLabelState(label: label, updateSubsequentPages: updateSubsequentPages)
+    func showPageLabelEditor(label: String, saveAction: @escaping AnnotationPageLabelSaveAction) {
+        let state = AnnotationPageLabelState(label: label)
         let handler = AnnotationPageLabelActionHandler()
         let viewModel = ViewModel(initialState: state, handler: handler)
         let controller = AnnotationPageLabelViewController(viewModel: viewModel, saveAction: saveAction)

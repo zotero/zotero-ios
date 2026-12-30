@@ -9,6 +9,13 @@
 import Foundation
 
 struct GeneralSettingsState: ViewModelState {
+    /// Language code chosen for Zotero, `nil` means the system language is used.
+    let language: String?
+
+    init() {
+        language = AppLanguage.override
+    }
+
     var showSubcollectionItems: Bool {
         get {
             return Defaults.shared.showSubcollectionItems

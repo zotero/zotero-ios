@@ -52,7 +52,13 @@ struct SubmitDeletionSyncAction: SyncAction {
                         requests.insert(DeleteObjectsDbRequest<RCollection>(keys: self.keys, libraryId: self.libraryId), at: 0)
 
                     case .item, .trash:
-                        requests.insert(DeleteObjectsDbRequest<RItem>(keys: self.keys, libraryId: self.libraryId), at: 0)
+                        let otherKeys = Array(
+                            try coordinator.perform(request: ReadItemsWithKeysDbRequest(keys: Set(self.keys), libraryId: self.libraryId))
+                                .filter(.item(notTypeIn: [ItemTypes.annotation]))
+                                .map({ $0.key })
+                        )
+                        requests.insert(DeleteSubmittedAnnotationsDbRequest(keys: self.keys, libraryId: self.libraryId), at: 0)
+                        requests.insert(DeleteObjectsDbRequest<RItem>(keys: otherKeys, libraryId: self.libraryId), at: 0)
                         if self.webDavEnabled {
                             // This one needs to happen before `DeleteObjectsDbRequest`, because it reads item keys and checks whether they are actually attachment items
                             didCreateDeletions = try coordinator.perform(request: CreateWebDavDeletionsDbRequest(keys: self.keys, libraryId: self.libraryId))
@@ -60,7 +66,18 @@ struct SubmitDeletionSyncAction: SyncAction {
 
                     case .search:
                         requests.insert(DeleteObjectsDbRequest<RSearch>(keys: self.keys, libraryId: self.libraryId), at: 0)
-                    case .settings: break
+
+                    case .settings:
+                        // RLastReadDate setting is synced in user library, but it's stored for group libraries, the key is in format "lastRead_g<id>_<key>", so we extract group ids and remove appropriate objects
+                        var groupedSettings: [LibraryIdentifier: [String]] = [:]
+                        for uid in keys {
+                            // only lastRead is deletable
+                            guard uid.starts(with: "lastRead_"), let (key, libraryId) = try? SettingKeyParser.parse(key: uid) else { continue }
+                            groupedSettings[libraryId, default: []].append(key)
+                        }
+                        for (libraryId, keys) in groupedSettings {
+                            requests.insert(DeleteObjectsDbRequest<RLastReadDate>(keys: keys, libraryId: libraryId), at: 0)
+                        }
                     }
 
                     try coordinator.perform(writeRequests: requests)

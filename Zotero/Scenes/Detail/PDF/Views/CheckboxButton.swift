@@ -2,16 +2,16 @@
 //  CheckboxButton.swift
 //  Zotero
 //
-//  Created by Michal Rentka on 14/05/2020.
-//  Copyright © 2020 Corporation for Digital Scholarship. All rights reserved.
+//  Created by Miltiadis Vasilakis on 13/11/26.
+//  Copyright © 2026 Corporation for Digital Scholarship. All rights reserved.
 //
 
 import UIKit
 
 final class CheckboxButton: UIButton {
-    var selectedBackgroundColor: UIColor = .clear
+    var selectedBackgroundColor: UIColor = Asset.Colors.zoteroBlue.color
     var deselectedBackgroundColor: UIColor = .clear
-    var selectedTintColor: UIColor = .black
+    var selectedTintColor: UIColor = .white
     var deselectedTintColor: UIColor = Asset.Colors.zoteroBlue.color
 
     override var isSelected: Bool {
@@ -20,29 +20,30 @@ final class CheckboxButton: UIButton {
         }
     }
 
-    init(image: UIImage, contentInsets: NSDirectionalEdgeInsets) {
+    init(image: UIImage?, contentInsets: NSDirectionalEdgeInsets, cornerStyle: UIButton.Configuration.CornerStyle = .fixed) {
         super.init(frame: .zero)
 
         var configuration = UIButton.Configuration.plain()
-        var background = configuration.background
-        background.cornerRadius = 4
+        configuration.cornerStyle = cornerStyle
+        if cornerStyle == .fixed {
+            configuration.background.cornerRadius = 4
+        }
         configuration.image = image
         configuration.contentInsets = contentInsets
         self.configuration = configuration
 
-        self.configurationUpdateHandler = { [weak self] button in
-            let isSelected = self?.isSelected ?? false
-            var configuration = button.configuration
-            var background = configuration?.background
-            background?.backgroundColor = isSelected ? self?.selectedBackgroundColor : self?.deselectedBackgroundColor
-            if let background {
-                configuration?.background = background
+        configurationUpdateHandler = { button in
+            guard let button = button as? CheckboxButton, var configuration = button.configuration else { return }
+            configuration.background.backgroundColor = button.isSelected ? button.selectedBackgroundColor : button.deselectedBackgroundColor
+            if button.isSelected {
+                configuration.baseForegroundColor = button.selectedTintColor
+            } else {
+                configuration.baseForegroundColor = button.isEnabled ? button.deselectedTintColor : .gray
             }
-            configuration?.baseForegroundColor = isSelected ? self?.selectedTintColor : self?.deselectedTintColor
             button.configuration = configuration
         }
     }
-    
+
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }

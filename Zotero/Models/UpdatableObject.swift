@@ -26,7 +26,6 @@ protocol Updatable: AnyObject {
     var changeType: UpdatableChangeType { get set }
     var updateParameters: [String: Any]? { get }
     var isChanged: Bool { get }
-    var selfOrChildChanged: Bool { get }
 
     func deleteChanges(uuids: [String], database: Realm)
     func deleteAllChanges(database: Realm)
@@ -71,10 +70,6 @@ extension RCollection: Updatable {
         }
 
         return parameters
-    }
-
-    var selfOrChildChanged: Bool {
-        return isChanged
     }
 
     func markAsChanged(in database: Realm) {
@@ -125,10 +120,6 @@ extension RSearch: Updatable {
 
     private var sortedConditionParameters: [[String: Any]] {
         return self.conditions.sorted(byKeyPath: "sortId").map({ $0.updateParameters })
-    }
-
-    var selfOrChildChanged: Bool {
-        return self.isChanged
     }
 
     func markAsChanged(in database: Realm) {
@@ -182,6 +173,13 @@ extension RItem: Updatable {
         }
         if changes.contains(.creators) {
             parameters["creators"] = Array(self.creators.sorted(byKeyPath: "orderId").map({ $0.updateParameters }))
+        }
+        if changes.contains(.lastRead) && libraryId == .custom(.myLibrary) {
+            if let lastRead = lastRead.flatMap({ Int($0.timeIntervalSince1970) }) {
+                parameters["lastRead"] = lastRead
+            } else {
+                parameters["lastRead"] = ""
+            }
         }
         if changes.contains(.fields) {
             for field in self.fields.filter("changed = true") {
@@ -252,6 +250,14 @@ extension RItem: Updatable {
                 rectArray.append([rRect.minX, rRect.minY, rRect.maxX, rRect.maxY])
             }
             jsonData[FieldKeys.Item.Annotation.Position.rects] = rectArray
+
+            if !self.nextPageRects.isEmpty {
+                var nextPageRectArray: [[Double]] = []
+                self.nextPageRects.forEach { rRect in
+                    nextPageRectArray.append([rRect.minX, rRect.minY, rRect.maxX, rRect.maxY])
+                }
+                jsonData[FieldKeys.Item.Annotation.Position.nextPageRects] = nextPageRectArray
+            }
         }
 
         return (try? JSONSerialization.dataWithRoundedDecimals(withJSONObject: jsonData)).flatMap({ String(data: $0, encoding: .utf8) }) ?? ""
@@ -273,20 +279,6 @@ extension RItem: Updatable {
         self.fields.filter("changed = true").forEach { field in
             field.changed = false
         }
-    }
-
-    var selfOrChildChanged: Bool {
-        if self.isChanged {
-            return true
-        }
-
-        for child in self.children {
-            if child.selfOrChildChanged {
-                return true
-            }
-        }
-
-        return false
     }
 
     func markAsChanged(in database: Realm) {
@@ -312,7 +304,7 @@ extension RItem: Updatable {
     var allChanges: RItemChanges {
         if self.rawType == ItemTypes.annotation {
             var changes: RItemChanges = [.parent, .fields, .type, .tags]
-            if !self.rects.isEmpty {
+            if !self.rects.isEmpty || !self.nextPageRects.isEmpty {
                 changes.insert(.rects)
             }
             if !self.paths.isEmpty {
@@ -337,6 +329,9 @@ extension RItem: Updatable {
         if !self.relations.isEmpty {
             changes.insert(.relations)
         }
+        if libraryId == .custom(.myLibrary) && lastRead != nil {
+            changes.insert(.lastRead)
+        }
         return changes
     }
 }
@@ -356,16 +351,7 @@ extension RCreator {
 
 extension RPageIndex: Updatable {
     var updateParameters: [String: Any]? {
-        guard let libraryId = self.libraryId else { return nil }
-        
-        let libraryPart: String
-        switch libraryId {
-        case .custom:
-            libraryPart = "u"
-
-        case .group(let groupId):
-            libraryPart = "g\(groupId)"
-        }
+        guard let libraryId else { return nil }
 
         let value: Any
         if let _value = Int(index) {
@@ -376,12 +362,41 @@ extension RPageIndex: Updatable {
             value = index
         }
 
-        return ["lastPageIndex_\(libraryPart)_\(self.key)": ["value": value]]
+        return [SettingKeyParser.uid(fromKey: key, libraryId: libraryId, prefix: "lastPageIndex"): ["value": value]]
     }
 
-    var selfOrChildChanged: Bool {
-        return self.isChanged
+    func markAsChanged(in database: Realm) {
+        self.changes.append(RObjectChange.create(changes: RPageIndexChanges.index))
+        self.changeType = .user
+        self.deleted = false
+        self.version = 0
+    }
+}
+
+extension RLastReadAloudPosition: Updatable {
+    var updateParameters: [String: Any]? {
+        guard let libraryId, let position else { return nil }
+        return [SettingKeyParser.uid(fromKey: key, libraryId: libraryId, prefix: "lastReadAloudPosition"): ["value": position.json]]
     }
 
-    func markAsChanged(in database: Realm) {}
+    func markAsChanged(in database: Realm) {
+        changes.append(RObjectChange.create(changes: RLastReadAloudPositionChanges.position))
+        changeType = .user
+        deleted = false
+        version = 0
+    }
+}
+
+extension RLastReadDate: Updatable {
+    var updateParameters: [String: Any]? {
+        guard let groupKey else { return nil }
+        return [SettingKeyParser.uid(fromKey: key, libraryId: .group(groupKey), prefix: "lastRead"): ["value": Int(date.timeIntervalSince1970)]]
+    }
+
+    func markAsChanged(in database: Realm) {
+        self.changes.append(RObjectChange.create(changes: RLastReadDateChanges.date))
+        self.changeType = .user
+        self.deleted = false
+        self.version = 0
+    }
 }

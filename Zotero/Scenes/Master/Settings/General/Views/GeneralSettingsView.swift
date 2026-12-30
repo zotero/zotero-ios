@@ -11,8 +11,22 @@ import SwiftUI
 struct GeneralSettingsView: View {
     @EnvironmentObject var viewModel: ViewModel<GeneralSettingsActionHandler>
 
+    weak var coordinatorDelegate: SettingsCoordinatorDelegate?
+
     var body: some View {
         Form {
+            Section(footer: Text(L10n.Settings.General.languageSystemSettingsFooter)) {
+                Button {
+                    coordinatorDelegate?.showLanguageSettings()
+                } label: {
+                    SettingsListButtonRow(
+                        text: L10n.Settings.General.language,
+                        detailText: viewModel.state.language.flatMap({ AppLanguage.nativeName(for: $0) }) ?? L10n.Settings.General.languageSystemDefault,
+                        enabled: true
+                    )
+                }
+            }
+
             SettingsToggleRow(
                 title: L10n.Settings.General.showSubcollectionsTitle,
                 subtitle: nil,
@@ -39,6 +53,7 @@ struct GeneralSettingsView: View {
                 Text(L10n.Settings.General.never).tag(0)
             }
         }
+        .background(Color(UIColor.systemGroupedBackground))
         .navigationBarTitle(L10n.Settings.General.title)
     }
 }

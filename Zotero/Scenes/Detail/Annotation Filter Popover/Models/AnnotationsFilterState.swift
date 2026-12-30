@@ -22,18 +22,27 @@ struct AnnotationsFilterState: ViewModelState {
     let availableTags: [Tag]
 
     var colors: Set<String>
-    var tags: Set<String>
+    var tags: [Tag] {
+        didSet {
+            guard tags != oldValue else { return }
+            tagIds = Set(tags.map({ $0.id }))
+        }
+    }
+    /// Ids of `tags`, updated whenever `tags` change.
+    private(set) var tagIds: Set<Tag.ID>
     var changes: Changes
 
     init(filter: AnnotationsFilter?, availableColors: [String], availableTags: [Tag]) {
-        self.colors = filter?.colors ?? []
-        self.tags = filter?.tags ?? []
+        colors = filter?.colors ?? []
+        let tags = filter?.tags ?? []
+        self.tags = tags
+        tagIds = Set(tags.map({ $0.id }))
         self.availableColors = availableColors
         self.availableTags = availableTags
-        self.changes = []
+        changes = []
     }
 
     mutating func cleanup() {
-        self.changes = []
+        changes = []
     }
 }

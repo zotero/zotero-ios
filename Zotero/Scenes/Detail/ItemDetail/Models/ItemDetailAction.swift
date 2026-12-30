@@ -17,6 +17,7 @@ enum ItemDetailAction {
     case deleteAttachmentFile(Attachment)
     case deleteAttachment(Attachment)
     case deleteCreator(String)
+    case deleteCollection(CollectionIdentifier)
     case deleteNote(key: String)
     case deleteTag(Tag)
     case endEditing
@@ -28,6 +29,8 @@ enum ItemDetailAction {
     case reloadData
     case processNoteSaveResult(note: Note)
     case setFieldValue(id: String, value: String)
+    case endFieldEditing(ids: [String])
+    case storeValidAccessDate
     case setTags([Tag])
     case setTitle(NSAttributedString)
     case setAbstract(String)

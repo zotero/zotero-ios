@@ -13,7 +13,7 @@ import CocoaLumberjackSwift
 
 protocol NoteEditorCoordinatorDelegate: AnyObject {
     func show(url: URL)
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, picked: @escaping ([Tag]) -> Void)
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, picked: @escaping ([Tag]) -> Void)
     func show(error: Error, isClosing: Bool)
     func showPdf(withPreview preview: AnnotationPreview)
     func showPdf(withCitation citation: CitationMetadata)
@@ -93,7 +93,7 @@ final class NoteEditorCoordinator: NSObject, Coordinator {
 }
 
 extension NoteEditorCoordinator: NoteEditorCoordinatorDelegate {
-    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<String>, picked: @escaping ([Tag]) -> Void) {
+    func showTagPicker(libraryId: LibraryIdentifier, selected: Set<Tag.ID>, picked: @escaping ([Tag]) -> Void) {
         guard let dbStorage = controllers.userControllers?.dbStorage, let navigationController else { return }
 
         let state = TagPickerState(libraryId: libraryId, selectedTags: selected)

@@ -27,6 +27,8 @@ struct FieldKeys {
         static let doi = "DOI"
         static let url = "url"
         static let accessDate = "accessDate"
+        static let filingDate = "filingDate"
+        static let originalDate = "originalDate"
         static let extra = "extra"
         static let language = "language"
         static let pages = "pages"
@@ -59,6 +61,8 @@ struct FieldKeys {
             struct Position {
                 static let pageIndex = "pageIndex"
                 static let rects = "rects"
+                /// Rects on the page following `pageIndex`, for highlights and underlines which span a page break.
+                static let nextPageRects = "nextPageRects"
                 static let paths = "paths"
                 static let lineWidth = "width"
                 static let rotation = "rotation"
@@ -159,7 +163,7 @@ struct FieldKeys {
             return !clean(doi: value).isEmpty
         }
 
-        static let knownNonFieldKeys: [String] = ["creators", "itemType", "version", "key", "tags", "deleted", "collections", "relations", "dateAdded", "dateModified", "parentItem", "inPublications"]
+        static let knownNonFieldKeys: [String] = ["creators", "itemType", "version", "key", "tags", "deleted", "collections", "relations", "dateAdded", "dateModified", "parentItem", "inPublications", "lastRead"]
     }
 
     struct Search {

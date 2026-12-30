@@ -12,15 +12,56 @@ import CocoaLumberjackSwift
 import RxSwift
 
 protocol HtmlEpubReaderContainerDelegate: AnyObject {
-    var statusBarHeight: CGFloat { get }
-    var navigationBarHeight: CGFloat { get }
+    var containerTopInset: CGFloat { get }
     var isSidebarVisible: Bool { get }
+    var isReadAloudAvailable: Bool { get }
 
     func show(url: URL)
+    /// Reports that the reader created its view content, or failed to. In standalone reading mode a failure means the
+    /// structured document text couldn't be displayed.
+    func documentContentInitialized(didSucceed: Bool)
     func toggleInterfaceVisibility()
+    func setReaderBackground(color: UIColor)
+    /// Starts reading aloud at the text selection the action was invoked on, given as the source position the reader
+    /// reported for it. Nil when there is no selection, in which case reading starts where the reader is.
+    func startReadAloudFromSelection(sourcePosition: ReaderSourcePosition?)
 }
 
-class HtmlEpubReaderViewController: UIViewController, ReaderViewController, ParentWithSidebarController {
+/// Carried over from the reader which opened standalone reading mode, so that reading mode continues where that reader
+/// left off instead of starting from its own defaults, and closing it returns all the way out of both.
+struct ReadingModeSourceContext {
+    let isSidebarVisible: Bool
+    let toolbarState: AnnotationToolbarHandler.State
+    /// Page of the source document the reader which opened reading mode was showing, so that reading mode starts at
+    /// roughly the same place in the text.
+    let initialPageIndex: Int?
+    /// Annotation selected in the reader which opened reading mode, so that it stays selected and reading mode scrolls to it from
+    /// `initialPageIndex`, unless read aloud is handed over. Ignored when reading mode can't show it.
+    let selectedAnnotationKey: String?
+    /// Password which unlocked the source document, `nil` if it's not encrypted. Reading mode opens the document again to extract its text.
+    let documentPassword: String?
+    /// Appearance of the reader which opened reading mode. Reading mode shows the same document, so it shares the setting instead of using its own.
+    let appearance: ReaderSettings.Appearance
+    /// System interface style when reading mode was opened. Taken from the reader which opened it, since views covered by that reader don't
+    /// follow system changes.
+    let interfaceStyle: UIUserInterfaceStyle
+    /// Closes the reader which opened reading mode, and reading mode with it.
+    let close: () -> Void
+    /// Report changes made in reading mode, so that the reader which opened it is in the same state when it's shown
+    /// again.
+    let sidebarVisibilityChanged: (Bool) -> Void
+    let toolbarStateChanged: (AnnotationToolbarHandler.State) -> Void
+    let appearanceChanged: (ReaderSettings.Appearance) -> Void
+    /// Reports the page of the source document which reading mode shows, so that the reading position isn't lost when reading mode is left.
+    let pageChanged: (Int) -> Void
+    /// Read aloud session (sentence and whether it was paused) when reading mode was opened, `nil` when there was none.
+    /// Reading mode takes the session over, so that it both reads and highlights, and keeps it paused if it was.
+    let readAloudHandOff: ReadAloudHandOff?
+    /// Hands the session back when reading mode is turned off, so that the reader which opened it keeps reading.
+    let readAloudHandedBack: (ReadAloudHandOff?) -> Void
+}
+
+class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     typealias DocumentController = HtmlEpubDocumentViewController
     typealias SidebarController = HtmlEpubSidebarViewController
 
@@ -29,20 +70,46 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
     }
 
     private let viewModel: ViewModel<HtmlEpubReaderActionHandler>
+    private unowned let dbStorage: DbStorage
+    private unowned let documentWorkerController: DocumentWorkerController
+    private unowned let speechPlaybackOwnership: SpeechPlaybackOwnership
+    private unowned let remoteVoicesController: RemoteVoicesController
+    private unowned let documentPreviewController: DocumentPreviewController
+    private var readAloudHandler: ReadAloudViewHandler<HtmlEpubReaderViewController>?
+    private var readingModeHandler: ReadingModeHandler?
+    /// Renders regions of the source document in standalone reading mode, `nil` for other documents.
+    private let pageRegionRenderer: PDFPageRegionRenderer?
+    /// Called when the user turns reading mode off in standalone reading mode, where there is nothing to switch back
+    /// to - the reader of the source document shows the document itself.
+    var onCloseStandaloneReadingMode: (() -> Void)?
+    /// Set when reading mode continues another reader, see `ReadingModeSourceContext`.
+    private let sourceContext: ReadingModeSourceContext?
+    private var didApplySourceSidebarState = false
+    /// Segment read aloud is currently speaking, `nil` when it isn't playing. Kept so that the spotlight can be drawn
+    /// again on the view which replaces the current one when reading mode is switched.
+    private var readAloudSpotlight: (sdtStart: [Int], sdtEnd: [Int])?
+    private weak var speechHighlighterTopConstraint: NSLayoutConstraint?
     let disposeBag: DisposeBag
 
     weak var documentController: HtmlEpubDocumentViewController?
     private weak var documentControllerTop: NSLayoutConstraint!
     weak var documentControllerLeft: NSLayoutConstraint?
+    private weak var pageIndicator: UIView?
+    private weak var pageIndicatorLabel: UILabel?
     weak var annotationToolbarController: AnnotationToolbarViewController?
     var annotationToolbarHandler: AnnotationToolbarHandler?
     weak var sidebarController: HtmlEpubSidebarViewController?
     weak var sidebarControllerLeft: NSLayoutConstraint?
-    var navigationBarHeight: CGFloat {
-        return self.navigationController?.navigationBar.frame.height ?? 0.0
+    weak var sidebarControllerWidth: NSLayoutConstraint?
+    var navigationBarLeadingItems: [UIBarButtonItem] = []
+    var navigationBarTrailingFixedItems: [UIBarButtonItem] = []
+    var navigationBarOverflowItems: [UIBarButtonItem] = []
+    private var lastLayoutSize: CGSize?
+    private var lastContainerInsets: NSDirectionalEdgeInsets?
+    private var isChangingInterfaceVisibility: Bool
+    var containerTopInset: CGFloat {
+        return lastContainerInsets?.top ?? currentContainerInsets().top
     }
-    private(set) var isCompactWidth: Bool
-    var statusBarHeight: CGFloat
     var key: String { return viewModel.state.key }
     
     weak var coordinatorDelegate: HtmlEpubReaderCoordinatorDelegate?
@@ -52,7 +119,27 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
         encoder: Defaults.jsonEncoder,
         decoder: Defaults.jsonDecoder
     )
-    var toolbarState: AnnotationToolbarHandler.State
+    private var storedToolbarState: AnnotationToolbarHandler.State
+    /// The remembered state, read once so that layout doesn't decode it from the user defaults on every pass.
+    private lazy var standaloneToolbarState: AnnotationToolbarHandler.State = storedToolbarState
+    /// Toolbar state while reading mode continues another reader. Kept separately so that it starts as that reader
+    /// left it, and so that changes here don't overwrite the state remembered for HTML/EPUB documents.
+    private var sourceToolbarState: AnnotationToolbarHandler.State?
+    var toolbarState: AnnotationToolbarHandler.State {
+        get {
+            return sourceToolbarState ?? standaloneToolbarState
+        }
+
+        set {
+            guard sourceToolbarState != nil else {
+                standaloneToolbarState = newValue
+                storedToolbarState = newValue
+                return
+            }
+            sourceToolbarState = newValue
+            sourceContext?.toolbarStateChanged(newValue)
+        }
+    }
     @UserDefault(key: "HtmlEpubReaderStatusBarVisible", defaultValue: true)
     var statusBarVisible: Bool {
         didSet {
@@ -61,53 +148,77 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
     }
     var isSidebarVisible: Bool { return self.sidebarControllerLeft?.constant == 0 }
     var isDocumentLocked: Bool { return false }
-    private(set) var activeAnnotationTool: AnnotationTool?
+    private var activeAnnotationTool: AnnotationTool?
     lazy var toolbarButton: UIBarButtonItem = {
-        return createToolbarButton()
+        let toolbar = createToolbarButton()
+        if #available(iOS 27.0, *) {
+            toolbar.visibilityPriority = .high
+        }
+        return toolbar
     }()
     private lazy var settingsButton: UIBarButtonItem = {
-        let settings = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: nil, action: nil)
-        settings.accessibilityLabel = L10n.Accessibility.Pdf.settings
-        settings.title = L10n.Accessibility.Pdf.settings
-        settings.rx.tap
-            .subscribe(onNext: { [weak self, weak settings] _ in
-                guard let self, let settings else { return }
-                showSettings(sender: settings)
-            })
-            .disposed(by: disposeBag)
+        let settings = ReaderSettingsMenu.createBarButtonItem { [weak self] in
+            self?.createSettingsMenu() ?? UIMenu()
+        }
+        if #available(iOS 27.0, *) {
+            settings.visibilityPriority = .low
+        }
         return settings
     }()
     private lazy var searchButton: UIBarButtonItem = {
-        let search = UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), style: .plain, target: nil, action: nil)
-        search.accessibilityLabel = L10n.Accessibility.Pdf.searchPdf
-        search.title = viewModel.state.originalFile.ext.lowercased() == "epub" ? L10n.Accessibility.Htmlepub.searchEpub : L10n.Accessibility.Htmlepub.searchHtml
-        search.rx.tap
-            .subscribe(onNext: { [weak self] _ in
-                guard let self, let documentController else { return }
-                coordinatorDelegate?.showSearch(viewModel: viewModel, documentController: documentController, text: nil, sender: searchButton, userInterfaceStyle: viewModel.state.interfaceStyle)
-            })
-            .disposed(by: disposeBag)
+        let title: String
+        switch viewModel.state.originalFile.ext.lowercased() {
+        case "epub":
+            title = L10n.Accessibility.Htmlepub.searchEpub
+
+        case "pdf":
+            // Standalone reading mode, where the reader shows the structured text of a PDF.
+            title = L10n.Accessibility.Pdf.searchPdf
+
+        default:
+            title = L10n.Accessibility.Htmlepub.searchHtml
+        }
+        let primaryAction = UIAction(title: title, image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
+            guard let self, let documentController else { return }
+            coordinatorDelegate?.showSearch(
+                viewModel: viewModel,
+                documentController: documentController,
+                text: nil,
+                sender: searchButton,
+                userInterfaceStyle: presentedUserInterfaceStyle(for: viewModel.state.settings.appearance)
+            )
+        }
+        let search = UIBarButtonItem(primaryAction: primaryAction)
+        search.accessibilityLabel = title
+        if #available(iOS 27.0, *) {
+            search.visibilityPriority = .standard
+        }
         return search
     }()
 
     // MARK: - Lifecycle
 
-    init(viewModel: ViewModel<HtmlEpubReaderActionHandler>, compactSize: Bool) {
+    init(
+        viewModel: ViewModel<HtmlEpubReaderActionHandler>,
+        dbStorage: DbStorage,
+        documentWorkerController: DocumentWorkerController,
+        speechPlaybackOwnership: SpeechPlaybackOwnership,
+        remoteVoicesController: RemoteVoicesController,
+        documentPreviewController: DocumentPreviewController,
+        pageRegionRenderer: PDFPageRegionRenderer? = nil,
+        sourceContext: ReadingModeSourceContext? = nil
+    ) {
         self.viewModel = viewModel
-        isCompactWidth = compactSize
+        self.dbStorage = dbStorage
+        self.documentWorkerController = documentWorkerController
+        self.speechPlaybackOwnership = speechPlaybackOwnership
+        self.remoteVoicesController = remoteVoicesController
+        self.documentPreviewController = documentPreviewController
+        self.pageRegionRenderer = pageRegionRenderer
+        self.sourceContext = sourceContext
+        sourceToolbarState = sourceContext?.toolbarState
         disposeBag = DisposeBag()
-        statusBarHeight = UIApplication
-            .shared
-            .connectedScenes
-            .filter({ $0.activationState == .foregroundActive })
-            .compactMap({ $0 as? UIWindowScene })
-            .first?
-            .windows
-            .first(where: { $0.isKeyWindow })?
-            .windowScene?
-            .statusBarManager?
-            .statusBarFrame
-            .height ?? 0
+        isChangingInterfaceVisibility = false
         super.init(nibName: nil, bundle: nil)
     }
     
@@ -119,13 +230,87 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
         super.viewDidLoad()
 
         setActivity()
+        setupObserving()
         viewModel.process(action: .changeIdleTimerDisabled(true))
         view.backgroundColor = .systemBackground
         observeViewModel()
         setupNavigationBar()
         setupViews()
-        updateInterface(to: viewModel.state.settings)
-        navigationItem.rightBarButtonItems = createRightBarButtonItems()
+        setupReadingModeIfNeeded()
+        setupReadAloudIfNeeded()
+        updateInterface(to: viewModel.state.settings.appearance)
+        updateNavigationBarTrailingItems()
+        observeTraitChanges()
+
+        /// Reading mode renders the structured text of the document. It's an overlay on top of snapshots - EPUBs are
+        /// reflowable already, so they don't need it and the reader refuses to enable it for them - and the whole
+        /// content of the reader in standalone reading mode.
+        func setupReadingModeIfNeeded() {
+            guard FeatureGates.enabled.contains(.readingMode) else { return }
+            guard let documentController, let file = viewModel.state.documentFile as? FileData else {
+                DDLogWarn("HtmlEpubReaderViewController: no reading mode, document controller or file unavailable")
+                return
+            }
+            let mode: ReadingModeHandler.Mode
+            switch viewModel.state.kind {
+            case .document:
+                guard ["html", "htm"].contains(file.ext.lowercased()) else {
+                    DDLogInfo("HtmlEpubReaderViewController: no reading mode for '\(file.ext)' document")
+                    return
+                }
+                mode = .overlay
+
+            case .standaloneReadingMode:
+                mode = .standalone
+            }
+            let handler = ReadingModeHandler(
+                mode: mode,
+                file: file,
+                password: sourceContext?.documentPassword,
+                documentController: documentController,
+                documentWorkerController: documentWorkerController
+            )
+            handler.onEnableFailed = { [weak self] in
+                guard let self else { return }
+                // In standalone reading mode there is nothing else to show, so the reported error closes the reader.
+                let error: HtmlEpubReaderState.Error = viewModel.state.kind.isStandaloneReadingMode ? .cantShowReadingMode : .cantEnableReadingMode
+                coordinatorDelegate?.show(error: error)
+            }
+            handler.onRequestClose = { [weak self] in
+                guard let self else { return }
+                // Reading mode is going away while the reader which opened it stays, so playback continues there.
+                sourceContext?.readAloudHandedBack(readAloudHandler?.stopForHandOff())
+                onCloseStandaloneReadingMode?()
+            }
+            // Switching replaces the view the user reads, so the spotlight of the segment being read aloud, which was
+            // drawn on the previous one, is drawn again on the new one.
+            handler.onDidSwitchView = { [weak self] in
+                guard let self, let spotlight = readAloudSpotlight else { return }
+                self.documentController?.setReadAloudSpotlight(sdtStart: spotlight.sdtStart, sdtEnd: spotlight.sdtEnd)
+            }
+            readingModeHandler = handler
+            navigationBarLeadingItems.append(handler.createReadingModeButton())
+            handler.start()
+        }
+
+        func setupReadAloudIfNeeded() {
+            guard FeatureGates.enabled.contains(.speech), let documentController else { return }
+            let handler = ReadAloudViewHandler(
+                key: viewModel.state.key,
+                libraryId: viewModel.state.library.identifier,
+                viewController: self,
+                documentContainer: documentController.view,
+                delegate: self,
+                dbStorage: dbStorage,
+                speechPlaybackOwnership: speechPlaybackOwnership,
+                remoteVoicesController: remoteVoicesController,
+                documentWorkerController: documentWorkerController,
+                documentPreviewController: documentPreviewController
+            )
+            handler.delegate = self
+            readAloudHandler = handler
+            navigationBarLeadingItems.append(handler.createReadAloudButton(isSelected: false))
+        }
 
         func observeViewModel() {
             viewModel.stateObservable
@@ -137,77 +322,82 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
         }
 
         func setupNavigationBar() {
-            let closeButton = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: nil, action: nil)
-            closeButton.title = L10n.close
+            let closePrimaryAction = UIAction(title: L10n.close, image: UIImage(systemName: "chevron.left")) { [weak self] _ in
+                self?.close()
+            }
+            let closeButton = UIBarButtonItem(primaryAction: closePrimaryAction)
             closeButton.accessibilityLabel = L10n.close
-            closeButton.rx.tap.subscribe(onNext: { [weak self] _ in self?.close() }).disposed(by: disposeBag)
 
-            let sidebarButton = UIBarButtonItem(image: UIImage(systemName: "sidebar.left"), style: .plain, target: nil, action: nil)
+            let sidebarPrimaryAction = UIAction(image: UIImage(systemName: "sidebar.left")) { [weak self] _ in
+                self?.toggleSidebar(animated: true)
+            }
+            let sidebarButton = UIBarButtonItem(primaryAction: sidebarPrimaryAction)
             setupAccessibility(forSidebarButton: sidebarButton)
             sidebarButton.tag = NavigationBarButton.sidebar.rawValue
-            sidebarButton.rx.tap.subscribe(onNext: { [weak self] _ in self?.toggleSidebar(animated: true) }).disposed(by: disposeBag)
 
-            navigationItem.leftBarButtonItems = [closeButton, sidebarButton]
+            navigationBarLeadingItems = [closeButton, sidebarButton]
         }
 
         func setupViews() {
             let documentController = HtmlEpubDocumentViewController(viewModel: viewModel)
             documentController.parentDelegate = self
+            documentController.pageRegionRenderer = pageRegionRenderer
             documentController.view.translatesAutoresizingMaskIntoConstraints = false
 
-            let annotationToolbar = AnnotationToolbarViewController(tools: [.highlight, .underline, .note], undoRedoEnabled: false, size: navigationBarHeight)
+            let annotationToolbar = AnnotationToolbarViewController(tools: Defaults.shared.htmlEpubAnnotationTools.map({ $0.type }), undoRedoEnabled: false)
             annotationToolbar.delegate = self
 
-            let sidebarController = HtmlEpubSidebarViewController(viewModel: viewModel)
-            sidebarController.parentDelegate = self
-            sidebarController.coordinatorDelegate = coordinatorDelegate
-            sidebarController.view.translatesAutoresizingMaskIntoConstraints = false
-
-            let separator = UIView()
-            separator.translatesAutoresizingMaskIntoConstraints = false
-            separator.backgroundColor = Asset.Colors.annotationSidebarBorderColor.color
+            let pageIndicator = UIView()
+            pageIndicator.translatesAutoresizingMaskIntoConstraints = false
+            pageIndicator.backgroundColor = .systemGray6
+            pageIndicator.layer.cornerRadius = 6
+            pageIndicator.layer.masksToBounds = true
+            pageIndicator.alpha = 0
+            let pageIndicatorLabel = UILabel()
+            pageIndicatorLabel.translatesAutoresizingMaskIntoConstraints = false
+            pageIndicatorLabel.textColor = .label
+            pageIndicatorLabel.font = .preferredFont(forTextStyle: .body)
+            pageIndicatorLabel.textAlignment = .center
+            pageIndicator.addSubview(pageIndicatorLabel)
 
             add(controller: documentController)
             add(controller: annotationToolbar)
-            add(controller: sidebarController)
             view.addSubview(documentController.view)
             view.addSubview(annotationToolbar.view)
-            view.addSubview(sidebarController.view)
-            view.addSubview(separator)
+            view.addSubview(pageIndicator)
 
             let documentLeftConstraint = documentController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor)
-            let sidebarLeftConstraint = sidebarController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -PDFReaderLayout.sidebarWidth)
             let documentTopConstraint = documentController.view.topAnchor.constraint(equalTo: view.topAnchor)
+            // The document always fills down to the bottom of the screen - the page indicator floats above it - and is
+            // only lifted for the bottom Read Aloud controls, which the text can't be allowed to run under.
+            let documentBottom = view.bottomAnchor.constraint(equalTo: documentController.view.bottomAnchor)
+            documentBottom.priority = .defaultHigh
+            let pageIndicatorBottom = view.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: pageIndicator.bottomAnchor)
+            // Lower than the document's, so that keeping the indicator clear of the bottom moves the indicator, not the document.
+            pageIndicatorBottom.priority = .defaultHigh - 1
 
             NSLayoutConstraint.activate([
                 documentTopConstraint,
-                view.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: documentController.view.bottomAnchor),
+                documentBottom,
                 view.safeAreaLayoutGuide.trailingAnchor.constraint(equalTo: documentController.view.trailingAnchor),
-                sidebarController.view.topAnchor.constraint(equalTo: view.topAnchor),
-                sidebarController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                sidebarController.view.widthAnchor.constraint(equalToConstant: PDFReaderLayout.sidebarWidth),
-                sidebarLeftConstraint,
-                separator.widthAnchor.constraint(equalToConstant: PDFReaderLayout.separatorWidth),
-                separator.leadingAnchor.constraint(equalTo: sidebarController.view.trailingAnchor),
-                separator.topAnchor.constraint(equalTo: view.topAnchor),
-                separator.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                documentLeftConstraint
+                documentLeftConstraint,
+                pageIndicator.centerXAnchor.constraint(equalTo: documentController.view.centerXAnchor),
+                pageIndicatorBottom,
+                documentController.view.bottomAnchor.constraint(greaterThanOrEqualTo: pageIndicator.bottomAnchor, constant: 8),
+                pageIndicatorLabel.topAnchor.constraint(equalTo: pageIndicator.topAnchor, constant: 6),
+                pageIndicator.bottomAnchor.constraint(equalTo: pageIndicatorLabel.bottomAnchor, constant: 6),
+                pageIndicatorLabel.leadingAnchor.constraint(equalTo: pageIndicator.leadingAnchor, constant: 12),
+                pageIndicator.trailingAnchor.constraint(equalTo: pageIndicatorLabel.trailingAnchor, constant: 12)
             ])
 
             self.documentController = documentController
-            self.sidebarController = sidebarController
             annotationToolbarController = annotationToolbar
             documentControllerTop = documentTopConstraint
             documentControllerLeft = documentLeftConstraint
-            sidebarControllerLeft = sidebarLeftConstraint
+            self.pageIndicator = pageIndicator
+            self.pageIndicatorLabel = pageIndicatorLabel
             annotationToolbarHandler = AnnotationToolbarHandler(controller: annotationToolbar, delegate: self)
             annotationToolbarHandler!.performInitialLayout()
-
-            func add(controller: UIViewController) {
-                controller.willMove(toParent: self)
-                addChild(controller)
-                controller.didMove(toParent: self)
-            }
         }
 
         func setActivity() {
@@ -225,11 +415,65 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
             let openItem = OpenItem(kind: kind, userIndex: 0)
             set(userActivity: .contentActivity(with: [openItem], libraryId: viewModel.state.library.identifier, collectionId: Defaults.shared.selectedCollectionId).set(title: viewModel.state.title))
         }
+
+        func setupObserving() {
+            NotificationCenter.default.rx
+                .notification(UIApplication.willResignActiveNotification)
+                .observe(on: MainScheduler.instance)
+                .subscribe(onNext: { [weak self] _ in
+                    guard let self else { return }
+                    readAloudHandler?.confirmActiveHighlightSession()
+                })
+                .disposed(by: disposeBag)
+        }
+
+        func observeTraitChanges() {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance) { (controller: Self, _: UITraitCollection) in
+                controller.viewModel.process(action: .userInterfaceStyleChanged(controller.currentSystemUserInterfaceStyle))
+            }
+            registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (controller: Self, _: UITraitCollection) in
+                controller.readAloudHandler?.readAloudControlsShouldChange(isNavbarHidden: controller.isNavigationBarHidden)
+            }
+            registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (controller: Self, _: UITraitCollection) in
+                controller.updateSidebarLayout()
+            }
+        }
     }
 
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
+        refreshStandaloneToolbarStateIfNeeded()
         annotationToolbarHandler?.viewIsAppearing(editingEnabled: viewModel.state.library.metadataEditable)
+        updateContainerInsets(force: true)
+        applyNavigationBarButtons(windowSize: windowSize)
+        applySourceSidebarStateIfNeeded()
+
+        // Picks up changes another window made to the remembered state while this reader was covered. Reading mode keeps
+        // its own state. Applied before the toolbar handler lays out for this appearance.
+        func refreshStandaloneToolbarStateIfNeeded() {
+            guard sourceToolbarState == nil else { return }
+            let state = storedToolbarState
+            guard state != standaloneToolbarState else { return }
+            standaloneToolbarState = state
+            updateToolbarButtonSelection(isSelected: state.visible)
+            if !state.visible {
+                documentController?.disableAnnotationTools()
+            }
+        }
+    }
+
+    /// Opens the sidebar when the reader which opened reading mode had it open. Done once the navigation bar items
+    /// exist, because opening it also updates the sidebar button.
+    private func applySourceSidebarStateIfNeeded() {
+        guard let sourceContext, !didApplySourceSidebarState else { return }
+        didApplySourceSidebarState = true
+        guard sourceContext.isSidebarVisible != isSidebarVisible else { return }
+        toggleSidebar(animated: false)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        readAloudHandler?.confirmActiveHighlightSession()
     }
 
     deinit {
@@ -241,25 +485,34 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
 
-        guard let documentController else { return }
-
-        if documentController.view.frame.width < AnnotationToolbarHandler.minToolbarWidth && toolbarState.visible && toolbarState.position == .top {
-            closeAnnotationToolbar()
+        let layoutSize = view.bounds.size
+        let isSizeChange = lastLayoutSize != layoutSize
+        lastLayoutSize = layoutSize
+        if isSizeChange || !isChangingInterfaceVisibility || toolbarDefinesDocumentTop(for: toolbarState) {
+            updateContainerInsets()
         }
+
+        annotationToolbarHandler?.readerDidLayout()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
-        isCompactWidth = UIDevice.current.isCompactWidth(size: size)
-
         guard viewIfLoaded != nil else { return }
+
+        closeAnnotationToolbarIfSidebarOverlays(size: size)
+        applyNavigationBarButtons(windowSize: size)
 
         coordinator.animate(alongsideTransition: { [weak self] _ in
             guard let self else { return }
-            statusBarHeight = view.safeAreaInsets.top - (navigationController?.isNavigationBarHidden == true ? 0 : navigationBarHeight)
+            // View has its new size here.
+            updateSidebarLayout()
             annotationToolbarHandler?.viewWillTransitionToNewSize()
-        }, completion: nil)
+            updateContainerInsets(force: true)
+        }, completion: { [weak self] _ in
+            guard let self else { return }
+            updateContainerInsets(force: true)
+        })
     }
 
     override var prefersStatusBarHidden: Bool {
@@ -278,11 +531,22 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
         }
 
         if state.changes.contains(.activeTool) {
+            if state.activeTool != nil {
+                readAloudHandler?.confirmActiveHighlightSession()
+            }
             select(activeTool: state.activeTool)
         }
 
         if state.changes.contains(.appearance) {
-            updateInterface(to: state.settings)
+            updateInterface(to: state.settings.appearance)
+        }
+
+        if state.changes.contains(.settings) || state.changes.contains(.canZoomReset) {
+            settingsButton.menu = createSettingsMenu()
+        }
+
+        if state.changes.contains(.lastReadAloudPosition) {
+            readAloudHandler?.set(storedPosition: state.lastReadAloudPosition)
         }
 
         if state.changes.contains(.md5) {
@@ -295,8 +559,16 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
         if state.changes.contains(.library) {
             let hidden = !state.library.metadataEditable || !toolbarState.visible
             annotationToolbarHandler?.set(hidden: hidden, animated: true)
-            (toolbarButton.customView as? CheckboxButton)?.isSelected = toolbarState.visible
-            navigationItem.rightBarButtonItems = createRightBarButtonItems()
+            updateToolbarButtonSelection(isSelected: toolbarState.visible)
+            updateNavigationBarTrailingItems()
+            applyNavigationBarButtons(windowSize: windowSize)
+        }
+
+        if state.changes.contains(.pages) {
+            updatePageIndicator(from: state)
+            if let pageIndex = state.currentPage?.index {
+                sourceContext?.pageChanged(pageIndex)
+            }
         }
 
         if state.changes.contains(.popover) {
@@ -332,8 +604,11 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
         }
 
         func hidePopover() {
-            guard navigationController?.presentedViewController is AnnotationPopover ||
-                  (navigationController?.presentedViewController as? UINavigationController)?.topViewController is AnnotationPopover
+            // The popover is always wrapped in a navigation controller, whose root is the popover even when a sub-screen is pushed. Dismissing
+            // from the presenter also dismisses anything the popover itself has presented.
+            guard let presented = navigationController?.presentedViewController as? UINavigationController,
+                  !presented.isBeingDismissed,
+                  presented.viewControllers.first is AnnotationPopover
             else { return }
             navigationController?.dismiss(animated: true)
         }
@@ -354,16 +629,15 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
                 if state.changes.contains(.tags) {
                     viewModel.process(action: .setTags(key: key, tags: state.tags))
                 }
-                if state.changes.contains(.pageLabel) || state.changes.contains(.highlight) || state.changes.contains(.type) {
+                if state.changes.contains(.highlight) || state.changes.contains(.type) {
                     viewModel.process(action:
                         .updateAnnotationProperties(
                             key: key,
                             type: state.type,
                             color: state.color,
                             lineWidth: state.lineWidth,
-                            pageLabel: state.pageLabel,
-                            updateSubsequentLabels: state.updateSubsequentLabels,
-                            highlightText: state.highlightText
+                            highlightText: state.highlightText,
+                            highlightFont: state.highlightFont
                         )
                     )
                 }
@@ -372,53 +646,112 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController, Pare
         }
     }
 
-    // MARK: - Actions
+    private func updatePageIndicator(from state: HtmlEpubReaderState) {
+        if let page = state.currentPage, let pagesCount = state.pagesCount {
+            pageIndicatorLabel?.text = "\(page.index + 1) of \(pagesCount)"
+        }
+        setPageIndicator(navBarHidden: navigationController?.navigationBar.isHidden ?? false, animated: true)
+    }
 
-    private func updateInterface(to settings: HtmlEpubSettings) {
-        switch settings.appearance {
-        case .automatic:
-            navigationController?.overrideUserInterfaceStyle = .unspecified
+    private func applyPageIndicator(navBarHidden: Bool) {
+        guard let pageIndicator else { return }
+        let hasInfo = viewModel.state.currentPage != nil && viewModel.state.pagesCount != nil
+        let shouldShow = hasInfo && !navBarHidden
+        // The indicator floats above the document rather than shortening it, so only its visibility changes here.
+        pageIndicator.alpha = shouldShow ? 1 : 0
+    }
 
-        case .light, .sepia:
-            navigationController?.overrideUserInterfaceStyle = .light
-
-        case .dark:
-            navigationController?.overrideUserInterfaceStyle = .dark
+    private func setPageIndicator(navBarHidden: Bool, animated: Bool) {
+        if animated {
+            UIView.animate(withDuration: 0.15) { [weak self] in
+                self?.applyPageIndicator(navBarHidden: navBarHidden)
+                self?.view.layoutIfNeeded()
+            }
+        } else {
+            applyPageIndicator(navBarHidden: navBarHidden)
         }
     }
+
+    // MARK: - Actions
 
     private func toggleSidebar(animated: Bool) {
         toggleSidebar(animated: animated, sidebarButtonTag: NavigationBarButton.sidebar.rawValue)
+        sourceContext?.sidebarVisibilityChanged(isSidebarVisible)
     }
 
-    private func showSettings(sender: UIBarButtonItem) {
-        guard let viewModel = coordinatorDelegate?.showSettings(with: viewModel.state.settings, sender: sender) else { return }
-        viewModel.stateObservable
-            .observe(on: MainScheduler.instance)
-            .subscribe(onNext: { [weak self] state in
-                let settings = HtmlEpubSettings(appearance: state.appearance)
-                self?.viewModel.process(action: .setSettings(settings))
-            })
-            .disposed(by: disposeBag)
+    private func createSettingsMenu() -> UIMenu {
+        let sections = viewModel.state.settings.createMenuSections { [weak self] settings in
+            self?.set(settings: settings)
+        }
+        var resetZoomAttributes: UIMenuElement.Attributes = .keepsMenuPresented
+        if !viewModel.state.canZoomReset {
+            resetZoomAttributes.insert(.disabled)
+        }
+        let resetZoom = UIAction(title: L10n.Reader.Settings.Zoom.reset, image: UIImage(systemName: "arrow.left.and.right"), attributes: resetZoomAttributes) { [weak self] _ in
+            self?.viewModel.process(action: .resetZoom)
+        }
+        return ReaderSettingsMenu.createMenu(sections: sections, actions: [resetZoom])
+    }
+
+    private func set(settings: HtmlEpubSettings) {
+        if settings.appearance == .automatic {
+            viewModel.process(action: .userInterfaceStyleChanged(currentSystemUserInterfaceStyle))
+        }
+        viewModel.process(action: .setSettings(settings))
+        sourceContext?.appearanceChanged(settings.appearance)
     }
 
     private func close() {
-        navigationController?.presentingViewController?.dismiss(animated: true)
+        guard let sourceContext else {
+            navigationController?.presentingViewController?.dismiss(animated: true)
+            return
+        }
+        // Reading mode continues another reader, which is still open behind it. Closing the document means leaving
+        // both, while turning reading mode off (the reading mode button) returns to that reader.
+        sourceContext.close()
     }
 
-    private func createRightBarButtonItems() -> [UIBarButtonItem] {
-        var buttons = [settingsButton, searchButton]
-        if viewModel.state.library.metadataEditable {
-            buttons.append(toolbarButton)
+    private func currentContainerInsets(forToolbarState state: AnnotationToolbarHandler.State? = nil) -> NSDirectionalEdgeInsets {
+        let state = state ?? toolbarState
+        let top: CGFloat
+        if toolbarDefinesDocumentTop(for: state), let annotationToolbarHandler {
+            top = annotationToolbarHandler.documentTopOffset(for: state)
+        } else {
+            top = isNavigationBarHidden ? 0 : view.safeAreaInsets.top
         }
-        return buttons
+        return NSDirectionalEdgeInsets(top: top, leading: 0, bottom: 0, trailing: 0)
+    }
+
+    /// Whether the toolbar handler places the document's top edge. Top and Pinned do, in either orientation.
+    private func toolbarDefinesDocumentTop(for state: AnnotationToolbarHandler.State) -> Bool {
+        return state.visible && viewModel.state.library.metadataEditable && (state.position == .top || state.position == .pinned)
+    }
+
+    private func updateContainerInsets(forToolbarState state: AnnotationToolbarHandler.State? = nil, force: Bool = false) {
+        let insets = currentContainerInsets(forToolbarState: state)
+        guard force || (insets != lastContainerInsets) else { return }
+
+        lastContainerInsets = insets
+        speechHighlighterTopConstraint?.constant = insets.top + ReadAloudHighlighterOverlayView.topSpacing
+        documentController?.containerInsets = insets
+    }
+
+    /// Places Annotate before Search and Settings in the trailing section.
+    private func updateNavigationBarTrailingItems() {
+        navigationBarOverflowItems = [searchButton, settingsButton]
+        navigationBarTrailingFixedItems = viewModel.state.library.metadataEditable ? [toolbarButton] : []
     }
 }
 
 extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
+    func verticalToolbarBottomLimit(for position: AnnotationToolbarHandler.State.Position) -> CGFloat {
+        let documentBottom = documentController?.view.frame.maxY ?? view.bounds.maxY
+        return min(documentBottom, view.bounds.maxY - view.safeAreaInsets.bottom)
+    }
+
     var additionalToolbarInsets: NSDirectionalEdgeInsets {
         let leading = isSidebarVisible ? (documentControllerLeft?.constant ?? 0) : 0
-        return NSDirectionalEdgeInsets(top: documentControllerTop.constant, leading: leading, bottom: 0, trailing: 0)
+        return NSDirectionalEdgeInsets(top: 0, leading: leading, bottom: 0, trailing: 0)
     }
 
     var isNavigationBarHidden: Bool {
@@ -438,12 +771,13 @@ extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
     }
 
     func hideSidebarIfNeeded(forPosition position: AnnotationToolbarHandler.State.Position, isToolbarSmallerThanMinWidth: Bool, animated: Bool) {
-        guard isSidebarVisible && (position == .pinned || (position == .top && isToolbarSmallerThanMinWidth)) else { return }
+        guard shouldHideSidebar(forToolbarPosition: position, isToolbarSmallerThanMinWidth: isToolbarSmallerThanMinWidth) else { return }
         toggleSidebar(animated: animated)
     }
 
     func setNavigationBar(hidden: Bool, animated: Bool) {
         navigationController?.setNavigationBarHidden(hidden, animated: animated)
+        setPageIndicator(navBarHidden: hidden, animated: animated)
     }
 
     func setNavigationBar(alpha: CGFloat) {
@@ -452,26 +786,18 @@ extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
 
     func setDocumentInterface(hidden: Bool) {
     }
+    
+    func annotationToolbarWillChange(state: AnnotationToolbarHandler.State, statusBarVisible: Bool) {
+        readAloudHandler?.readAloudControlsShouldChange(isNavbarHidden: !statusBarVisible || (state.visible && state.position == .pinned))
+        updateContainerInsets(forToolbarState: state)
+    }
 
     func topDidChange(forToolbarState state: AnnotationToolbarHandler.State) {
-        guard let annotationToolbarHandler, let annotationToolbarController else { return }
-        let (statusBarOffset, _, totalOffset) = annotationToolbarHandler.topOffsets(statusBarVisible: statusBarVisible)
-
-        if !state.visible {
-            documentControllerTop.constant = totalOffset
+        documentControllerTop.constant = 0
+        if isChangingInterfaceVisibility && !toolbarDefinesDocumentTop(for: state) {
             return
         }
-
-        switch state.position {
-        case .pinned:
-            documentControllerTop.constant = statusBarOffset + annotationToolbarController.size
-
-        case .top:
-            documentControllerTop.constant = totalOffset + annotationToolbarController.size
-
-        case .trailing, .leading:
-            documentControllerTop.constant = totalOffset
-        }
+        updateContainerInsets(forToolbarState: state)
     }
 
     func updateStatusBar() {
@@ -481,20 +807,12 @@ extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
 }
 
 extension HtmlEpubReaderViewController: AnnotationToolbarDelegate {
-    var rotation: AnnotationToolbarViewController.Rotation {
-        return .horizontal
-    }
-
     var canUndo: Bool {
         return false
     }
 
     var canRedo: Bool {
         return false
-    }
-
-    var maxAvailableToolbarSize: CGFloat {
-        return view.frame.width
     }
 
     func toggle(tool: AnnotationTool, options: AnnotationToolOptions) {
@@ -525,26 +843,59 @@ extension HtmlEpubReaderViewController: AnnotationToolbarDelegate {
 
 extension HtmlEpubReaderViewController: UIPopoverPresentationControllerDelegate {
     func popoverPresentationControllerDidDismissPopover(_ popoverPresentationController: UIPopoverPresentationController) {
-        viewModel.process(action: .deselectSelectedAnnotation)
+        viewModel.process(action: .annotationPopoverDismissed)
     }
 }
 
 extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
+    var isReadAloudAvailable: Bool {
+        readAloudHandler != nil
+    }
+
+    func documentContentInitialized(didSucceed: Bool) {
+        readingModeHandler?.documentContentInitialized(didSucceed: didSucceed)
+        guard didSucceed, let sourceContext else { return }
+        guard let handOff = sourceContext.readAloudHandOff else {
+            // Standalone reading mode opens at the page of the source reader. The selected annotation is scrolled to from there, so that the page
+            // stays when the annotation isn't in the structured text.
+            viewModel.process(action: .focusSelectedAnnotationInDocument)
+            return
+        }
+        // The structured text is displayed, so the sentence can be looked up in it and read on from there. The view stays at the page of the source
+        // reader, which follows read aloud, instead of moving to the selected annotation, because read aloud continues where it was.
+        readAloudHandler?.continueHandedOffSession(handOff)
+    }
+
     func show(url: URL) {
         coordinatorDelegate?.show(url: url)
     }
 
+    func startReadAloudFromSelection(sourcePosition: ReaderSourcePosition?) {
+        guard let readAloudHandler else { return }
+        if let sourcePosition {
+            readAloudHandler.speechManager.start(.readerSelection(sourcePosition))
+        } else {
+            readAloudHandler.startOrResumeSpeech()
+        }
+    }
+
+    func setReaderBackground(color: UIColor) {
+        view.backgroundColor = color
+    }
+
     func toggleInterfaceVisibility() {
-        let isHidden = !(navigationController?.navigationBar.isHidden ?? false)
         let shouldChangeNavigationBarVisibility = !toolbarState.visible || toolbarState.position != .pinned
+        let isHidden = shouldChangeNavigationBarVisibility ? !isNavigationBarHidden : statusBarVisible
 
         if !isHidden && shouldChangeNavigationBarVisibility && navigationController?.navigationBar.isHidden == true {
             navigationController?.setNavigationBarHidden(false, animated: false)
             navigationController?.navigationBar.alpha = 0
         }
 
+        isChangingInterfaceVisibility = true
         statusBarVisible = !isHidden
         annotationToolbarHandler?.interfaceVisibilityDidChange()
+        updateContainerInsets(force: true)
 
         UIView.animate(withDuration: 0.15, animations: { [weak self] in
             guard let self else { return }
@@ -554,12 +905,60 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
                 navigationController?.navigationBar.alpha = isHidden ? 0 : 1
                 navigationController?.setNavigationBarHidden(isHidden, animated: false)
             }
+            applyPageIndicator(navBarHidden: isHidden)
+            view.layoutIfNeeded()
             annotationToolbarHandler?.interfaceVisibilityDidChange()
+            updateContainerInsets(force: true)
+        }, completion: { [weak self] _ in
+            guard let self else { return }
+            isChangingInterfaceVisibility = false
+            updateContainerInsets(force: true)
         })
 
         if isHidden && isSidebarVisible {
             toggleSidebar(animated: true)
         }
+
+        if shouldChangeNavigationBarVisibility {
+            readAloudHandler?.readAloudControlsShouldChange(isNavbarHidden: isHidden)
+        }
+    }
+}
+
+extension HtmlEpubReaderViewController: ParentWithSidebarController {
+    func initializeSidebarIfNeeded() {
+        guard sidebarController == nil, let documentController else { return }
+        let sidebarController = HtmlEpubSidebarViewController(viewModel: viewModel)
+        sidebarController.parentDelegate = self
+        sidebarController.coordinatorDelegate = coordinatorDelegate
+        sidebarController.view.translatesAutoresizingMaskIntoConstraints = false
+
+        let separator = UIView()
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        separator.backgroundColor = Asset.Colors.annotationSidebarBorderColor.color
+
+        add(controller: sidebarController)
+        // Keep the annotation toolbar and its drag previews above the sidebar, as in the PDF reader.
+        view.insertSubview(sidebarController.view, aboveSubview: documentController.view)
+        view.insertSubview(separator, aboveSubview: sidebarController.view)
+
+        let sidebarLeftConstraint = sidebarController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -sidebarWidth)
+        let sidebarWidthConstraint = sidebarController.view.widthAnchor.constraint(equalToConstant: sidebarWidth)
+        NSLayoutConstraint.activate([
+            sidebarController.view.topAnchor.constraint(equalTo: view.topAnchor),
+            sidebarController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            sidebarWidthConstraint,
+            sidebarLeftConstraint,
+            separator.widthAnchor.constraint(equalToConstant: PDFReaderLayout.separatorWidth),
+            separator.trailingAnchor.constraint(equalTo: sidebarController.view.trailingAnchor),
+            separator.topAnchor.constraint(equalTo: view.topAnchor),
+            separator.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+
+        self.sidebarController = sidebarController
+        sidebarControllerLeft = sidebarLeftConstraint
+        sidebarControllerWidth = sidebarWidthConstraint
+        view.layoutIfNeeded()
     }
 }
 
@@ -594,5 +993,203 @@ extension HtmlEpubReaderViewController: HtmlEpubSidebarDelegate {
         if isSidebarVisible && sidebarController?.view.frame.width == view.frame.width {
             toggleSidebar(animated: true)
         }
+    }
+}
+
+extension HtmlEpubReaderViewController: SpeechManagerDelegate {
+    var documentTitle: String? {
+        return viewModel.state.title
+    }
+
+    var documentFile: FileData? {
+        return viewModel.state.documentFile as? FileData
+    }
+
+    var documentSidecarFile: FileData? {
+        // `documentFile` is a temporary copy deleted when the reader closes, so derived data is stored next to the attachment.
+        return viewModel.state.originalFile as? FileData
+    }
+
+    var documentPassword: String? {
+        // HTML/EPUB documents are never locked/encrypted. The source document of standalone reading mode (a PDF) can be.
+        return sourceContext?.documentPassword
+    }
+
+    // Read-aloud treats the whole HTML/EPUB document as a single structured-document-text page (index 0): its content
+    // has no page geometry (DomAnchor), so all read-aloud paragraphs live on page 0. The reader's reflowable view pages
+    // don't map to SDT pages, so these report the single page 0 (playback starts at the document beginning; page-follow
+    // is not supported — see `moved(to:from:)`).
+    func getCurrentPageIndex() -> Int {
+        return 0
+    }
+
+    func getNextPageIndex(from currentPageIndex: Int) -> Int? {
+        return nil
+    }
+
+    func getPreviousPageIndex(from currentPageIndex: Int) -> Int? {
+        return nil
+    }
+
+    func pageIndex(forStructuredDocumentTextPage page: Int) -> Int? {
+        return page == 0 ? 0 : nil
+    }
+
+    func structuredDocumentTextPage(forPageIndex pageIndex: Int) -> Int? {
+        return pageIndex == 0 ? 0 : nil
+    }
+
+    func moved(to pageIndex: Int, from previousPageIndex: Int) {
+        // Visual page-follow during playback is not yet supported for HTML/EPUB (there is no structured-document-text
+        // page → reader-location mapping). No-op for now; audio playback still advances through the whole document.
+    }
+
+    func focusPage(_ pageIndex: Int) {
+        // See `moved(to:from:)`. No-op for now.
+    }
+
+    var readAloudUsesSDTSegments: Bool {
+        return true
+    }
+
+    func readAloudLoaded(sdtPackData: Data, packVersion: Int, schemaMajorVersion: Int) {
+        guard let documentController else {
+            DDLogError("HtmlEpubReaderViewController: can't hand SDT pack to reader, document controller missing")
+            return
+        }
+        // Segments and positions are built and mapped natively from the same pack (`SDTReadAloudSegments`,
+        // `SDTPositionMapper`), but the reader needs it too, to spotlight the text being read and to create annotations.
+        documentController.setSDTPack(bytes: sdtPackData, packVersion: packVersion, schemaMajorVersion: schemaMajorVersion)
+    }
+
+    func readAloudVisibleStartBlockIndex(completion: @escaping (Int?) -> Void) {
+        guard let documentController else {
+            completion(nil)
+            return
+        }
+        documentController.getReadAloudStartBlockIndex(completion: completion)
+    }
+
+    func readAloudHighlightChanged(position: ReadAloudPosition, pageIndex: Int) {
+        // Spotlight the currently-spoken segment in the web view via its reader SDT position.
+        guard case .htmlEpub(let sdtStart, let sdtEnd) = position else { return }
+        readAloudSpotlight = (sdtStart, sdtEnd)
+        documentController?.setReadAloudSpotlight(sdtStart: sdtStart, sdtEnd: sdtEnd)
+    }
+
+    func annotationPreviewChanged(position: ReadAloudPosition, pageIndex: Int, tool: AnnotationTool, color: String) {
+        // Render/resize/restyle the preview annotation in the document. It's stored in the database when the session is confirmed.
+        guard case .htmlEpub(let sdtStart, let sdtEnd) = position else { return }
+        documentController?.setReadAloudAnnotation(type: tool, color: color, sdtStart: sdtStart, sdtEnd: sdtEnd)
+    }
+
+    func createAnnotation(ofType tool: AnnotationTool, color: String, position: ReadAloudPosition, onPage pageIndex: Int) {
+        // Confirmed highlight session: store the preview annotation reported by the document (single DB write).
+        documentController?.endReadAloudAnnotationSession(store: true)
+    }
+
+    func clearAnnotationPreview() {
+        // Session ended. This is also called right after `createAnnotation` when the session was confirmed, in which case the session is already ended and nothing is discarded.
+        documentController?.endReadAloudAnnotationSession(store: false)
+    }
+}
+
+extension HtmlEpubReaderViewController: ReadAloudViewDelegate {
+    func presentReadAloudOnboarding(language: String?, detectedLanguage: String, completion: @escaping (SpeechVoice?) -> Void) {
+        coordinatorDelegate?.showReadAloudOnboarding(
+            from: self,
+            language: language,
+            detectedLanguage: detectedLanguage,
+            userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
+            completion: completion
+        )
+    }
+
+    func presentReadAloudVoicePicker(currentVoice: SpeechVoice, language: String?, detectedLanguage: String, selectionChanged: @escaping (ReadAloudVoiceChange) -> Void) {
+        coordinatorDelegate?.showVoicePicker(
+            for: currentVoice,
+            language: language,
+            detectedLanguage: detectedLanguage,
+            userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
+            selectionChanged: selectionChanged
+        )
+    }
+
+    func presentReadAloudAddMoreTime() {
+        coordinatorDelegate?.showReadAloudAddMoreTime(from: self)
+    }
+
+    func addReadAloudControlsViewToAnnotationToolbar(view: AnnotationToolbarLeadingView) {
+        annotationToolbarHandler?.setLeadingView(view: view)
+    }
+
+    func removeReadAloudControlsViewFromAnnotationToolbar() {
+        annotationToolbarHandler?.setLeadingView(view: nil)
+    }
+
+    func clearSpeechHighlight() {
+        // Clear the read-aloud spotlight when playback stops.
+        readAloudSpotlight = nil
+        documentController?.clearReadAloudSpotlight()
+    }
+
+    func showSpeechHighlighterOverlay(_ overlay: ReadAloudHighlighterOverlayView, isCompact: Bool, speechControlsView: UIView?, animated: Bool) {
+        view.addSubview(overlay)
+        setupConstraints()
+        if !animated {
+            view.layoutIfNeeded()
+        } else {
+            overlay.setContentVisible(false)
+            view.layoutIfNeeded()
+            UIView.animate(withDuration: 0.15, delay: 0, options: .curveEaseOut) {
+                overlay.setContentVisible(true)
+            }
+        }
+
+        func setupConstraints() {
+            if isCompact {
+                let bottomAnchor: NSLayoutYAxisAnchor
+                if let speechControlsView, speechControlsView.superview != nil {
+                    bottomAnchor = speechControlsView.topAnchor
+                } else {
+                    bottomAnchor = view.safeAreaLayoutGuide.bottomAnchor
+                }
+                // The document leaves out the sidebar, and its safe area leaves out side navigation.
+                let visibleArea = (documentController?.view ?? view).safeAreaLayoutGuide
+                NSLayoutConstraint.activate([
+                    overlay.leadingAnchor.constraint(equalTo: visibleArea.leadingAnchor, constant: 16),
+                    overlay.trailingAnchor.constraint(equalTo: visibleArea.trailingAnchor, constant: -16),
+                    overlay.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
+                ])
+            } else {
+                let topConstraint = overlay.topAnchor.constraint(equalTo: view.topAnchor, constant: containerTopInset + ReadAloudHighlighterOverlayView.topSpacing)
+                speechHighlighterTopConstraint = topConstraint
+                let minimumWidth = overlay.widthAnchor.constraint(greaterThanOrEqualToConstant: 320)
+                // The document next to the sidebar can be narrower.
+                minimumWidth.priority = .defaultHigh
+                NSLayoutConstraint.activate([
+                    topConstraint,
+                    overlay.centerXAnchor.constraint(equalTo: documentController?.view.centerXAnchor ?? view.centerXAnchor),
+                    minimumWidth,
+                    overlay.widthAnchor.constraint(lessThanOrEqualTo: (documentController?.view ?? view).widthAnchor, constant: -32),
+                    overlay.widthAnchor.constraint(lessThanOrEqualToConstant: 500)
+                ])
+            }
+        }
+    }
+
+    func hideSpeechHighlighterOverlay(_ overlay: ReadAloudHighlighterOverlayView) {
+        speechHighlighterTopConstraint = nil
+        UIView.animate(withDuration: 0.15, delay: 0, options: .curveEaseIn, animations: {
+            overlay.setContentVisible(false)
+        }, completion: { _ in
+            overlay.removeFromSuperview()
+        })
+    }
+
+    func updateSpeechHighlightStyle(tool: AnnotationTool, color: String) {
+        // Re-style the preview annotation (same range, new tool/color) mid-session.
+        guard let sdt = readAloudHandler?.speechManager.currentHighlightSDTRange else { return }
+        documentController?.setReadAloudAnnotation(type: tool, color: color, sdtStart: sdt.start, sdtEnd: sdt.end)
     }
 }
