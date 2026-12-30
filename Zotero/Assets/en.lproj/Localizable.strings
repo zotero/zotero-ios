@@ -651,3 +651,6 @@
 "carplay.processing_failed" = "Couldn't prepare the document for reading aloud.";
 "carplay.out_of_credits" = "You've run out of read aloud time.";
 "carplay.voice_settings" = "Voice Settings";
+
+"app_intents.error.logged_out" = "Log in to Zotero to use your library.";
+"app_intents.error.device_locked" = "Unlock your device to use your Zotero library.";

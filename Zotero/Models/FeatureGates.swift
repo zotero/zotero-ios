@@ -19,6 +19,8 @@ struct FeatureGates: OptionSet {
     static let speech = FeatureGates(rawValue: 1 << 3)
     static let documentWorkerDebugging = FeatureGates(rawValue: 1 << 4)
     static let readingMode = FeatureGates(rawValue: 1 << 5)
+    /// App intents are declared under `#if`, since the system reads them from metadata extracted at build time.
+    static let appIntents = FeatureGates(rawValue: 1 << 6)
 
     static var enabled: FeatureGates {
         var gates: FeatureGates = []
@@ -30,6 +32,7 @@ struct FeatureGates: OptionSet {
         gates.insert(.speech)
         gates.insert(.documentWorkerDebugging)
         gates.insert(.readingMode)
+        gates.insert(.appIntents)
 #else
 #if FEATURE_GATE_DOCUMENT_WORKER
         gates.insert(.documentWorker)
@@ -57,6 +60,10 @@ struct FeatureGates: OptionSet {
         gates.insert(.readingMode)
         // Reading mode renders the structured document text, which the document worker extracts.
         gates.insert(.documentWorker)
+#endif
+
+#if FEATURE_GATE_APP_INTENTS
+        gates.insert(.appIntents)
 #endif
 #endif
 
