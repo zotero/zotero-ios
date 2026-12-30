@@ -1461,6 +1461,8 @@
 		A1D7E0000000000000000001 /* DebugLibraryStatusIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000002 /* DebugLibraryStatusIntent.swift */; };
 		A1D7E0000000000000000003 /* IntentSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000004 /* IntentSession.swift */; };
 		A1D7E0000000000000000005 /* LibraryObjectIdentifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000006 /* LibraryObjectIdentifier.swift */; };
+		A1D7E0000000000000000011 /* ZoteroCollectionEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000012 /* ZoteroCollectionEntity.swift */; };
+		A1D7E0000000000000000013 /* ZoteroTagEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000014 /* ZoteroTagEntity.swift */; };
 		A1D7E0000000000000000009 /* ZoteroItemEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000000A /* ZoteroItemEntity.swift */; };
 		A1D7E000000000000000000B /* ZoteroItemQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000000C /* ZoteroItemQuery.swift */; };
 		A1D7E000000000000000000D /* ZoteroItemTypeEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000000E /* ZoteroItemTypeEntity.swift */; };
@@ -2821,6 +2823,8 @@
 		A1D7E0000000000000000002 /* DebugLibraryStatusIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLibraryStatusIntent.swift; sourceTree = "<group>"; };
 		A1D7E0000000000000000004 /* IntentSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentSession.swift; sourceTree = "<group>"; };
 		A1D7E0000000000000000006 /* LibraryObjectIdentifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryObjectIdentifier.swift; sourceTree = "<group>"; };
+		A1D7E0000000000000000012 /* ZoteroCollectionEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroCollectionEntity.swift; sourceTree = "<group>"; };
+		A1D7E0000000000000000014 /* ZoteroTagEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroTagEntity.swift; sourceTree = "<group>"; };
 		A1D7E000000000000000000A /* ZoteroItemEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroItemEntity.swift; sourceTree = "<group>"; };
 		A1D7E000000000000000000C /* ZoteroItemQuery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroItemQuery.swift; sourceTree = "<group>"; };
 		A1D7E000000000000000000E /* ZoteroItemTypeEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroItemTypeEntity.swift; sourceTree = "<group>"; };
@@ -5263,6 +5267,8 @@
 				A1D7E0000000000000000002 /* DebugLibraryStatusIntent.swift */,
 				A1D7E0000000000000000004 /* IntentSession.swift */,
 				A1D7E0000000000000000006 /* LibraryObjectIdentifier.swift */,
+				A1D7E0000000000000000012 /* ZoteroCollectionEntity.swift */,
+				A1D7E0000000000000000014 /* ZoteroTagEntity.swift */,
 				A1D7E000000000000000000A /* ZoteroItemEntity.swift */,
 				A1D7E000000000000000000C /* ZoteroItemQuery.swift */,
 				A1D7E000000000000000000E /* ZoteroItemTypeEntity.swift */,
@@ -6741,6 +6747,8 @@
 				A1D7E0000000000000000001 /* DebugLibraryStatusIntent.swift in Sources */,
 				A1D7E0000000000000000003 /* IntentSession.swift in Sources */,
 				A1D7E0000000000000000005 /* LibraryObjectIdentifier.swift in Sources */,
+				A1D7E0000000000000000011 /* ZoteroCollectionEntity.swift in Sources */,
+				A1D7E0000000000000000013 /* ZoteroTagEntity.swift in Sources */,
 				A1D7E0000000000000000009 /* ZoteroItemEntity.swift in Sources */,
 				A1D7E000000000000000000B /* ZoteroItemQuery.swift in Sources */,
 				A1D7E000000000000000000D /* ZoteroItemTypeEntity.swift in Sources */,

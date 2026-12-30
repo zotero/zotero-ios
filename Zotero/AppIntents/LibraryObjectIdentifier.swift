@@ -32,7 +32,9 @@ extension LibraryObjectIdentifier: LosslessStringConvertible {
     }
 
     init?(_ description: String) {
-        let parts = description.split(separator: Self.separator, omittingEmptySubsequences: false).map(String.init)
+        // Key is the rest of the string, since names of tags can contain the separator.
+        let isGroup = description.hasPrefix("\(Self.groupPrefix)\(Self.separator)")
+        let parts = description.split(separator: Self.separator, maxSplits: isGroup ? 2 : 1, omittingEmptySubsequences: false).map(String.init)
         guard let key = parts.last, !key.isEmpty else { return nil }
 
         switch (parts.first, parts.count) {

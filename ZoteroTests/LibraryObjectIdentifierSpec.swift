@@ -28,8 +28,15 @@ final class LibraryObjectIdentifierSpec: QuickSpec {
                 }
             }
 
+            it("keeps separators in key") {
+                for libraryId in [LibraryIdentifier.custom(.myLibrary), .group(123)] {
+                    let identifier = LibraryObjectIdentifier(libraryId: libraryId, key: "topic: a:b")
+                    expect(LibraryObjectIdentifier.entityIdentifier(for: identifier.entityIdentifierString)).to(equal(identifier))
+                }
+            }
+
             it("rejects malformed strings") {
-                let malformed = ["", "ABCD2345", "myLibrary", "myLibrary:", "myLibrary:1:ABCD2345", "g:ABCD2345", "g::ABCD2345", "g:abc:ABCD2345", "g:0:ABCD2345", "g:123:", "x:ABCD2345"]
+                let malformed = ["", "ABCD2345", "myLibrary", "myLibrary:", "g:ABCD2345", "g::ABCD2345", "g:abc:ABCD2345", "g:0:ABCD2345", "g:123:", "x:ABCD2345"]
                 for string in malformed {
                     expect(LibraryObjectIdentifier.entityIdentifier(for: string)).to(beNil(), description: string)
                 }

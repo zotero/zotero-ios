@@ -45,7 +45,9 @@ struct ZoteroItemEntity: AppEntity {
     @Property(title: "app_intents.item.item_type")
     var itemType: ZoteroItemTypeEntity
     @Property(title: "app_intents.item.tags")
-    var tags: [String]
+    var tags: [ZoteroTagEntity]
+    @Property(title: "app_intents.item.collections")
+    var collections: [ZoteroCollectionEntity]
     @Property(title: "app_intents.item.downloaded")
     var isDownloaded: Bool
     @Property(title: "app_intents.item.date_added")
@@ -57,7 +59,7 @@ struct ZoteroItemEntity: AppEntity {
         return label.displayRepresentation
     }
 
-    init(item: RItem) {
+    init(item: RItem, collections: [String: ZoteroCollectionEntity]) {
         id = LibraryObjectIdentifier(libraryId: .custom(.myLibrary), key: item.key)
         label = Label(item: item)
         title = label.title
@@ -66,7 +68,8 @@ struct ZoteroItemEntity: AppEntity {
         })
         year = item.hasParsedYear ? item.parsedYear : nil
         itemType = ZoteroItemTypeEntity(id: item.rawType, name: item.localizedType)
-        tags = item.tags.compactMap({ $0.tag?.name }).sorted()
+        tags = item.tags.compactMap({ $0.tag?.name }).sorted().map(ZoteroTagEntity.init)
+        self.collections = item.collections.sorted(byKeyPath: "sortName").compactMap({ collections[$0.key] })
         isDownloaded = item.fileDownloaded || item.children.contains(where: { $0.fileDownloaded })
         dateAdded = item.dateAdded
         dateModified = item.dateModified

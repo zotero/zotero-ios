@@ -12,6 +12,12 @@ import AppIntents
 import Foundation
 
 struct ZoteroItemQuery: EntityQuery {
+    enum Filter {
+        case predicate(NSPredicate)
+        /// Needs database to find subcollections.
+        case collection(key: String)
+    }
+
     /// Large libraries have tens of thousands of items, which can't be all turned into entities.
     static let maxCount = 1000
     private static let suggestionCount = 20
@@ -20,7 +26,8 @@ struct ZoteroItemQuery: EntityQuery {
 
     func entities(for identifiers: [LibraryObjectIdentifier]) async throws -> [ZoteroItemEntity] {
         return try await session.read { coordinator in
-            let entities = try Self.items(for: identifiers, transform: ZoteroItemEntity.init, in: coordinator)
+            let collections = try Self.collections(in: coordinator)
+            let entities = try Self.items(for: identifiers, transform: { ZoteroItemEntity(item: $0, collections: collections) }, in: coordinator)
             return identifiers.compactMap({ entities[$0] })
         }
     }
@@ -50,37 +57,40 @@ extension ZoteroItemQuery: EntityStringQuery {
 extension ZoteroItemQuery: EntityPropertyQuery {
     static let properties = QueryProperties {
         Property(\ZoteroItemEntity.$title) {
-            ContainsComparator { NSPredicate.itemTitle(contains: $0) }
-            EqualToComparator { NSPredicate.itemTitle(equalTo: $0) }
+            ContainsComparator { .predicate(.itemTitle(contains: $0)) }
+            EqualToComparator { .predicate(.itemTitle(equalTo: $0)) }
         }
         Property(\ZoteroItemEntity.$creators) {
-            ContainsComparator { NSPredicate.itemCreator(matching: $0) }
+            ContainsComparator { .predicate(.itemCreator(matching: $0)) }
         }
         Property(\ZoteroItemEntity.$year) {
-            EqualToComparator { NSPredicate.itemYear($0) }
-            GreaterThanOrEqualToComparator { NSPredicate.itemYear(from: $0, to: nil) }
-            LessThanOrEqualToComparator { NSPredicate.itemYear(from: nil, to: $0) }
-            IsBetweenComparator { NSPredicate.itemYear(from: $0, to: $1) }
+            EqualToComparator { .predicate(.itemYear($0)) }
+            GreaterThanOrEqualToComparator { .predicate(.itemYear(from: $0, to: nil)) }
+            LessThanOrEqualToComparator { .predicate(.itemYear(from: nil, to: $0)) }
+            IsBetweenComparator { .predicate(.itemYear(from: $0, to: $1)) }
         }
         Property(\ZoteroItemEntity.$itemType) {
-            EqualToComparator { NSPredicate.item(type: $0.id) }
-            NotEqualToComparator { NSPredicate.item(notTypeIn: [$0.id]) }
+            EqualToComparator { .predicate(.item(type: $0.id)) }
+            NotEqualToComparator { .predicate(.item(notTypeIn: [$0.id])) }
         }
         Property(\ZoteroItemEntity.$tags) {
-            ContainsComparator { NSPredicate.itemTag(named: $0) }
+            ContainsComparator { .predicate(.itemTag(named: $0.name)) }
+        }
+        Property(\ZoteroItemEntity.$collections) {
+            ContainsComparator { .collection(key: $0.id.key) }
         }
         Property(\ZoteroItemEntity.$isDownloaded) {
-            EqualToComparator { $0 ? NSPredicate.itemHasDownloadedFile : NSCompoundPredicate(notPredicateWithSubpredicate: .itemHasDownloadedFile) }
+            EqualToComparator { .predicate($0 ? .itemHasDownloadedFile : NSCompoundPredicate(notPredicateWithSubpredicate: .itemHasDownloadedFile)) }
         }
         Property(\ZoteroItemEntity.$dateAdded) {
-            LessThanComparator { NSPredicate(format: "dateAdded < %@", $0 as NSDate) }
-            GreaterThanComparator { NSPredicate(format: "dateAdded > %@", $0 as NSDate) }
-            IsBetweenComparator { NSPredicate(format: "dateAdded >= %@ and dateAdded <= %@", $0 as NSDate, $1 as NSDate) }
+            LessThanComparator { .predicate(NSPredicate(format: "dateAdded < %@", $0 as NSDate)) }
+            GreaterThanComparator { .predicate(NSPredicate(format: "dateAdded > %@", $0 as NSDate)) }
+            IsBetweenComparator { .predicate(NSPredicate(format: "dateAdded >= %@ and dateAdded <= %@", $0 as NSDate, $1 as NSDate)) }
         }
         Property(\ZoteroItemEntity.$dateModified) {
-            LessThanComparator { NSPredicate(format: "dateModified < %@", $0 as NSDate) }
-            GreaterThanComparator { NSPredicate(format: "dateModified > %@", $0 as NSDate) }
-            IsBetweenComparator { NSPredicate(format: "dateModified >= %@ and dateModified <= %@", $0 as NSDate, $1 as NSDate) }
+            LessThanComparator { .predicate(NSPredicate(format: "dateModified < %@", $0 as NSDate)) }
+            GreaterThanComparator { .predicate(NSPredicate(format: "dateModified > %@", $0 as NSDate)) }
+            IsBetweenComparator { .predicate(NSPredicate(format: "dateModified >= %@ and dateModified <= %@", $0 as NSDate, $1 as NSDate)) }
         }
     }
 
@@ -98,16 +108,11 @@ extension ZoteroItemQuery: EntityPropertyQuery {
         return IntentDescription("app_intents.find_items.description", resultValueName: "app_intents.find_items.result")
     }
 
-    func entities(matching comparators: [NSPredicate], mode: ComparatorMode, sortedBy: [Sort<ZoteroItemEntity>], limit: Int?) async throws -> [ZoteroItemEntity] {
-        nonisolated(unsafe) let predicate: NSPredicate?
-        if comparators.isEmpty {
-            predicate = nil
-        } else {
-            predicate = NSCompoundPredicate(type: mode == .and ? .and : .or, subpredicates: comparators)
-        }
+    func entities(matching comparators: [Filter], mode: ComparatorMode, sortedBy: [Sort<ZoteroItemEntity>], limit: Int?) async throws -> [ZoteroItemEntity] {
+        nonisolated(unsafe) let filters = comparators
         let sortType = sortedBy.first.flatMap(Self.sortType) ?? .default
         return try await session.read { coordinator in
-            return try Self.items(predicate: predicate, sortType: sortType, limit: limit, in: coordinator)
+            return try Self.items(filters: filters, matchAll: mode == .and, sortType: sortType, limit: limit, in: coordinator)
         }
     }
 
@@ -142,7 +147,8 @@ extension ZoteroItemQuery: EntityPropertyQuery {
 extension ZoteroItemQuery {
     static func items(
         searchText: String = "",
-        predicate: NSPredicate? = nil,
+        filters: [Filter] = [],
+        matchAll: Bool = true,
         sortType: ItemsSortType = .default,
         limit: Int? = nil,
         in coordinator: DbCoordinator
@@ -150,10 +156,28 @@ extension ZoteroItemQuery {
         let searchComponents = searchText.split(whereSeparator: \.isWhitespace).map(String.init)
         let request = ReadItemsDbRequest(collectionId: .custom(.all), libraryId: .custom(.myLibrary), sortType: sortType, searchTextComponents: searchComponents)
         var results = try coordinator.perform(request: request)
-        if let predicate {
-            results = results.filter(predicate)
+        if !filters.isEmpty {
+            let predicates = try filters.map({ try predicate(for: $0, in: coordinator) })
+            results = results.filter(NSCompoundPredicate(type: matchAll ? .and : .or, subpredicates: predicates))
         }
-        return results.prefix(max(0, min(limit ?? maxCount, maxCount))).map(ZoteroItemEntity.init)
+        let collections = try collections(in: coordinator)
+        return results.prefix(max(0, min(limit ?? maxCount, maxCount))).map({ ZoteroItemEntity(item: $0, collections: collections) })
+    }
+
+    private static func predicate(for filter: Filter, in coordinator: DbCoordinator) throws -> NSPredicate {
+        switch filter {
+        case .predicate(let predicate):
+            return predicate
+
+        case .collection(let key):
+            let libraryId = LibraryIdentifier.custom(.myLibrary)
+            let keys = try coordinator.perform(request: ReadDisplayedCollectionKeysDbRequest(collectionKey: key, libraryId: libraryId))
+            return .items(forCollections: keys, libraryId: libraryId)
+        }
+    }
+
+    private static func collections(in coordinator: DbCoordinator) throws -> [String: ZoteroCollectionEntity] {
+        return Dictionary(try ZoteroCollectionQuery.collections(in: coordinator).map({ ($0.id.key, $0) }), uniquingKeysWith: { first, _ in first })
     }
 
     /// Items which are trashed, deleted or from other libraries are left out.

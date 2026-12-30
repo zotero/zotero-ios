@@ -660,9 +660,15 @@
 "app_intents.item.year" = "Year";
 "app_intents.item.item_type" = "Item Type";
 "app_intents.item.tags" = "Tags";
+"app_intents.item.collections" = "Collections";
 "app_intents.item.downloaded" = "Downloaded";
 "app_intents.item.date_added" = "Date Added";
 "app_intents.item.date_modified" = "Date Modified";
 "app_intents.item_type.name" = "Item Type";
 "app_intents.find_items.description" = "Finds items in My Library which match the given criteria. Returns up to 1000 items.";
 "app_intents.find_items.result" = "Items";
+"app_intents.collection.name" = "Collection";
+"app_intents.collection.title" = "Name";
+"app_intents.tag.name" = "Tag";
+"app_intents.find_collections.description" = "Finds collections in My Library.";
+"app_intents.find_collections.result" = "Collections";

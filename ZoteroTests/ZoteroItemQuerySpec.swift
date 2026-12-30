@@ -44,6 +44,14 @@ final class ZoteroItemQuerySpec: QuickSpec {
                     let groupItem = createItem(key: "HHHHHHHH", title: "Group attention", creators: [("Ashish", "Vaswani")], year: 2017, added: 6)
                     groupItem.customLibraryKey = nil
                     groupItem.groupKey = 1
+
+                    createCollection(key: "THESIS22", name: "Thesis", items: [attention])
+                    createCollection(key: "NESTED22", name: "Papers", parentKey: "THESIS22", items: [cafe])
+                    createCollection(key: "PAPERS22", name: "Papers", items: [])
+                    createCollection(key: "TRASHED2", name: "Trashed", items: [attention]).trash = true
+                    let groupCollection = createCollection(key: "GROUP222", name: "Group", items: [])
+                    groupCollection.customLibraryKey = nil
+                    groupCollection.groupKey = 1
                 }
             }
 
@@ -70,6 +78,19 @@ final class ZoteroItemQuerySpec: QuickSpec {
                 realm.add(item)
                 item.updateCreatorSummary()
                 return item
+            }
+
+            @discardableResult
+            func createCollection(key: String, name: String, parentKey: String? = nil, items: [RItem]) -> RCollection {
+                let collection = RCollection()
+                collection.key = key
+                collection.name = name
+                collection.updateSortName()
+                collection.parentKey = parentKey
+                collection.customLibraryKey = .myLibrary
+                collection.items.append(objectsIn: items)
+                realm.add(collection)
+                return collection
             }
 
             func addTag(_ name: String, to item: RItem) {
@@ -111,9 +132,9 @@ final class ZoteroItemQuerySpec: QuickSpec {
             }
 
             it("filters by tag of an item or its children") {
-                expect(keys(matching: .itemTag(named: "to-read"))).to(equal(["AAAAAAAA"]))
+                expect(keys(matching: .itemTag(named: "To-Read"))).to(equal(["AAAAAAAA"]))
                 expect(keys(matching: .itemTag(named: "nested"))).to(equal(["CCCCCCCC"]))
-                expect(keys(matching: .itemTag(named: "read"))).to(beEmpty())
+                expect(keys(matching: .itemTag(named: "to-read"))).to(beEmpty())
             }
 
             it("filters by downloaded file") {
@@ -138,10 +159,59 @@ final class ZoteroItemQuerySpec: QuickSpec {
                 expect(item.creators).to(equal(["Ashish Vaswani", "Noam Shazeer"]))
                 expect(item.year).to(equal(2017))
                 expect(item.itemType.id).to(equal("journalArticle"))
-                expect(item.tags).to(equal(["To-Read"]))
+                expect(item.tags.map(\.name)).to(equal(["To-Read"]))
+                expect(item.collections.map(\.id.key)).to(equal(["THESIS22"]))
                 expect(item.isDownloaded).to(beTrue())
                 expect(items[2].year).to(beNil())
                 expect(items[2].isDownloaded).to(beFalse())
+            }
+
+            it("filters by collection the same way as items list") {
+                let original = Defaults.shared.showSubcollectionItems
+                defer { Defaults.shared.showSubcollectionItems = original }
+                let filters: [ZoteroItemQuery.Filter] = [.collection(key: "THESIS22")]
+
+                Defaults.shared.showSubcollectionItems = false
+                expect(read { try ZoteroItemQuery.items(filters: filters, in: $0) }.map(\.id.key)).to(equal(["AAAAAAAA"]))
+                Defaults.shared.showSubcollectionItems = true
+                expect(read { try ZoteroItemQuery.items(filters: filters, in: $0) }.map(\.id.key)).to(equal(["AAAAAAAA", "CCCCCCCC"]))
+            }
+
+            it("combines filters") {
+                let filters: [ZoteroItemQuery.Filter] = [.collection(key: "NESTED22"), .predicate(.itemYear(2017))]
+                expect(read { try ZoteroItemQuery.items(filters: filters, matchAll: true, in: $0) }).to(beEmpty())
+                expect(read { try ZoteroItemQuery.items(filters: filters, matchAll: false, in: $0) }.map(\.id.key)).to(equal(["AAAAAAAA", "CCCCCCCC"]))
+            }
+
+            it("lists collections with their parents") {
+                let collections = read { try ZoteroCollectionQuery.collections(in: $0) }
+                expect(Set(collections.map(\.id.key))).to(equal(["THESIS22", "NESTED22", "PAPERS22"]))
+                expect(collections.map(\.name)).to(equal(["Papers", "Papers", "Thesis"]))
+                expect(collections.first(where: { $0.id.key == "NESTED22" })?.parentNames).to(equal(["Thesis"]))
+                expect(collections.first(where: { $0.id.key == "PAPERS22" })?.parentNames).to(beEmpty())
+                expect(collections.filter(\.hasUniqueName).map(\.id.key)).to(equal(["THESIS22"]))
+            }
+
+            it("lists collections whose parents form a cycle") {
+                try! realm.write {
+                    createCollection(key: "CYCLE222", name: "A", parentKey: "CYCLE333", items: [])
+                    createCollection(key: "CYCLE333", name: "B", parentKey: "CYCLE222", items: [])
+                }
+                let collections = read { try ZoteroCollectionQuery.collections(in: $0) }
+                expect(collections.first(where: { $0.id.key == "CYCLE222" })?.parentNames).to(equal(["B"]))
+            }
+
+            it("lists and resolves tags") {
+                try! realm.write {
+                    realm.add(RTag.create(name: "zcolored", color: "#ff0000", libraryId: .custom(.myLibrary), order: 0))
+                    let emojiItem = createItem(key: "JJJJJJJJ", title: "Emoji", added: 0)
+                    addTag("z 😀", to: emojiItem)
+                    realm.add(RTag.create(name: "Group tag", color: "#ff0000", libraryId: .group(1), order: 0))
+                }
+                expect(read { try ZoteroTagQuery.tags(in: $0) }.map(\.name)).to(equal(["zcolored", "z 😀", "nested", "To-Read"]))
+                expect(read { try ZoteroTagQuery.tags(matching: "READ", in: $0) }.map(\.name)).to(equal(["To-Read"]))
+                let identifiers = ["To-Read", "missing", "Group tag"].map({ LibraryObjectIdentifier(libraryId: .custom(.myLibrary), key: $0) })
+                expect(read { try ZoteroTagQuery.tags(for: identifiers, in: $0) }.map(\.name)).to(equal(["To-Read"]))
             }
 
             it("sorts and limits items") {

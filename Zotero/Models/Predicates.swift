@@ -396,10 +396,10 @@ extension NSPredicate {
         return NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
     }
 
-    /// Matches tags of the item, its children and their children, the same way as the tag filter in items list.
+    /// Matches tags of the item, its children and their children.
     static func itemTag(named name: String) -> NSPredicate {
         return NSPredicate(
-            format: "any tags.tag.name ==[c] %@ or any children.tags.tag.name ==[c] %@ or SUBQUERY(children, $item, any $item.children.tags.tag.name ==[c] %@).@count > 0",
+            format: "any tags.tag.name == %@ or any children.tags.tag.name == %@ or SUBQUERY(children, $item, any $item.children.tags.tag.name == %@).@count > 0",
             name, name, name
         )
     }
