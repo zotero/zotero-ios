@@ -125,6 +125,18 @@ extension String {
         return self.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression, range: nil)
     }
 
+    /// Text of an HTML document, with each block element on its own line.
+    var plainTextFromHtml: String {
+        return replacingOccurrences(of: "\\s*\\n\\s*", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "<br[^>]*>|</(p|div|li|tr|h[1-6]|blockquote|pre)>", with: "\n", options: [.regularExpression, .caseInsensitive])
+            .strippedHtmlTags
+            .basicUnescape
+            .components(separatedBy: "\n")
+            .map({ $0.trimmingCharacters(in: .whitespaces) })
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var strippedRichTextTags: String {
         guard !self.isEmpty else { return self }
         return self.replacingOccurrences(of: #"<\/?[b|i|span|sub|sup][^>]*>"#, with: "", options: .regularExpression, range: nil)

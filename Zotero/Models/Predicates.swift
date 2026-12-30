@@ -404,6 +404,48 @@ extension NSPredicate {
         )
     }
 
+    static func itemField(_ key: String, in values: [String]) -> NSPredicate {
+        return NSPredicate(format: "SUBQUERY(fields, $field, $field.key = %@ and $field.value in %@).@count > 0", key, values)
+    }
+
+    static func itemField(_ key: String, equalTo value: String) -> NSPredicate {
+        return NSPredicate(format: "SUBQUERY(fields, $field, $field.key = %@ and $field.value ==[c] %@).@count > 0", key, value)
+    }
+
+    static func itemField(_ key: String, contains text: String) -> NSPredicate {
+        return NSPredicate(format: "SUBQUERY(fields, $field, $field.key = %@ and $field.value contains[c] %@).@count > 0", key, text)
+    }
+
+    static func item(descendantOf key: String) -> NSPredicate {
+        return NSPredicate(format: "parent.key = %@ or parent.parent.key = %@", key, key)
+    }
+
+    /// Trashing an item doesn't change its children, so parents need to be checked as well.
+    static func availableItems(type: String, libraryId: LibraryIdentifier) -> NSPredicate {
+        return NSCompoundPredicate(andPredicateWithSubpredicates: [
+            .library(with: libraryId),
+            .item(type: type),
+            .notTrashedOrDeleted,
+            NSPredicate(format: "parent = nil or (parent.trash = false and parent.deleted = false)"),
+            NSPredicate(format: "parent = nil or parent.parent = nil or (parent.parent.trash = false and parent.parent.deleted = false)"),
+            NSCompoundPredicate(notPredicateWithSubpredicate: .itemField(FieldKeys.Item.Attachment.linkMode, in: [LinkMode.embeddedImage.rawValue]))
+        ])
+    }
+
+    /// Matches attachments, notes and annotations whose own text or title of a parent contain all components.
+    static func childItemSearch(for components: [String]) -> NSPredicate {
+        let predicates = components.map({ text in
+            return NSCompoundPredicate(orPredicateWithSubpredicates: [
+                NSPredicate(format: "sortTitle contains[c] %@", text),
+                NSPredicate(format: "parent.sortTitle contains[c] %@", text),
+                NSPredicate(format: "parent.parent.sortTitle contains[c] %@", text),
+                NSPredicate(format: "htmlFreeContent contains[c] %@", text),
+                .itemField(FieldKeys.Item.Annotation.text, contains: text)
+            ])
+        })
+        return NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
+    }
+
     static func itemSearch(for components: [String]) -> NSPredicate {
         let predicates = components.map({ self.itemSearchSubpredicates(for: $0) })
         return NSCompoundPredicate(andPredicateWithSubpredicates: predicates)

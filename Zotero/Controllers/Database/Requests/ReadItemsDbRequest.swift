@@ -102,3 +102,17 @@ struct ReadDisplayedCollectionKeysDbRequest: DbResponseRequest {
         return Defaults.shared.showSubcollectionItems ? database.selfAndSubcollectionKeys(for: collectionKey, libraryId: libraryId) : [collectionKey]
     }
 }
+
+/// Reads items of given type at any level, which are not in trash and don't have a parent in trash.
+struct ReadAvailableItemsDbRequest: DbResponseRequest {
+    typealias Response = Results<RItem>
+
+    let type: String
+    let libraryId: LibraryIdentifier
+
+    var needsWrite: Bool { return false }
+
+    func process(in database: Realm) throws -> Results<RItem> {
+        return database.objects(RItem.self).filter(.availableItems(type: type, libraryId: libraryId))
+    }
+}

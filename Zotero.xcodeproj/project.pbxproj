@@ -1463,11 +1463,16 @@
 		A1D7E0000000000000000005 /* LibraryObjectIdentifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000006 /* LibraryObjectIdentifier.swift */; };
 		A1D7E0000000000000000011 /* ZoteroCollectionEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000012 /* ZoteroCollectionEntity.swift */; };
 		A1D7E0000000000000000013 /* ZoteroTagEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000014 /* ZoteroTagEntity.swift */; };
+		A1D7E0000000000000000015 /* ZoteroChildItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000016 /* ZoteroChildItems.swift */; };
+		A1D7E0000000000000000017 /* ZoteroAttachmentEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000018 /* ZoteroAttachmentEntity.swift */; };
+		A1D7E0000000000000000019 /* ZoteroNoteEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000001A /* ZoteroNoteEntity.swift */; };
+		A1D7E000000000000000001B /* ZoteroAnnotationEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000001C /* ZoteroAnnotationEntity.swift */; };
 		A1D7E0000000000000000009 /* ZoteroItemEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000000A /* ZoteroItemEntity.swift */; };
 		A1D7E000000000000000000B /* ZoteroItemQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000000C /* ZoteroItemQuery.swift */; };
 		A1D7E000000000000000000D /* ZoteroItemTypeEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000000E /* ZoteroItemTypeEntity.swift */; };
 		A1D7E0000000000000000007 /* LibraryObjectIdentifierSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000008 /* LibraryObjectIdentifierSpec.swift */; };
 		A1D7E000000000000000000F /* ZoteroItemQuerySpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E0000000000000000010 /* ZoteroItemQuerySpec.swift */; };
+		A1D7E000000000000000001D /* ZoteroChildItemsSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D7E000000000000000001E /* ZoteroChildItemsSpec.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -2825,11 +2830,16 @@
 		A1D7E0000000000000000006 /* LibraryObjectIdentifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryObjectIdentifier.swift; sourceTree = "<group>"; };
 		A1D7E0000000000000000012 /* ZoteroCollectionEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroCollectionEntity.swift; sourceTree = "<group>"; };
 		A1D7E0000000000000000014 /* ZoteroTagEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroTagEntity.swift; sourceTree = "<group>"; };
+		A1D7E0000000000000000016 /* ZoteroChildItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroChildItems.swift; sourceTree = "<group>"; };
+		A1D7E0000000000000000018 /* ZoteroAttachmentEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroAttachmentEntity.swift; sourceTree = "<group>"; };
+		A1D7E000000000000000001A /* ZoteroNoteEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroNoteEntity.swift; sourceTree = "<group>"; };
+		A1D7E000000000000000001C /* ZoteroAnnotationEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroAnnotationEntity.swift; sourceTree = "<group>"; };
 		A1D7E000000000000000000A /* ZoteroItemEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroItemEntity.swift; sourceTree = "<group>"; };
 		A1D7E000000000000000000C /* ZoteroItemQuery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroItemQuery.swift; sourceTree = "<group>"; };
 		A1D7E000000000000000000E /* ZoteroItemTypeEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroItemTypeEntity.swift; sourceTree = "<group>"; };
 		A1D7E0000000000000000008 /* LibraryObjectIdentifierSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryObjectIdentifierSpec.swift; sourceTree = "<group>"; };
 		A1D7E0000000000000000010 /* ZoteroItemQuerySpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroItemQuerySpec.swift; sourceTree = "<group>"; };
+		A1D7E000000000000000001E /* ZoteroChildItemsSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroChildItemsSpec.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -3692,6 +3702,7 @@
 				61BC10102F01000100C0DE04 /* BrowserChallengeSpec.swift */,
 				A1D7E0000000000000000008 /* LibraryObjectIdentifierSpec.swift */,
 				A1D7E0000000000000000010 /* ZoteroItemQuerySpec.swift */,
+				A1D7E000000000000000001E /* ZoteroChildItemsSpec.swift */,
 				61BC10102F01000100C0DE14 /* RetryDelaySpec.swift */,
 				A10C27A10000000000000002 /* PDFAnnotationReconciliationSpec.swift */,
 				B3F47C00243B339F004F8B1E /* TranslatorsControllerSpec.swift */,
@@ -5269,6 +5280,10 @@
 				A1D7E0000000000000000006 /* LibraryObjectIdentifier.swift */,
 				A1D7E0000000000000000012 /* ZoteroCollectionEntity.swift */,
 				A1D7E0000000000000000014 /* ZoteroTagEntity.swift */,
+				A1D7E0000000000000000016 /* ZoteroChildItems.swift */,
+				A1D7E0000000000000000018 /* ZoteroAttachmentEntity.swift */,
+				A1D7E000000000000000001A /* ZoteroNoteEntity.swift */,
+				A1D7E000000000000000001C /* ZoteroAnnotationEntity.swift */,
 				A1D7E000000000000000000A /* ZoteroItemEntity.swift */,
 				A1D7E000000000000000000C /* ZoteroItemQuery.swift */,
 				A1D7E000000000000000000E /* ZoteroItemTypeEntity.swift */,
@@ -6749,6 +6764,10 @@
 				A1D7E0000000000000000005 /* LibraryObjectIdentifier.swift in Sources */,
 				A1D7E0000000000000000011 /* ZoteroCollectionEntity.swift in Sources */,
 				A1D7E0000000000000000013 /* ZoteroTagEntity.swift in Sources */,
+				A1D7E0000000000000000015 /* ZoteroChildItems.swift in Sources */,
+				A1D7E0000000000000000017 /* ZoteroAttachmentEntity.swift in Sources */,
+				A1D7E0000000000000000019 /* ZoteroNoteEntity.swift in Sources */,
+				A1D7E000000000000000001B /* ZoteroAnnotationEntity.swift in Sources */,
 				A1D7E0000000000000000009 /* ZoteroItemEntity.swift in Sources */,
 				A1D7E000000000000000000B /* ZoteroItemQuery.swift in Sources */,
 				A1D7E000000000000000000D /* ZoteroItemTypeEntity.swift in Sources */,
@@ -6895,6 +6914,7 @@
 				61BC10102F01000100C0DE03 /* BrowserChallengeSpec.swift in Sources */,
 				A1D7E0000000000000000007 /* LibraryObjectIdentifierSpec.swift in Sources */,
 				A1D7E000000000000000000F /* ZoteroItemQuerySpec.swift in Sources */,
+				A1D7E000000000000000001D /* ZoteroChildItemsSpec.swift in Sources */,
 				61BC10102F01000100C0DE13 /* RetryDelaySpec.swift in Sources */,
 				A10C27A10000000000000001 /* PDFAnnotationReconciliationSpec.swift in Sources */,
 				6144B5E02A4AE49800914B3C /* TranslatorsControllerSpec.swift in Sources */,

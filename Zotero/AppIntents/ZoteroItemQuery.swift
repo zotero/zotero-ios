@@ -176,7 +176,7 @@ extension ZoteroItemQuery {
         }
     }
 
-    private static func collections(in coordinator: DbCoordinator) throws -> [String: ZoteroCollectionEntity] {
+    static func collections(in coordinator: DbCoordinator) throws -> [String: ZoteroCollectionEntity] {
         return Dictionary(try ZoteroCollectionQuery.collections(in: coordinator).map({ ($0.id.key, $0) }), uniquingKeysWith: { first, _ in first })
     }
 

@@ -11,7 +11,7 @@
 import AppIntents
 import Foundation
 
-struct ZoteroItemEntity: AppEntity {
+struct ZoteroItemEntity: AppEntity, Equatable {
     /// The part of an item which is needed to show it, without reading its creators, tags and attachments.
     struct Label: Hashable, Sendable {
         let title: String
@@ -68,11 +68,15 @@ struct ZoteroItemEntity: AppEntity {
         })
         year = item.hasParsedYear ? item.parsedYear : nil
         itemType = ZoteroItemTypeEntity(id: item.rawType, name: item.localizedType)
-        tags = item.tags.compactMap({ $0.tag?.name }).sorted().map(ZoteroTagEntity.init)
+        tags = item.tagEntities
         self.collections = item.collections.sorted(byKeyPath: "sortName").compactMap({ collections[$0.key] })
         isDownloaded = item.fileDownloaded || item.children.contains(where: { $0.fileDownloaded })
         dateAdded = item.dateAdded
         dateModified = item.dateModified
+    }
+
+    static func == (lhs: ZoteroItemEntity, rhs: ZoteroItemEntity) -> Bool {
+        return lhs.id == rhs.id
     }
 }
 

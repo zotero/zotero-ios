@@ -72,4 +72,10 @@ extension ZoteroTagQuery {
     }
 }
 
+extension RItem {
+    var tagEntities: [ZoteroTagEntity] {
+        return tags.compactMap({ $0.tag?.name }).sorted().map(ZoteroTagEntity.init)
+    }
+}
+
 #endif
