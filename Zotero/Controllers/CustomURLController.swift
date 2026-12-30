@@ -20,6 +20,7 @@ final class CustomURLController {
     enum Kind {
         case itemDetail(key: String, libraryId: LibraryIdentifier, preselectedChildKey: String?)
         case itemReader(presentation: ItemPresentation, attachment: Attachment, isAvailable: Bool)
+        case note(presentation: ItemPresentation, parentKey: String?)
         case items(collectionId: CollectionIdentifier, libraryId: LibraryIdentifier, searchTerm: String?)
         case identifierLookup(libraryId: LibraryIdentifier)
     }
@@ -50,6 +51,21 @@ final class CustomURLController {
             return collection.flatMap({ .items(collectionId: $0.identifier, libraryId: libraryId, searchTerm: nil) })
         } catch let error {
             DDLogError("CustomURLConverter: library (\(libraryId)) or collection (\(key)) not found - \(error)")
+            return nil
+        }
+    }
+
+    func note(key: String, libraryId: LibraryIdentifier) -> Kind? {
+        do {
+            var kind: Kind?
+            try dbStorage.perform(on: .main) { coordinator in
+                let library = try coordinator.perform(request: ReadLibraryDbRequest(libraryId: libraryId))
+                let item = try coordinator.perform(request: ReadItemDbRequest(libraryId: libraryId, key: key))
+                kind = ItemPresentation.note(from: item, library: library).flatMap({ .note(presentation: $0, parentKey: item.parent?.key) })
+            }
+            return kind
+        } catch let error {
+            DDLogError("CustomURLConverter: library (\(libraryId)) or note (\(key)) not found - \(error)")
             return nil
         }
     }

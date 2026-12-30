@@ -35,6 +35,9 @@ struct ZoteroItemEntity: AppEntity, Equatable {
 
     let id: LibraryObjectIdentifier
     let label: Label
+    let publicationTitle: String?
+    let doi: String?
+    let lastRead: Date?
 
     @Property(title: "app_intents.item.title")
     var title: String
@@ -42,6 +45,8 @@ struct ZoteroItemEntity: AppEntity, Equatable {
     var creators: [String]
     @Property(title: "app_intents.item.year")
     var year: Int?
+    @Property(title: "app_intents.item.abstract")
+    var abstract: String?
     @Property(title: "app_intents.item.item_type")
     var itemType: ZoteroItemTypeEntity
     @Property(title: "app_intents.item.tags")
@@ -62,17 +67,25 @@ struct ZoteroItemEntity: AppEntity, Equatable {
     init(item: RItem, collections: [String: ZoteroCollectionEntity]) {
         id = LibraryObjectIdentifier(libraryId: .custom(.myLibrary), key: item.key)
         label = Label(item: item)
+        publicationTitle = item.publicationTitle
+        doi = Self.value(of: FieldKeys.Item.doi, in: item)
+        lastRead = item.effectiveLastRead
         title = label.title
         creators = item.creators.sorted(byKeyPath: "orderId").map({ creator in
             return creator.name.isEmpty ? [creator.firstName, creator.lastName].filter({ !$0.isEmpty }).joined(separator: " ") : creator.name
         })
         year = item.hasParsedYear ? item.parsedYear : nil
+        abstract = Self.value(of: FieldKeys.Item.abstract, in: item)
         itemType = ZoteroItemTypeEntity(id: item.rawType, name: item.localizedType)
         tags = item.tagEntities
         self.collections = item.collections.sorted(byKeyPath: "sortName").compactMap({ collections[$0.key] })
         isDownloaded = item.fileDownloaded || item.children.contains(where: { $0.fileDownloaded })
         dateAdded = item.dateAdded
         dateModified = item.dateModified
+    }
+
+    private static func value(of key: String, in item: RItem) -> String? {
+        return item.fields.filter(.key(key)).first.flatMap({ $0.value.isEmpty ? nil : $0.value })
     }
 
     static func == (lhs: ZoteroItemEntity, rhs: ZoteroItemEntity) -> Bool {

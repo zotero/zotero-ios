@@ -189,6 +189,65 @@ final class ZoteroChildItemsSpec: QuickSpec {
                 expect(labels.keys.map(\.key)).to(equal(["PDF22222"]))
             }
 
+            it("picks content for Spotlight index") {
+                try! realm.write {
+                    let pdf = realm.objects(RItem.self).filter(.key("PDF22222")).first!
+                    createAnnotation(key: "COMMENT2", type: .note, comment: "Only comment", color: "#ffd400", page: "2", sortIndex: "00001|000000|00001", parent: pdf)
+                    let ink = createAnnotation(key: "TAGGED22", type: .ink, color: "#ffd400", page: "2", sortIndex: "00001|000000|00002", parent: pdf)
+                    let tag = RTypedTag()
+                    tag.tag = RTag.create(name: "figure", libraryId: .custom(.myLibrary))
+                    tag.item = ink
+                    realm.add(tag)
+                }
+                let items = read { try IndexedContent.itemIdentifiers(in: $0) }
+                expect(items.map(\.key)).to(contain("PAPER222", "ZIP22222", "LINK2222"))
+                expect(items).to(haveCount(3))
+                expect(Set(read { try IndexedContent.noteIdentifiers(in: $0) }.map(\.key))).to(equal(["NOTE2222", "ALONE222"]))
+                let annotations = read { try IndexedContent.annotationIdentifiers(in: $0) }
+                expect(Set(annotations.map(\.key))).to(equal(["ANN11111", "ANN33333", "COMMENT2", "TAGGED22"]))
+
+                expect(Set(read { try IndexedContent.items(for: items, in: $0) }.map(\.id))).to(equal(Set(items)))
+                expect(read { try IndexedContent.annotations(for: annotations, in: $0) }.map(\.id)).to(equal(annotations))
+            }
+
+            it("describes content for Spotlight index") {
+                guard #available(iOS 18.0, *) else { return }
+                try! realm.write {
+                    let paper = realm.objects(RItem.self).filter(.key("PAPER222")).first!
+                    for (key, value) in [FieldKey.abstract: "We study graphs.", FieldKey.doi: "10.1000/182"] {
+                        let field = RItemField()
+                        field.key = key
+                        field.value = value
+                        paper.fields.append(field)
+                    }
+                    paper.publicationTitle = "Journal of Graphs"
+                    paper.effectiveLastRead = Date(timeIntervalSince1970: 1000)
+                    let creator = RCreator()
+                    creator.firstName = "Ada"
+                    creator.lastName = "Lovelace"
+                    creator.rawType = "author"
+                    creator.primary = true
+                    paper.creators.append(creator)
+                }
+                let ids = ["PAPER222", "NOTE2222", "ANN11111"].map({ LibraryObjectIdentifier(libraryId: .custom(.myLibrary), key: $0) })
+
+                let paper = read { try IndexedContent.items(for: ids, in: $0) }[0].attributeSet
+                expect(paper.textContent).to(equal("We study graphs."))
+                expect(paper.keywords).to(equal(["10.1000/182"]))
+                expect(paper.authors?.map(\.displayName)).to(equal(["Ada Lovelace"]))
+                expect(paper.containerTitle).to(equal("Journal of Graphs"))
+                expect(paper.lastUsedDate).to(equal(Date(timeIntervalSince1970: 1000)))
+
+                let note = read { try IndexedContent.notes(for: ids, in: $0) }[0].attributeSet
+                expect(note.textContent).to(equal("First idea\nSecond idea"))
+                expect(note.containerTitle).to(equal("Paper"))
+
+                let annotation = read { try IndexedContent.annotations(for: ids, in: $0) }[0].attributeSet
+                expect(annotation.textContent).to(equal("First quote\nCheck this"))
+                expect(annotation.keywords).to(equal(["important"]))
+                expect(annotation.containerTitle).to(equal("Paper"))
+            }
+
             it("exports file of a downloaded attachment") {
                 let entity = read { try ZoteroAttachmentQuery.entities(predicate: ZoteroAttachmentType.pdf.predicate, in: $0) }[0]
                 let url = Files.attachmentFile(in: .custom(.myLibrary), key: "PDF22222", filename: "PDF22222.pdf", contentType: "application/pdf").createUrl()

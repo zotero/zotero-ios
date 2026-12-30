@@ -86,6 +86,12 @@ final class CustomURLControllerSpec: QuickSpec {
                 case .itemReader:
                     return "other"
 
+                case .note(.note(_, let key, let text, _, let parentTitleData, let title), let parentKey):
+                    return "note \(key) \(parentKey ?? "-") \(parentTitleData?.type ?? "-") \(title) \(text)"
+
+                case .note:
+                    return "other"
+
                 case .items(let collectionId, let libraryId, let searchTerm):
                     return "items \(libraryId == .custom(.myLibrary)) \(collectionId == .custom(.all) ? "all" : collectionId.key ?? "-") \(searchTerm ?? "-")"
 
@@ -99,6 +105,18 @@ final class CustomURLControllerSpec: QuickSpec {
 
             func process(_ url: String) -> String? {
                 return describe(controller.process(url: URL(string: url)!))
+            }
+
+            it("opens notes") {
+                try! realm.write {
+                    let paper = realm.objects(RItem.self).filter(.key("PAPER222")).first
+                    createItem(key: "NOTE2222", type: ItemTypes.note, parent: paper, fields: [FieldKeys.Item.note: "<p>Idea</p>"]).set(title: "Idea")
+                    createItem(key: "ALONE222", type: ItemTypes.note, parent: nil).set(title: "Alone")
+                }
+                expect(describe(controller.note(key: "NOTE2222", libraryId: .custom(.myLibrary)))).to(equal("note NOTE2222 PAPER222 journalArticle Idea <p>Idea</p>"))
+                expect(describe(controller.note(key: "ALONE222", libraryId: .custom(.myLibrary)))).to(equal("note ALONE222 - - Alone "))
+                expect(describe(controller.note(key: "PAPER222", libraryId: .custom(.myLibrary)))).to(beNil())
+                expect(describe(controller.note(key: "MISSING2", libraryId: .custom(.myLibrary)))).to(beNil())
             }
 
             it("selects items") {

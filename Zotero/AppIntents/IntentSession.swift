@@ -39,6 +39,8 @@ final class IntentSession {
     private nonisolated let queue: DispatchQueue
     private var sessionCancellable: AnyCancellable?
     private var collectionsToken: NotificationToken?
+    /// `SpotlightIndexController`, which requires iOS 18.
+    private var spotlightIndexController: AnyObject?
 
     init(controllers: Controllers) {
         self.controllers = controllers
@@ -46,6 +48,9 @@ final class IntentSession {
 #if FEATURE_GATE_APP_INTENTS || FEATURE_GATE_ALL
         sessionCancellable = controllers.userInitialized.receive(on: DispatchQueue.main).sink { [weak self] _ in
             self?.observeCollections()
+        }
+        if #available(iOS 18.0, *) {
+            spotlightIndexController = SpotlightIndexController(controllers: controllers, session: self)
         }
 #endif
     }

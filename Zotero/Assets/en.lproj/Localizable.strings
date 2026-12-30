@@ -658,6 +658,7 @@
 "app_intents.item.name" = "Item";
 "app_intents.item.title" = "Title";
 "app_intents.item.creators" = "Creators";
+"app_intents.item.abstract" = "Abstract";
 "app_intents.item.year" = "Year";
 "app_intents.item.item_type" = "Item Type";
 "app_intents.item.tags" = "Tags";
@@ -715,6 +716,8 @@
 "app_intents.open_attachment.description" = "Opens a PDF, EPUB or web page snapshot in Zotero and downloads it first if needed. Other attachments are shown in their item.";
 "app_intents.open_attachment.page" = "Page";
 "app_intents.open_attachment.page_description" = "Number of the PDF page, counted from the start of the file.";
+"app_intents.open_note.title" = "Open Note";
+"app_intents.open_note.description" = "Opens a note in Zotero.";
 "app_intents.open_annotation.title" = "Open Annotation";
 "app_intents.open_annotation.description" = "Opens the document of an annotation in Zotero and selects the annotation.";
 "app_intents.open_collection.title" = "Open Collection";

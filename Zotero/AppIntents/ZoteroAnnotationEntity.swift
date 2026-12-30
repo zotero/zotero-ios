@@ -44,7 +44,7 @@ extension AnnotationType: AppEnum {
         }
     }
 
-    fileprivate var iconName: String {
+    var iconName: String {
         switch self {
         case .note:
             return Asset.Images.Annotations.noteLarge.name

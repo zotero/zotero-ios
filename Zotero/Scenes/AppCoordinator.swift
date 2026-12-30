@@ -290,10 +290,7 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
                         func loadNotePresentation(key: String, libraryId: LibraryIdentifier, coordinator: DbCoordinator) throws -> ItemPresentation? {
                             let library = try coordinator.perform(request: ReadLibraryDbRequest(libraryId: libraryId))
                             let rItem = try coordinator.perform(request: ReadItemDbRequest(libraryId: libraryId, key: key))
-                            let note = Note(item: rItem)
-                            let parentTitleData: NoteEditorState.TitleData? = rItem.parent.flatMap { .init(type: $0.rawType, title: $0.displayTitle) }
-                            guard let note else { return nil }
-                            return .note(library: library, key: note.key, text: note.text, tags: note.tags, parentTitleData: parentTitleData, title: note.title)
+                            return .note(from: rItem, library: library)
                         }
                     }
                 }
@@ -357,6 +354,24 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
                             showItem(presentation: presentation, window: window, detailCoordinator: coordinator, animated: true) {
                             }
                         }
+                    }
+                }
+            }
+
+        case .note(let presentation, let parentKey):
+            let key = presentation.key
+            let libraryId = presentation.library.identifier
+            DDLogInfo("AppCoordinator: show screen - note; key=\(key); library=\(libraryId)")
+            mainController.getDetailCoordinator(for: nil, and: nil) { coordinator in
+                let presentedController = coordinator.navigationController?.presentedViewController as? UINavigationController
+                if let editor = presentedController?.viewControllers.first as? NoteEditorViewController, editor.viewModel.state.kind.key == key {
+                    return
+                }
+                showItem(presentation: presentation, window: window, detailCoordinator: coordinator, animated: animated) {
+                    if let parentKey {
+                        showItemDetail(in: mainController, key: parentKey, libraryId: libraryId, selectChildKey: key, animated: false, dismissIfPresenting: false)
+                    } else {
+                        showItems(in: mainController, collectionId: .custom(.all), libraryId: libraryId, animated: false, dismissIfPresenting: false, configure: { _, _ in })
                     }
                 }
             }

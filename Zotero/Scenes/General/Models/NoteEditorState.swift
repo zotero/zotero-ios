@@ -27,6 +27,16 @@ struct NoteEditorState: ViewModelState {
         case edit(key: String)
         case readOnly(key: String)
 
+        var key: String? {
+            switch self {
+            case .edit(let key), .readOnly(let key):
+                return key
+
+            case .itemCreation, .standaloneCreation:
+                return nil
+            }
+        }
+
         var readOnly: Bool {
             switch self {
             case .readOnly:

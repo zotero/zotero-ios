@@ -48,6 +48,23 @@ struct OpenAttachmentIntent: OpenIntent {
     }
 }
 
+struct OpenNoteIntent: OpenIntent {
+    static let title: LocalizedStringResource = "app_intents.open_note.title"
+    static let description = IntentDescription("app_intents.open_note.description")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "app_intents.note.name")
+    var target: ZoteroNoteEntity
+
+    @Dependency private var session: IntentSession
+
+    func perform() async throws -> some IntentResult {
+        let id = target.id
+        try await session.show { $0.note(key: id.key, libraryId: id.libraryId) }
+        return .result()
+    }
+}
+
 struct OpenAnnotationIntent: OpenIntent {
     static let title: LocalizedStringResource = "app_intents.open_annotation.title"
     static let description = IntentDescription("app_intents.open_annotation.description")
