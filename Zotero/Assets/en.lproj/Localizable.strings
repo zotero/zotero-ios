@@ -654,6 +654,7 @@
 
 "app_intents.error.logged_out" = "Log in to Zotero to use your library.";
 "app_intents.error.device_locked" = "Unlock your device to use your Zotero library.";
+"app_intents.error.not_found" = "This is no longer in your Zotero library.";
 "app_intents.item.name" = "Item";
 "app_intents.item.title" = "Title";
 "app_intents.item.creators" = "Creators";
@@ -708,3 +709,11 @@
 "app_intents.annotation_color.black" = "Black";
 "app_intents.find_annotations.description" = "Finds annotations in My Library which match the given criteria. Returns up to 1000 annotations, in the order in which they appear in their documents.";
 "app_intents.find_annotations.result" = "Annotations";
+"app_intents.open_item.title" = "Open Item";
+"app_intents.open_item.description" = "Shows details of an item in Zotero.";
+"app_intents.open_attachment.title" = "Open Attachment";
+"app_intents.open_attachment.description" = "Opens a PDF, EPUB or web page snapshot in Zotero and downloads it first if needed. Other attachments are shown in their item.";
+"app_intents.open_attachment.page" = "Page";
+"app_intents.open_attachment.page_description" = "Number of the PDF page, counted from the start of the file.";
+"app_intents.open_annotation.title" = "Open Annotation";
+"app_intents.open_annotation.description" = "Opens the document of an annotation in Zotero and selects the annotation.";

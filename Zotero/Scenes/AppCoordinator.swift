@@ -19,6 +19,10 @@ protocol AppDelegateCoordinatorDelegate: AnyObject {
     func didRotate(to size: CGSize)
     @discardableResult
     func showScreen(for urlContext: UIOpenURLContext, animated: Bool) -> Bool
+    @discardableResult
+    func showScreen(for kind: CustomURLController.Kind, animated: Bool) -> Bool
+    @discardableResult
+    func showPendingScreen() -> Bool
     func showMainScreen(with data: RestoredStateData, session: UISceneSession) -> Bool
 }
 
@@ -170,6 +174,10 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
         }
 
         func process(urlContext: UIOpenURLContext?, data: RestoredStateData?) {
+            if showPendingScreen() {
+                return
+            }
+
             if let urlContext, showScreen(for: urlContext, animated: false) {
                  return
             }
@@ -303,11 +311,27 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
     func showScreen(for urlContext: UIOpenURLContext, animated: Bool) -> Bool {
         let sourceApp = urlContext.options.sourceApplication ?? "unknown"
         DDLogInfo("AppCoordinator: show screen for \(urlContext.url.absoluteString) from \(sourceApp)")
-        guard let window, let mainController = window.rootViewController as? MainViewController else {
+        guard window?.rootViewController is MainViewController else {
             DDLogWarn("AppCoordinator: show screen aborted - invalid root view controller")
             return false
         }
         guard let urlController = controllers.userControllers?.customUrlController, let kind = urlController.process(url: urlContext.url) else { return false }
+        return showScreen(for: kind, animated: animated)
+    }
+
+    @discardableResult
+    func showPendingScreen() -> Bool {
+        guard window?.rootViewController is MainViewController, let urlController = controllers.userControllers?.customUrlController, let kind = urlController.pendingKind else { return false }
+        urlController.pendingKind = nil
+        return showScreen(for: kind, animated: false)
+    }
+
+    @discardableResult
+    func showScreen(for kind: CustomURLController.Kind, animated: Bool) -> Bool {
+        guard let window, let mainController = window.rootViewController as? MainViewController else {
+            DDLogWarn("AppCoordinator: show screen aborted - invalid root view controller")
+            return false
+        }
 
         switch kind {
         case .itemDetail(let key, let libraryId, let preselectedChildKey):

@@ -24,10 +24,77 @@ final class CustomURLController {
 
     private unowned let dbStorage: DbStorage
     private unowned let fileStorage: FileStorage
+    /// Screen which was requested before there was a window to show it.
+    var pendingKind: Kind?
 
     init(dbStorage: DbStorage, fileStorage: FileStorage) {
         self.dbStorage = dbStorage
         self.fileStorage = fileStorage
+    }
+
+    func itemDetail(key: String, libraryId: LibraryIdentifier) -> Kind? {
+        do {
+            let item = try dbStorage.perform(request: ReadItemDbRequest(libraryId: libraryId, key: key), on: .main)
+            return .itemDetail(key: (item.parent?.key ?? item.key), libraryId: libraryId, preselectedChildKey: item.key)
+        } catch let error {
+            DDLogError("CustomURLConverter: library (\(libraryId)) or item (\(key)) not found - \(error)")
+            return nil
+        }
+    }
+
+    func itemReader(key: String, libraryId: LibraryIdentifier, page: Int?, annotation: String?) -> Kind? {
+        var library: Library?
+        var item: RItem?
+        do {
+            try dbStorage.perform(on: .main) { coordinator in
+                library = try coordinator.perform(request: ReadLibraryDbRequest(libraryId: libraryId))
+                item = try coordinator.perform(request: ReadItemDbRequest(libraryId: libraryId, key: key))
+            }
+        } catch let error {
+            DDLogError("CustomURLConverter: library (\(libraryId)) or item (\(key)) not found - \(error)")
+            return nil
+        }
+        guard let library, let item else { return nil }
+        guard let attachment = AttachmentCreator.attachment(for: item, fileStorage: fileStorage, urlDetector: nil) else {
+            DDLogInfo("CustomURLConverter: trying to open incorrect item - \(item.rawType)")
+            return nil
+        }
+        guard case .file(let filename, let contentType, let location, _, _) = attachment.type else {
+            DDLogInfo("CustomURLConverter: trying to open invalid attachment type \(attachment.type)")
+            return nil
+        }
+        let parentKey = item.parent?.key
+        let file = Files.attachmentFile(in: libraryId, key: attachment.key, filename: filename, contentType: contentType)
+        let url = file.createUrl()
+        var presentation: ItemPresentation?
+        switch contentType {
+        case "application/pdf":
+            presentation = .pdf(library: library, key: key, parentKey: parentKey, url: url, page: page, preselectedAnnotationKey: annotation, previewRects: nil)
+
+        case "text/html":
+            presentation = .html(library: library, key: key, parentKey: parentKey, url: url, preselectedAnnotationKey: annotation)
+
+        case "application/epub+zip":
+            presentation = .epub(library: library, key: key, parentKey: parentKey, url: url, preselectedAnnotationKey: annotation)
+
+        default:
+            break
+        }
+        guard let presentation else {
+            DDLogInfo("CustomURLConverter: trying to open invalid content type \(contentType)")
+            return nil
+        }
+        switch location {
+        case .local:
+            return .itemReader(presentation: presentation, attachment: attachment, isAvailable: true)
+
+        case .remote, .localAndChangedRemotely:
+            return .itemReader(presentation: presentation, attachment: attachment, isAvailable: false)
+
+        case .remoteMissing:
+            DDLogInfo("CustomURLConverter: attachment \(attachment.key) missing remotely")
+            return nil
+        }
     }
 
     func process(url: URL) -> Kind? {
@@ -46,77 +113,12 @@ final class CustomURLController {
 
         func select(path: String) -> Kind? {
             guard let (key, libraryId, _, _) = extractProperties(from: path, and: []) else { return nil }
-            return loadSelectKind(key: key, libraryId: libraryId)
-
-            func loadSelectKind(key: String, libraryId: LibraryIdentifier) -> Kind? {
-                do {
-                    let item = try dbStorage.perform(request: ReadItemDbRequest(libraryId: libraryId, key: key), on: .main)
-                    return .itemDetail(key: (item.parent?.key ?? item.key), libraryId: libraryId, preselectedChildKey: item.key)
-                } catch let error {
-                    DDLogError("CustomURLConverter: library (\(libraryId)) or item (\(key)) not found - \(error)")
-                    return nil
-                }
-            }
+            return itemDetail(key: key, libraryId: libraryId)
         }
 
         func openItem(path: String, queryItems: [URLQueryItem]) -> Kind? {
             guard let (key, libraryId, page, annotation) = extractProperties(from: path, and: queryItems, extractPageAndAnnotation: true, allowZotFileFormat: true) else { return nil }
-            return loadItemReaderKind(on: page, annotation: annotation, key: key, libraryId: libraryId)
-
-            func loadItemReaderKind(on page: Int?, annotation: String?, key: String, libraryId: LibraryIdentifier) -> Kind? {
-                var library: Library?
-                var item: RItem?
-                do {
-                    try dbStorage.perform(on: .main) { coordinator in
-                        library = try coordinator.perform(request: ReadLibraryDbRequest(libraryId: libraryId))
-                        item = try coordinator.perform(request: ReadItemDbRequest(libraryId: libraryId, key: key))
-                    }
-                } catch let error {
-                    DDLogError("CustomURLConverter: library (\(libraryId)) or item (\(key)) not found - \(error)")
-                    return nil
-                }
-                guard let library, let item else { return nil }
-                guard let attachment = AttachmentCreator.attachment(for: item, fileStorage: fileStorage, urlDetector: nil) else {
-                    DDLogInfo("CustomURLConverter: trying to open incorrect item - \(item.rawType)")
-                    return nil
-                }
-                guard case .file(let filename, let contentType, let location, _, _) = attachment.type else {
-                    DDLogInfo("CustomURLConverter: trying to open invalid attachment type \(attachment.type)")
-                    return nil
-                }
-                let parentKey = item.parent?.key
-                let file = Files.attachmentFile(in: libraryId, key: attachment.key, filename: filename, contentType: contentType)
-                let url = file.createUrl()
-                var presentation: ItemPresentation?
-                switch contentType {
-                case "application/pdf":
-                    presentation = .pdf(library: library, key: key, parentKey: parentKey, url: url, page: page, preselectedAnnotationKey: annotation, previewRects: nil)
-
-                case "text/html":
-                    presentation = .html(library: library, key: key, parentKey: parentKey, url: url, preselectedAnnotationKey: annotation)
-
-                case "application/epub+zip":
-                    presentation = .epub(library: library, key: key, parentKey: parentKey, url: url, preselectedAnnotationKey: annotation)
-
-                default:
-                    break
-                }
-                guard let presentation else {
-                    DDLogInfo("CustomURLConverter: trying to open invalid content type \(contentType)")
-                    return nil
-                }
-                switch location {
-                case .local:
-                    return .itemReader(presentation: presentation, attachment: attachment, isAvailable: true)
-
-                case .remote, .localAndChangedRemotely:
-                    return .itemReader(presentation: presentation, attachment: attachment, isAvailable: false)
-
-                case .remoteMissing:
-                    DDLogInfo("CustomURLConverter: attachment \(attachment.key) missing remotely")
-                    return nil
-                }
-            }
+            return itemReader(key: key, libraryId: libraryId, page: page, annotation: annotation)
         }
 
         func extractProperties(

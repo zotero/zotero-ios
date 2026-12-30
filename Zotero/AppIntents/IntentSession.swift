@@ -16,6 +16,7 @@ final class IntentSession {
     enum Error: Swift.Error, Equatable, CustomLocalizedStringResourceConvertible {
         case loggedOut
         case deviceLocked
+        case notFound
 
         var localizedStringResource: LocalizedStringResource {
             switch self {
@@ -24,6 +25,9 @@ final class IntentSession {
 
             case .deviceLocked:
                 return "app_intents.error.device_locked"
+
+            case .notFound:
+                return "app_intents.error.not_found"
             }
         }
     }
@@ -65,6 +69,18 @@ final class IntentSession {
                 }
             }
         }
+    }
+
+    /// The intent may run before the app has a window in foreground. The screen is then shown when there is one.
+    func show(_ kind: (CustomURLController) -> CustomURLController.Kind?) async throws {
+        let urlController = try await userControllers().customUrlController
+        guard let kind = kind(urlController) else { throw Error.notFound }
+        let scenes = UIApplication.shared.connectedScenes.sorted(by: { $0.activationState == .foregroundActive && $1.activationState != .foregroundActive })
+        let isShown = scenes.contains(where: { scene in
+            guard scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive else { return false }
+            return (scene.delegate as? SceneDelegate)?.showScreen(for: kind) ?? false
+        })
+        urlController.pendingKind = isShown ? nil : kind
     }
 
 #if FEATURE_GATE_APP_INTENTS || FEATURE_GATE_ALL
