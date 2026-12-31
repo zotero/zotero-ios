@@ -121,6 +121,9 @@ final class CarPlayCoordinator: NSObject {
     private var readAloudDisposeBag = DisposeBag()
     /// Shown while the document of the read aloud session is being processed, replaced by Now Playing once reading starts.
     private var processingTemplate: CPListTemplate?
+    /// List closed to leave room for Now Playing above the processing screen, with the screen it was opened from. It's shown again
+    /// once processing ends, unless the user leaves the processing screen. Only the attachments screen is deep enough.
+    private var closedList: (template: CPTemplate, parent: CPTemplate)?
     /// Voice settings opened from Now Playing.
     private var voiceSettings: CarPlayVoiceSettings?
     /// Whether the voice settings screen is being moved in the stack, so its disappearing doesn't close the settings.
@@ -181,6 +184,7 @@ final class CarPlayCoordinator: NSObject {
         downloadDisposeBag = DisposeBag()
         attachmentRows = [:]
         attachmentToOpen = nil
+        closedList = nil
 
         guard isLoggedIn, let userControllers = controllers.userControllers else {
             setRoot(createMessageTemplate(title: L10n.Carplay.LoggedOut.title, subtitle: L10n.Carplay.LoggedOut.subtitle))
@@ -232,6 +236,27 @@ final class CarPlayCoordinator: NSObject {
         return interfaceController.templates.prefix(while: { !$0.isReadAloudScreen }).last ?? interfaceController.rootTemplate
     }
 
+    /// Whether a screen of read aloud can be pushed above `templates`. CarPlay's own Now Playing button pushes Now Playing above any
+    /// screen, so there has to be room for it as well unless it's already in the stack.
+    private func hasRoomForReadAloudScreen(above templates: [CPTemplate]) -> Bool {
+        let addedCount = templates.contains(where: { $0 === CPNowPlayingTemplate.shared }) ? 1 : 2
+        return templates.count + addedCount <= Self.maximumTemplateDepth
+    }
+
+    /// Closes the processing screen and shows `closedList` again.
+    private func showClosedList(completion: @escaping () -> Void = {}) {
+        let parent = topBrowsingTemplate
+        pop(to: parent, restoring: closedTemplates(above: parent)) { [weak self] _ in
+            self?.closedList = nil
+            completion()
+        }
+    }
+
+    private func closedTemplates(above parent: CPTemplate) -> [CPTemplate] {
+        guard let closedList, closedList.parent === parent else { return [] }
+        return [closedList.template]
+    }
+
     /// Pops to `template` and pushes `restoredTemplates` back above it.
     private func pop(to template: CPTemplate, restoring restoredTemplates: [CPTemplate] = [], completion: @escaping (Bool) -> Void = { _ in }) {
         let templates = interfaceController.templates
@@ -261,6 +286,7 @@ final class CarPlayCoordinator: NSObject {
         }
     }
 
+    /// Pushes `templates` above `previous`, `animated` applies only to the last one.
     private func restore(
         _ templates: ArraySlice<CPTemplate>,
         above previous: CPTemplate,
@@ -273,24 +299,34 @@ final class CarPlayCoordinator: NSObject {
             return
         }
         // The stack could have changed in the meantime (e.g. logout).
-        guard interfaceController.topTemplate === previous else {
+        guard interfaceController.templates.contains(previous) else {
             completion(false)
             return
         }
-        interfaceController.pushTemplate(template, animated: animated) { [weak self] success, error in
+        let retry = { [weak self] in
+            guard attempts > 1 else {
+                completion(false)
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.restoreRetryInterval) {
+                self?.restore(templates, above: previous, animated: animated, attempts: attempts - 1, completion: completion)
+            }
+        }
+        // A pop which completes during another transition is applied to the stack only after the transition.
+        guard interfaceController.topTemplate === previous else {
+            retry()
+            return
+        }
+        interfaceController.pushTemplate(template, animated: animated && templates.count == 1) { [weak self] success, error in
             guard let self else { return }
             if success && error == nil {
                 restore(templates.dropFirst(), above: template, animated: animated, completion: completion)
                 return
             }
-            guard attempts > 1 else {
+            if attempts == 1 {
                 DDLogError("CarPlayCoordinator: can't restore template - \(String(describing: error))")
-                completion(false)
-                return
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.restoreRetryInterval) { [weak self] in
-                self?.restore(templates, above: previous, animated: animated, attempts: attempts - 1, completion: completion)
-            }
+            retry()
         }
     }
 
@@ -380,16 +416,19 @@ final class CarPlayCoordinator: NSObject {
                     showNowPlayingIfProcessing()
 
                 case .outOfCredits:
-                    hideProcessing()
-                    // Switching to another voice (e.g. a free local one) is the way to continue. When credits run out at
-                    // startup, the Now Playing buttons with voice settings aren't shown yet, so they're offered here.
-                    showAlert(title: L10n.Carplay.outOfCredits, offersVoiceSettings: readAloudSession?.voice != nil)
+                    hideProcessing { [weak self] in
+                        guard let self else { return }
+                        // Switching to another voice (e.g. a free local one) is the way to continue. When credits run out at
+                        // startup, the Now Playing buttons with voice settings aren't shown yet, so they're offered here.
+                        showAlert(title: L10n.Carplay.outOfCredits, offersVoiceSettings: readAloudSession?.voice != nil)
+                    }
 
                 case .stopped:
                     // Stopping while the document is still being processed means it couldn't be read.
                     guard processingTemplate != nil else { return }
-                    hideProcessing()
-                    showAlert(title: L10n.Carplay.processingFailed)
+                    hideProcessing { [weak self] in
+                        self?.showAlert(title: L10n.Carplay.processingFailed)
+                    }
 
                 case .initializing, .loading:
                     break
@@ -420,7 +459,7 @@ final class CarPlayCoordinator: NSObject {
 
         // Pushing past the template depth limit raises an exception, so screens above the library are closed if there's no room.
         let templates = interfaceController.templates
-        guard templates.count + 1 > Self.maximumTemplateDepth else {
+        guard !hasRoomForReadAloudScreen(above: templates) else {
             push(voiceSettings: settings)
             return
         }
@@ -448,7 +487,7 @@ final class CarPlayCoordinator: NSObject {
     private func makeRoomForLanguageScreen(completion: @escaping () -> Void) {
         guard let settings = voiceSettings, !isMovingVoiceSettings else { return }
         let templates = interfaceController.templates
-        guard templates.count + 1 > Self.maximumTemplateDepth else {
+        guard !hasRoomForReadAloudScreen(above: templates) else {
             completion()
             return
         }
@@ -520,11 +559,21 @@ final class CarPlayCoordinator: NSObject {
         template.markAsReadAloudScreen()
         processingTemplate = template
 
-        // Screens of the previous reading are closed first. There is always room above the remaining ones, the deepest is the
-        // attachments screen (4 of 5).
-        pop(to: topBrowsingTemplate) { [weak self] success in
+        // Screens of the previous reading are closed first, and the deepest list if there's no room above it.
+        let templates = interfaceController.templates
+        let browsingTemplates = Array(templates.prefix(while: { !$0.isReadAloudScreen }))
+        var parent = topBrowsingTemplate
+        if !hasRoomForReadAloudScreen(above: browsingTemplates) {
+            parent = browsingTemplates[browsingTemplates.count - 2]
+            closedList = (topBrowsingTemplate, parent)
+        } else if !templates.contains(where: { $0.isReadAloudScreen && $0 !== CPNowPlayingTemplate.shared }) {
+            // Kept only when another document is being processed already.
+            closedList = nil
+        }
+        pop(to: parent) { [weak self] success in
             guard let self, activeSessionId == sessionId else { return }
             guard success else {
+                closedList = nil
                 stopReadAloud()
                 showAlert(title: L10n.Carplay.processingFailed)
                 return
@@ -572,19 +621,33 @@ final class CarPlayCoordinator: NSObject {
                 // Reading starts only with the processing screen shown, it's what Now Playing replaces and what cancels
                 // reading when closed.
                 stopReadAloud()
-                showAlert(title: L10n.Carplay.processingFailed)
+                showClosedList { [weak self] in
+                    self?.showAlert(title: L10n.Carplay.processingFailed)
+                }
                 return
             }
             completion()
         }
     }
 
-    private func hideProcessing() {
-        guard let processingTemplate else { return }
+    private func hideProcessing(completion: @escaping () -> Void = {}) {
+        guard let processingTemplate else {
+            completion()
+            return
+        }
         // Cleared first, so that disappearing of the template doesn't stop reading.
         self.processingTemplate = nil
-        guard interfaceController.topTemplate === processingTemplate else { return }
+        guard interfaceController.topTemplate === processingTemplate else {
+            closedList = nil
+            completion()
+            return
+        }
+        guard closedList == nil else {
+            showClosedList(completion: completion)
+            return
+        }
         interfaceController.popTemplate(animated: true, completion: nil)
+        completion()
     }
 
     private func showNowPlayingIfProcessing() {
@@ -610,8 +673,16 @@ final class CarPlayCoordinator: NSObject {
         // CarPlay's own Now Playing button could have pushed it above the processing screen already, then it only stays there.
         let animated = interfaceController.topTemplate === processingTemplate
         pop(to: browsingTemplate) { [weak self] success in
-            guard let self, success, activeSessionId == sessionId else { return }
-            restore([nowPlaying], above: browsingTemplate, animated: animated, completion: { _ in })
+            guard let self else { return }
+            guard success, activeSessionId == sessionId else {
+                if activeSessionId == nil {
+                    showClosedList()
+                }
+                return
+            }
+            restore((closedTemplates(above: browsingTemplate) + [nowPlaying])[...], above: browsingTemplate, animated: animated) { [weak self] _ in
+                self?.closedList = nil
+            }
         }
     }
 
@@ -1045,6 +1116,7 @@ extension CarPlayCoordinator: CPInterfaceControllerDelegate {
         // Leaving the processing screen cancels reading of the document.
         if aTemplate === processingTemplate {
             processingTemplate = nil
+            closedList = nil
             stopReadAloud()
         }
 
