@@ -103,7 +103,7 @@ final class TranslationWebViewHandler: WebViewHandler {
                     return .just(.remoteFileUrl(url: url, contentType: contentType, cookies: cookies, userAgent: userAgent, referrer: referrer))
                 } else if let title = payload["title"] as? String, let html = payload["html"] as? String, let frames = payload["frames"] as? [String] {
                     DDLogInfo("TranslationWebViewHandler: extracted html")
-                    return .just(.web(title: title, url: url, html: html, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer))
+                    return .just(.web(title: title, url: url, html: html, head: payload["head"] as? String, body: payload["body"] as? String, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer))
                 } else {
                     DDLogError("TranslationWebViewHandler: extracted data incompatible")
                     DDLogError("\(payload)")
@@ -115,10 +115,12 @@ final class TranslationWebViewHandler: WebViewHandler {
     /// Runs translation server against html content with cookies. Results are then provided through observable publisher.
     /// - parameter url: Original URL of shared website.
     /// - parameter title: Title of the shared website.
-    /// - parameter html: HTML content of the shared website. Equals to javascript "document.documentElement.innerHTML".
+    /// - parameter html: HTML content of the shared website. Equals to javascript "document.documentElement.innerHTML", or its empty html, head and body elements when `head` and `body` are provided.
+    /// - parameter head: Equals to javascript "document.head.innerHTML".
+    /// - parameter body: Equals to javascript "document.body.innerHTML".
     /// - parameter cookies: Cookies string from shared website. Equals to javacsript "document.cookie".
     /// - parameter frames: HTML content of frames contained in initial HTML document.
-    func translate(url: URL, title: String, html: String, cookies: String, frames: [String], userAgent: String, referrer: String) {
+    func translate(url: URL, title: String, html: String, head: String?, body: String?, cookies: String, frames: [String], userAgent: String, referrer: String) {
         isChallengePending = false
         let disposeBag = DisposeBag()
         translationDisposeBag = disposeBag
@@ -148,9 +150,11 @@ final class TranslationWebViewHandler: WebViewHandler {
         .flatMap({ _ -> Single<Any> in
             DDLogInfo("TranslationWebViewHandler: call translate js")
             let encodedHtml = WebViewEncoder.encodeForJavascript(html.data(using: .utf8))
+            let encodedHead = WebViewEncoder.encodeForJavascript(head?.data(using: .utf8))
+            let encodedBody = WebViewEncoder.encodeForJavascript(body?.data(using: .utf8))
             let jsonFramesData = try? JSONSerialization.data(withJSONObject: frames, options: .fragmentsAllowed)
             let encodedFrames = jsonFramesData.flatMap({ WebViewEncoder.encodeForJavascript($0) }) ?? "''"
-            return self.call(javascript: "translate('\(url.absoluteString)', \(encodedHtml), \(encodedFrames));")
+            return self.call(javascript: "translate('\(url.absoluteString)', \(encodedHtml), \(encodedHead), \(encodedBody), \(encodedFrames));")
         })
         .subscribe(onFailure: { [weak self] error in
             DDLogError("TranslationWebViewHandler: translation failed - \(error)")

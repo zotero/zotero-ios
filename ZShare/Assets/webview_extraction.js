@@ -38,14 +38,39 @@ function extractData() {
         }
     }
 
-    return {"hasDocument": true,
-            "title": document.title,
-            "html": document.documentElement.innerHTML,
-            "frames": frames,
-            "contentType": document.contentType,
-            "cookies": cookies,
-            "userAgent": window.navigator.userAgent,
-            "referrer": document.referrer}
+    var result = {"hasDocument": true,
+                  "title": document.title,
+                  "html": document.documentElement.innerHTML,
+                  "frames": frames,
+                  "contentType": document.contentType,
+                  "cookies": cookies,
+                  "userAgent": window.navigator.userAgent,
+                  "referrer": document.referrer};
+
+    if (document.head && document.body) {
+        let shell = document.documentElement.cloneNode(false);
+        shell.append(document.head.cloneNode(false), document.body.cloneNode(false));
+        result["html"] = shell.outerHTML;
+        let head = "";
+        let body = "";
+        let afterBody = false;
+        for (let child of document.documentElement.children) {
+            if (child === document.head) {
+                head += child.innerHTML;
+            } else if (child === document.body) {
+                body += child.innerHTML;
+                afterBody = true;
+            } else if (afterBody) {
+                body += child.outerHTML;
+            } else {
+                head += child.outerHTML;
+            }
+        }
+        result["head"] = head;
+        result["body"] = body;
+    }
+
+    return result;
 }
 
 extractData();

@@ -183,7 +183,7 @@ final class ExtensionViewModel {
         /// - remoteFileUrl: `URL` pointing to a remote file.
         /// - string: `String` on which we'll try to run lookup and see if it contains usable identifiers
         enum RawAttachment {
-            case web(title: String, url: URL, html: String, cookies: String, frames: [String], userAgent: String, referrer: String)
+            case web(title: String, url: URL, html: String, head: String?, body: String?, cookies: String, frames: [String], userAgent: String, referrer: String)
             case remoteUrl(URL)
             case fileUrl(URL)
             case remoteFileUrl(url: URL, contentType: String, cookies: String, userAgent: String, referrer: String)
@@ -512,8 +512,8 @@ final class ExtensionViewModel {
 
     private func process(attachment: State.RawAttachment) {
         switch attachment {
-        case .web(let title, let url, let html, let cookies, let frames, let userAgent, let referrer):
-            self.processWeb(title: title, url: url, html: html, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer)
+        case .web(let title, let url, let html, let head, let body, let cookies, let frames, let userAgent, let referrer):
+            self.processWeb(title: title, url: url, html: html, head: head, body: body, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer)
 
         case .remoteUrl(let url):
             self.process(remoteUrl: url)
@@ -526,7 +526,7 @@ final class ExtensionViewModel {
         }
     }
 
-    private func processWeb(title: String, url: URL, html: String, cookies: String, frames: [String], userAgent: String, referrer: String) {
+    private func processWeb(title: String, url: URL, html: String, head: String?, body: String?, cookies: String, frames: [String], userAgent: String, referrer: String) {
         var state = self.state
         state.title = title
         state.url = url.absoluteString
@@ -534,7 +534,7 @@ final class ExtensionViewModel {
 
         DDLogInfo("ExtensionViewModel: start translation")
 
-        self.translationHandler.translate(url: url, title: title, html: html, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer)
+        self.translationHandler.translate(url: url, title: title, html: html, head: head, body: body, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer)
     }
 
     private func process(remoteUrl url: URL) {
@@ -719,7 +719,7 @@ final class ExtensionViewModel {
                           let html = data["html"] as? String,
                           let frames = data["frames"] as? [String] {
                     DDLogInfo("ExtensionViewModel: loaded web")
-                    subscriber.on(.next(.success(.web(title: title, url: url, html: html, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer))))
+                    subscriber.on(.next(.success(.web(title: title, url: url, html: html, head: data["head"] as? String, body: data["body"] as? String, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer))))
                 } else {
                     DDLogError("ExtensionViewModel: script data don't contain required info")
                     DDLogError("\(data)")

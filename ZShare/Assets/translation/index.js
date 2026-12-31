@@ -45,13 +45,15 @@ function initSchemaAndDateFormats(encodedSchema, encodedDateFormats) {
     }
 }
 
-async function translate(url, encodedHtml, encodedFrames) {
+async function translate(url, encodedHtml, encodedHead, encodedBody, encodedFrames) {
     // Prepare a document
     Zotero.debug("Parse HTML data");
     const html = decodeBase64(encodedHtml);
+    const head = encodedHead === null ? null : decodeBase64(encodedHead);
+    const body = encodedBody === null ? null : decodeBase64(encodedBody);
     const frames = JSON.parse(decodeBase64(encodedFrames));
     Zotero.debug("Create document");
-    const doc = Zotero.HTTP.wrapDocument(parseDoc(html, frames), url);
+    const doc = Zotero.HTTP.wrapDocument(parseDoc(html, head, body, frames), url);
 
     // Set up a translate instance
     Zotero.debug("Init document");
@@ -108,8 +110,12 @@ async function translate(url, encodedHtml, encodedFrames) {
     window.webkit.messageHandlers.saveAsWebHandler.postMessage(0);
 };
 
-function parseDoc(html, frames) {
+function parseDoc(html, head, body, frames) {
     var parsedDoc = new DOMParser().parseFromString(html, 'text/html')
+    if (head !== null && body !== null) {
+        parsedDoc.head.innerHTML = head;
+        parsedDoc.body.innerHTML = body;
+    }
     const allFrames = parsedDoc.querySelectorAll('iframe, frame');
 
     if (allFrames.length != frames.length) {
