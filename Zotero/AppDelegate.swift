@@ -276,13 +276,7 @@ extension AppDelegate: UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
-        guard let userControllers = self.controllers.userControllers else {
-            completionHandler()
-            return
-        }
-
-        guard !userControllers.fileDownloader.handleEventsForBackgroundURLSession(with: identifier, completionHandler: completionHandler) else { return }
-        userControllers.backgroundUploadObserver.handleEventsForBackgroundURLSession(with: identifier, completionHandler: completionHandler)
+        self.controllers.handleEventsForBackgroundURLSession(with: identifier, completionHandler: completionHandler)
     }
 
     func application(_ application: UIApplication, shouldSaveSecureApplicationState coder: NSCoder) -> Bool {
