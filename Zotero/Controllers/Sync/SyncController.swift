@@ -230,6 +230,8 @@ final class SyncController: SynchronizationController {
     private var enqueuedUploads: Int
     // Number of uploads which failed before making a HTTP request to Zotero backend. Used to detect whether sync should check remote changes after unsuccessful uploads (#381).
     private var uploadsFailedBeforeReachingZoteroBackend: Int
+    // Indicates whether user declined to create missing WebDAV zotero directory during this sync. Each WebDAV action re-checks the server, so without this the user would be asked for each one.
+    private var didDeclineZoteroDirectoryCreation: Bool
 
     private var isSyncing: Bool {
         if DispatchQueue.getSpecific(key: accessQueueKey) == nil {
@@ -284,6 +286,7 @@ final class SyncController: SynchronizationController {
         self.didEnqueueWriteActionsToZoteroBackend = false
         self.enqueuedUploads = 0
         self.uploadsFailedBeforeReachingZoteroBackend = 0
+        self.didDeclineZoteroDirectoryCreation = false
         self.retryAttempt = 0
         self.maxRetryCount = maxRetryCount
     }
@@ -389,6 +392,7 @@ final class SyncController: SynchronizationController {
         self.didEnqueueWriteActionsToZoteroBackend = false
         self.enqueuedUploads = 0
         self.uploadsFailedBeforeReachingZoteroBackend = 0
+        self.didDeclineZoteroDirectoryCreation = false
         self.retryAttempt = 0
     }
 
@@ -2147,7 +2151,7 @@ final class SyncController: SynchronizationController {
     }
 
     private func handleZoteroDirectoryMissing(for error: Error, continue: @escaping () -> Void) -> Bool {
-        guard let error = error as? WebDavError.Verification, case .zoteroDirNotFound(let url) = error else { return false }
+        guard let error = error as? WebDavError.Verification, case .zoteroDirNotFound(let url) = error, !didDeclineZoteroDirectoryCreation else { return false }
 
         DispatchQueue.main.async { [weak self] in
             self?.conflictCoordinator?.askToCreateZoteroDirectory(url: url, create: { [weak self] in
@@ -2157,7 +2161,8 @@ final class SyncController: SynchronizationController {
                     }
                 })
             }, cancel: { [weak self] in
-                self?.accessQueue.async {
+                self?.accessQueue.async(flags: .barrier) {
+                    self?.didDeclineZoteroDirectoryCreation = true
                     `continue`()
                 }
             })
