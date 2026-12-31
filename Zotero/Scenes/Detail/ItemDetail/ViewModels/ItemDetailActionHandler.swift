@@ -323,7 +323,7 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
     private func itemChanged(_ change: ObjectChange<ObjectBase>, in viewModel: ViewModel<ItemDetailActionHandler>) {
         switch change {
         case .change(_, let changes):
-            guard self.shouldReloadData(for: changes) else { return }
+            guard Self.shouldReloadData(for: changes) else { return }
             self.update(viewModel: viewModel) { state in
                 state.changes = .item
             }
@@ -333,10 +333,14 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         }
     }
 
-    private func shouldReloadData(for changes: [PropertyChange]) -> Bool {
+    static func shouldReloadData(for changes: [PropertyChange]) -> Bool {
         if let versionChange = changes.first(where: { $0.name == "version" }), let oldValue = versionChange.oldValue as? Int, let newValue = versionChange.newValue as? Int {
             // If `version` has been changed, the item has been updated. Check whether it was sync change.
-            if oldValue != newValue, let changeType = changes.first(where: { $0.name == "changeType" })?.oldValue as? Int, changeType != UpdatableChangeType.user.rawValue {
+            if oldValue != newValue,
+               let changeType = changes.first(where: { $0.name == "changeType" }),
+               let oldChangeType = changeType.oldValue as? Int,
+               oldChangeType != UpdatableChangeType.user.rawValue,
+               changeType.newValue as? Int != UpdatableChangeType.syncResponse.rawValue {
                 return true
             }
             // Otherwise this was user change and backend only updated version based on user change.

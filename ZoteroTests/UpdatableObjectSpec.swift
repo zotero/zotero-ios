@@ -115,6 +115,122 @@ final class UpdatableObjectSpec: QuickSpec {
                 }
             }
 
+            context("with changes made during submission") {
+                let key = "AAAAAAAA"
+                let extraPredicate: NSPredicate = .key(FieldKeys.Item.extra)
+
+                func loadItemResponse() throws -> ItemResponse {
+                    let url = Bundle(for: Self.self).url(forResource: "test_thesis_item", withExtension: "json")!
+                    let json = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+                    return try ItemResponse(response: json, schemaController: TestControllers.schemaController)
+                }
+
+                func edit(extra: String) throws {
+                    try EditItemFieldsDbRequest(
+                        key: key,
+                        libraryId: .custom(.myLibrary),
+                        fieldValues: [KeyBaseKeyPair(key: FieldKeys.Item.extra, baseKey: nil): extra],
+                        dateParser: TestControllers.dateParser
+                    ).process(in: realm)
+                }
+
+                func markAsSynced(response: ItemResponse, changeUuids: [String]) throws {
+                    try MarkItemAsSyncedAndUpdateDbRequest(
+                        libraryId: .custom(.myLibrary),
+                        response: response,
+                        changeUuids: changeUuids,
+                        schemaController: TestControllers.schemaController,
+                        dateParser: TestControllers.dateParser
+                    ).process(in: realm)
+                }
+
+                beforeEach {
+                    try! realm.write {
+                        _ = try StoreItemDbRequest(
+                            response: loadItemResponse(),
+                            schemaController: TestControllers.schemaController,
+                            dateParser: TestControllers.dateParser,
+                            preferRemoteData: true,
+                            denyIncorrectCreator: false
+                        ).process(in: realm)
+                    }
+                }
+
+                it("submits a field which was edited again") {
+                    let response = try! loadItemResponse()
+                    let item = realm.objects(RItem.self).filter(.key(key)).first!
+
+                    try! realm.write { try edit(extra: "Some") }
+                    let submittedUuids = Array(item.changes.map({ $0.identifier }))
+                    try! realm.write { try edit(extra: "Some text") }
+                    try! realm.write { try markAsSynced(response: response, changeUuids: submittedUuids) }
+
+                    expect(item.fields.filter(extraPredicate).first?.value).to(equal("Some text"))
+                    expect(item.updateParameters?[FieldKeys.Item.extra] as? String).to(equal("Some text"))
+
+                    try! realm.write { try markAsSynced(response: response, changeUuids: Array(item.changes.map({ $0.identifier }))) }
+
+                    expect(item.isChanged).to(beFalse())
+                    expect(item.fields.filter("changed = true")).to(beEmpty())
+                }
+
+                it("doesn't submit fields again when only other data changed") {
+                    let response = try! loadItemResponse()
+                    let item = realm.objects(RItem.self).filter(.key(key)).first!
+
+                    try! realm.write { try edit(extra: "Some text") }
+                    let submittedUuids = Array(item.changes.map({ $0.identifier }))
+                    try! realm.write {
+                        item.changes.append(RObjectChange.create(changes: RItemChanges.tags))
+                        try markAsSynced(response: response, changeUuids: submittedUuids)
+                    }
+
+                    expect(item.changedFields).to(equal(.tags))
+                    expect(item.fields.filter("changed = true")).to(beEmpty())
+                    expect(item.updateParameters?[FieldKeys.Item.extra]).to(beNil())
+                }
+
+                it("reloads item detail only for remote changes") {
+                    let item = realm.objects(RItem.self).filter(.key(key)).first!
+                    var reloads: [Bool] = []
+                    let token = item.observe(keyPaths: RItem.observableKeypathsForItemDetail) { change in
+                        guard case .change(_, let changes) = change else { return }
+                        reloads.append(ItemDetailActionHandler.shouldReloadData(for: changes))
+                    }
+                    defer { token.invalidate() }
+
+                    // Old values are reported only for changes made on a different thread.
+                    func writeInBackground(_ action: @escaping (Realm, RItem) throws -> Void) {
+                        let configuration = realm.configuration
+                        let group = DispatchGroup()
+                        DispatchQueue.global().async(group: group) {
+                            autoreleasepool {
+                                let realm = try! Realm(configuration: configuration)
+                                try! realm.write { try action(realm, realm.objects(RItem.self).filter(.key(key)).first!) }
+                            }
+                        }
+                        group.wait()
+                    }
+
+                    func submissionResponse(version: Int) {
+                        writeInBackground { realm, _ in
+                            try MarkObjectsAsSyncedDbRequest<RItem>(libraryId: .custom(.myLibrary), keys: [key], changeUuids: [:], version: version).process(in: realm)
+                        }
+                    }
+
+                    submissionResponse(version: 200)
+                    expect(reloads).toEventually(equal([false]))
+                    submissionResponse(version: 201)
+                    expect(reloads).toEventually(equal([false, false]))
+
+                    writeInBackground { _, item in
+                        item.version = 202
+                        item.changeType = .sync
+                    }
+                    expect(reloads).toEventually(equal([false, false, true]))
+                }
+            }
+
             context("when applying My Library last-read deletions") {
                 it("throws and leaves the item's last-read value unchanged") {
                     let key = "AAAAAAAA"
