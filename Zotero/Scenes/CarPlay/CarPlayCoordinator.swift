@@ -41,6 +41,21 @@ final class CarPlayCoordinator: NSObject {
         }
     }
 
+    /// Identifies the rows of an attachment. Attachment keys are unique only within a library.
+    private struct AttachmentRowKey: Hashable {
+        let key: String
+        let libraryId: LibraryIdentifier
+
+        init(key: String, libraryId: LibraryIdentifier) {
+            self.key = key
+            self.libraryId = libraryId
+        }
+
+        init(attachment: Attachment) {
+            self.init(key: attachment.key, libraryId: attachment.libraryId)
+        }
+    }
+
     /// Database observing of a template. Changes are coalesced, so that a burst of writes (e.g. during sync) rebuilds the list
     /// once instead of after every write. Deallocating it stops observing and cancels a pending rebuild.
     private final class TemplateObservation {
@@ -69,6 +84,8 @@ final class CarPlayCoordinator: NSObject {
     private static let readableContentTypes: Set<String> = ["application/pdf", "application/epub+zip", "text/html"]
     /// Delay of rebuilding a list after the database changes, see `TemplateObservation`.
     private static let listRebuildDelay: DispatchTimeInterval = .seconds(1)
+    /// CarPlay rejects pushing a popped template until it's gone, which can be shortly after the pop completes.
+    private static let restoreRetryInterval: DispatchTimeInterval = .milliseconds(50)
     /// Maximum depth of the template stack for audio apps. Pushing past it raises an exception.
     private static let maximumTemplateDepth = 5
 
@@ -78,8 +95,10 @@ final class CarPlayCoordinator: NSObject {
         formatter.maximumFractionDigits = 0
         return formatter
     }()
-    /// CarPlay shows only the personal library.
-    private static let libraryId: LibraryIdentifier = .custom(.myLibrary)
+    /// CarPlay starts in My Library, the library picker is one screen back.
+    private static let myLibrary = Library(identifier: .custom(.myLibrary), name: L10n.Libraries.myLibrary, metadataEditable: true, filesEditable: true)
+    /// Group properties shown in the library picker. `syncState` decides whether a group is listed (see `ReadAllGroupsDbRequest`).
+    private static let observableGroupKeyPaths = ["name", "orderId", "isLocalOnly", "canEditMetadata", "canEditFiles", "syncState"]
 
     private let interfaceController: CPInterfaceController
     private unowned let controllers: Controllers
@@ -88,10 +107,10 @@ final class CarPlayCoordinator: NSObject {
     private var deviceUnlockCancellable: AnyCancellable?
     /// Database observations of templates in the stack. Removed when their template leaves the stack.
     private var observations: [ObjectIdentifier: TemplateObservation] = [:]
-    /// Rows showing attachments, keyed by attachment key.
-    private var attachmentRows: [String: [AttachmentRow]] = [:]
+    /// Rows showing attachments, keyed by attachment key and library.
+    private var attachmentRows: [AttachmentRowKey: [AttachmentRow]] = [:]
     /// Attachment which is opened once its download finishes.
-    private var attachmentToOpen: String?
+    private var attachmentToOpen: AttachmentRowKey?
     /// Download observing of the logged in user, replaced on login/logout.
     private var downloadDisposeBag = DisposeBag()
     private var readAloudSession: CarPlayReadAloudSession?
@@ -102,8 +121,13 @@ final class CarPlayCoordinator: NSObject {
     private var readAloudDisposeBag = DisposeBag()
     /// Shown while the document of the read aloud session is being processed, replaced by Now Playing once reading starts.
     private var processingTemplate: CPListTemplate?
+    /// List closed to leave room for Now Playing above the processing screen, with the screen it was opened from. It's shown again
+    /// once processing ends, unless the user leaves the processing screen. Only the attachments screen is deep enough.
+    private var closedList: (template: CPTemplate, parent: CPTemplate)?
     /// Voice settings opened from Now Playing.
     private var voiceSettings: CarPlayVoiceSettings?
+    /// Whether the voice settings screen is being moved in the stack, so its disappearing doesn't close the settings.
+    private var isMovingVoiceSettings = false
     /// Whether reading should resume once the voice settings close, like `ReadAloudViewHandler.wasPlayingBeforeVoiceChange`.
     private var wasPlayingBeforeVoiceSettings = false
     /// Whether Now Playing was shown for the current session, i.e. reading has started. Voice settings opened before that
@@ -160,6 +184,7 @@ final class CarPlayCoordinator: NSObject {
         downloadDisposeBag = DisposeBag()
         attachmentRows = [:]
         attachmentToOpen = nil
+        closedList = nil
 
         guard isLoggedIn, let userControllers = controllers.userControllers else {
             setRoot(createMessageTemplate(title: L10n.Carplay.LoggedOut.title, subtitle: L10n.Carplay.LoggedOut.subtitle))
@@ -173,22 +198,31 @@ final class CarPlayCoordinator: NSObject {
             })
             .disposed(by: downloadDisposeBag)
 
-        setRoot(createLibraryTemplate(dbStorage: userControllers.dbStorage))
-    }
-
-    private func setRoot(_ template: CPTemplate) {
-        // Replacing the root removes all other templates from the stack.
-        let identifier = ObjectIdentifier(template)
-        observations = observations.filter({ $0.key == identifier })
-        interfaceController.setRootTemplate(template, animated: false) { _, error in
-            if let error {
-                DDLogError("CarPlayCoordinator: can't set root template - \(error)")
-            }
+        // The library picker is the root, but CarPlay starts in My Library, so that the picker is one step back.
+        let dbStorage = userControllers.dbStorage
+        let librariesTemplate = createLibrariesTemplate(dbStorage: dbStorage)
+        setRoot(librariesTemplate) { [weak self] in
+            // The root could have been replaced in the meantime (e.g. logout).
+            guard let self, interfaceController.rootTemplate === librariesTemplate, interfaceController.templates.count == 1 else { return }
+            push(createLibraryTemplate(library: Self.myLibrary, dbStorage: dbStorage), animated: false, completion: {})
         }
     }
 
-    private func push(_ template: CPTemplate, completion: @escaping () -> Void) {
-        interfaceController.pushTemplate(template, animated: true) { [weak self] _, error in
+    private func setRoot(_ template: CPTemplate, completion: (() -> Void)? = nil) {
+        // Replacing the root removes all other templates from the stack.
+        let identifier = ObjectIdentifier(template)
+        observations = observations.filter({ $0.key == identifier })
+        interfaceController.setRootTemplate(template, animated: false) { success, error in
+            if let error {
+                DDLogError("CarPlayCoordinator: can't set root template - \(error)")
+            }
+            guard success && error == nil else { return }
+            completion?()
+        }
+    }
+
+    private func push(_ template: CPTemplate, animated: Bool = true, completion: @escaping () -> Void) {
+        interfaceController.pushTemplate(template, animated: animated) { [weak self] _, error in
             if let error {
                 DDLogError("CarPlayCoordinator: can't push template - \(error)")
                 self?.observations[ObjectIdentifier(template)] = nil
@@ -197,20 +231,120 @@ final class CarPlayCoordinator: NSObject {
         }
     }
 
+    /// The last screen before the ones of read aloud.
+    private var topBrowsingTemplate: CPTemplate {
+        return interfaceController.templates.prefix(while: { !$0.isReadAloudScreen }).last ?? interfaceController.rootTemplate
+    }
+
+    /// Whether a screen of read aloud can be pushed above `templates`. CarPlay's own Now Playing button pushes Now Playing above any
+    /// screen, so there has to be room for it as well unless it's already in the stack.
+    private func hasRoomForReadAloudScreen(above templates: [CPTemplate]) -> Bool {
+        let addedCount = templates.contains(where: { $0 === CPNowPlayingTemplate.shared }) ? 1 : 2
+        return templates.count + addedCount <= Self.maximumTemplateDepth
+    }
+
+    /// Closes the processing screen and shows `closedList` again.
+    private func showClosedList(completion: @escaping () -> Void = {}) {
+        let parent = topBrowsingTemplate
+        pop(to: parent, restoring: closedTemplates(above: parent)) { [weak self] _ in
+            self?.closedList = nil
+            completion()
+        }
+    }
+
+    private func closedTemplates(above parent: CPTemplate) -> [CPTemplate] {
+        guard let closedList, closedList.parent === parent else { return [] }
+        return [closedList.template]
+    }
+
+    /// Pops to `template` and pushes `restoredTemplates` back above it.
+    private func pop(to template: CPTemplate, restoring restoredTemplates: [CPTemplate] = [], completion: @escaping (Bool) -> Void = { _ in }) {
+        let templates = interfaceController.templates
+        guard let index = templates.firstIndex(of: template) else {
+            completion(false)
+            return
+        }
+        let closedTemplates = templates.suffix(from: index + 1)
+        guard !closedTemplates.isEmpty else {
+            restore(restoredTemplates[...], above: template, completion: completion)
+            return
+        }
+        interfaceController.pop(to: template, animated: false) { [weak self] success, error in
+            if let error {
+                DDLogError("CarPlayCoordinator: can't pop to template - \(error)")
+            }
+            guard let self else { return }
+            // `templateDidDisappear` might not be called for templates which were covered.
+            for closed in closedTemplates where !interfaceController.templates.contains(closed) {
+                observations[ObjectIdentifier(closed)] = nil
+            }
+            guard success && error == nil else {
+                completion(false)
+                return
+            }
+            restore(restoredTemplates[...], above: template, completion: completion)
+        }
+    }
+
+    /// Pushes `templates` above `previous`, `animated` applies only to the last one.
+    private func restore(
+        _ templates: ArraySlice<CPTemplate>,
+        above previous: CPTemplate,
+        animated: Bool = false,
+        attempts: Int = 20,
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard let template = templates.first else {
+            completion(true)
+            return
+        }
+        // The stack could have changed in the meantime (e.g. logout).
+        guard interfaceController.templates.contains(previous) else {
+            completion(false)
+            return
+        }
+        let retry = { [weak self] in
+            guard attempts > 1 else {
+                completion(false)
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.restoreRetryInterval) {
+                self?.restore(templates, above: previous, animated: animated, attempts: attempts - 1, completion: completion)
+            }
+        }
+        // A pop which completes during another transition is applied to the stack only after the transition.
+        guard interfaceController.topTemplate === previous else {
+            retry()
+            return
+        }
+        interfaceController.pushTemplate(template, animated: animated && templates.count == 1) { [weak self] success, error in
+            guard let self else { return }
+            if success && error == nil {
+                restore(templates.dropFirst(), above: template, animated: animated, completion: completion)
+                return
+            }
+            if attempts == 1 {
+                DDLogError("CarPlayCoordinator: can't restore template - \(String(describing: error))")
+            }
+            retry()
+        }
+    }
+
     /// Same as tapping an attachment in the app: cancels its download if it's in progress, otherwise downloads it if needed
     /// and opens it once it's ready.
     private func toggleDownload(attachment: Attachment, parentKey: String?) {
         guard let fileDownloader = controllers.userControllers?.fileDownloader else { return }
         // Rows keep the latest state of the attachment (a finished download makes it local).
-        let attachment = attachmentRows[attachment.key]?.first(where: { $0.row != nil })?.attachment ?? attachment
+        let rowKey = AttachmentRowKey(attachment: attachment)
+        let attachment = attachmentRows[rowKey]?.first(where: { $0.row != nil })?.attachment ?? attachment
 
         if fileDownloader.data(for: attachment.key, parentKey: parentKey, libraryId: attachment.libraryId).progress != nil {
-            if attachmentToOpen == attachment.key {
+            if attachmentToOpen == rowKey {
                 attachmentToOpen = nil
             }
             fileDownloader.cancel(key: attachment.key, parentKey: parentKey, libraryId: attachment.libraryId)
         } else {
-            attachmentToOpen = attachment.key
+            attachmentToOpen = rowKey
             fileDownloader.downloadIfNeeded(attachment: attachment, parentKey: parentKey, retryIfNeeded: false)
         }
     }
@@ -218,8 +352,8 @@ final class CarPlayCoordinator: NSObject {
     // MARK: - Read aloud
 
     /// Reads the downloaded attachment aloud.
-    private func open(attachmentKey key: String, parentKey: String?) {
-        guard let attachment = attachmentRows[key]?.first(where: { $0.row != nil })?.attachment else { return }
+    private func open(attachment rowKey: AttachmentRowKey, parentKey: String?) {
+        guard let attachment = attachmentRows[rowKey]?.first(where: { $0.row != nil })?.attachment else { return }
         guard FeatureGates.enabled.contains(.speech),
               case .file(let filename, let contentType, _, _, _) = attachment.type,
               Self.readableContentTypes.contains(contentType),
@@ -230,7 +364,7 @@ final class CarPlayCoordinator: NSObject {
             return
         }
 
-        DDLogInfo("CarPlayCoordinator: read aloud attachment \(key)")
+        DDLogInfo("CarPlayCoordinator: read aloud attachment \(rowKey.key); \(rowKey.libraryId)")
         stopReadAloud()
 
         // Now Playing shows the parent item, a standalone attachment shows itself.
@@ -282,16 +416,19 @@ final class CarPlayCoordinator: NSObject {
                     showNowPlayingIfProcessing()
 
                 case .outOfCredits:
-                    hideProcessing()
-                    // Switching to another voice (e.g. a free local one) is the way to continue. When credits run out at
-                    // startup, the Now Playing buttons with voice settings aren't shown yet, so they're offered here.
-                    showAlert(title: L10n.Carplay.outOfCredits, offersVoiceSettings: readAloudSession?.voice != nil)
+                    hideProcessing { [weak self] in
+                        guard let self else { return }
+                        // Switching to another voice (e.g. a free local one) is the way to continue. When credits run out at
+                        // startup, the Now Playing buttons with voice settings aren't shown yet, so they're offered here.
+                        showAlert(title: L10n.Carplay.outOfCredits, offersVoiceSettings: readAloudSession?.voice != nil)
+                    }
 
                 case .stopped:
                     // Stopping while the document is still being processed means it couldn't be read.
                     guard processingTemplate != nil else { return }
-                    hideProcessing()
-                    showAlert(title: L10n.Carplay.processingFailed)
+                    hideProcessing { [weak self] in
+                        self?.showAlert(title: L10n.Carplay.processingFailed)
+                    }
 
                 case .initializing, .loading:
                     break
@@ -304,13 +441,6 @@ final class CarPlayCoordinator: NSObject {
 
     private func showVoiceSettings() {
         guard voiceSettings == nil, let session = readAloudSession, let voice = session.voice else { return }
-        // Now Playing is normally right above the collection, but CarPlay's own Now Playing button can push it anywhere. The
-        // settings and language screens have to fit under the template depth limit, pushing past it raises an exception.
-        let depth = interfaceController.templates.count
-        guard depth + 1 <= Self.maximumTemplateDepth else {
-            DDLogWarn("CarPlayCoordinator: no room for voice settings at depth \(depth)")
-            return
-        }
         let state = session.state.value
         wasPlayingBeforeVoiceSettings = state.isSpeakingOrLoading || state.isOutOfCredits
         session.pause()
@@ -321,13 +451,57 @@ final class CarPlayCoordinator: NSObject {
             language: session.language,
             detectedLanguage: session.detectedLanguage,
             remoteVoicesController: session.remoteVoicesController,
-            allowsLanguageScreen: depth + 2 <= Self.maximumTemplateDepth
+            prepareForLanguageScreen: { [weak self] completion in
+                self?.makeRoomForLanguageScreen(completion: completion)
+            }
         )
         voiceSettings = settings
+
+        // Pushing past the template depth limit raises an exception, so screens above the library are closed if there's no room.
+        let templates = interfaceController.templates
+        guard !hasRoomForReadAloudScreen(above: templates) else {
+            push(voiceSettings: settings)
+            return
+        }
+        let nowPlaying = CPNowPlayingTemplate.shared
+        pop(to: templates[1], restoring: templates.last === nowPlaying ? [nowPlaying] : []) { [weak self] success in
+            guard let self, voiceSettings === settings else { return }
+            guard success else {
+                closeVoiceSettings()
+                return
+            }
+            push(voiceSettings: settings)
+        }
+    }
+
+    private func push(voiceSettings settings: CarPlayVoiceSettings) {
         interfaceController.pushTemplate(settings.settingsTemplate, animated: true) { [weak self] _, error in
             guard let error else { return }
             DDLogError("CarPlayCoordinator: can't push voice settings - \(error)")
-            self?.closeVoiceSettings()
+            guard let self, voiceSettings === settings else { return }
+            closeVoiceSettings()
+        }
+    }
+
+    /// Closes screens between the library and Now Playing if the language screen wouldn't fit under the template depth limit.
+    private func makeRoomForLanguageScreen(completion: @escaping () -> Void) {
+        guard let settings = voiceSettings, !isMovingVoiceSettings else { return }
+        let templates = interfaceController.templates
+        guard !hasRoomForReadAloudScreen(above: templates) else {
+            completion()
+            return
+        }
+        isMovingVoiceSettings = true
+        let restoredTemplates = templates.filter({ $0 === CPNowPlayingTemplate.shared || $0 === settings.settingsTemplate })
+        pop(to: templates[1], restoring: restoredTemplates) { [weak self] success in
+            guard let self else { return }
+            isMovingVoiceSettings = false
+            guard voiceSettings === settings else { return }
+            if success {
+                completion()
+            } else if !interfaceController.templates.contains(settings.settingsTemplate) {
+                closeVoiceSettings()
+            }
         }
     }
 
@@ -382,17 +556,28 @@ final class CarPlayCoordinator: NSObject {
         let template = CPListTemplate(title: title, sections: [])
         template.emptyViewTitleVariants = [L10n.Carplay.processingDocument]
         template.emptyViewSubtitleVariants = []
+        template.markAsReadAloudScreen()
         processingTemplate = template
 
-        // Processing and Now Playing are shown right above the collection (the attachments screen is closed), so that voice
-        // settings and its language screen fit under the template depth limit of CarPlay (5).
+        // Screens of the previous reading are closed first, and the deepest list if there's no room above it.
         let templates = interfaceController.templates
-        if templates.count > 2 {
-            interfaceController.pop(to: templates[1], animated: false) { [weak self] _, _ in
-                guard let self, activeSessionId == sessionId else { return }
-                push(processingTemplate: template, sessionId: sessionId, completion: completion)
+        let browsingTemplates = Array(templates.prefix(while: { !$0.isReadAloudScreen }))
+        var parent = topBrowsingTemplate
+        if !hasRoomForReadAloudScreen(above: browsingTemplates) {
+            parent = browsingTemplates[browsingTemplates.count - 2]
+            closedList = (topBrowsingTemplate, parent)
+        } else if !templates.contains(where: { $0.isReadAloudScreen && $0 !== CPNowPlayingTemplate.shared }) {
+            // Kept only when another document is being processed already.
+            closedList = nil
+        }
+        pop(to: parent) { [weak self] success in
+            guard let self, activeSessionId == sessionId else { return }
+            guard success else {
+                closedList = nil
+                stopReadAloud()
+                showAlert(title: L10n.Carplay.processingFailed)
+                return
             }
-        } else {
             push(processingTemplate: template, sessionId: sessionId, completion: completion)
         }
 
@@ -436,19 +621,33 @@ final class CarPlayCoordinator: NSObject {
                 // Reading starts only with the processing screen shown, it's what Now Playing replaces and what cancels
                 // reading when closed.
                 stopReadAloud()
-                showAlert(title: L10n.Carplay.processingFailed)
+                showClosedList { [weak self] in
+                    self?.showAlert(title: L10n.Carplay.processingFailed)
+                }
                 return
             }
             completion()
         }
     }
 
-    private func hideProcessing() {
-        guard let processingTemplate else { return }
+    private func hideProcessing(completion: @escaping () -> Void = {}) {
+        guard let processingTemplate else {
+            completion()
+            return
+        }
         // Cleared first, so that disappearing of the template doesn't stop reading.
         self.processingTemplate = nil
-        guard interfaceController.topTemplate === processingTemplate else { return }
+        guard interfaceController.topTemplate === processingTemplate else {
+            closedList = nil
+            completion()
+            return
+        }
+        guard closedList == nil else {
+            showClosedList(completion: completion)
+            return
+        }
         interfaceController.popTemplate(animated: true, completion: nil)
+        completion()
     }
 
     private func showNowPlayingIfProcessing() {
@@ -469,14 +668,21 @@ final class CarPlayCoordinator: NSObject {
         }
         nowPlaying.updateNowPlayingButtons(buttons)
 
-        guard interfaceController.topTemplate === processingTemplate else {
-            interfaceController.pushTemplate(nowPlaying, animated: true, completion: nil)
-            return
-        }
         let sessionId = activeSessionId
-        interfaceController.popTemplate(animated: false) { [weak self] _, _ in
-            guard let self, activeSessionId == sessionId else { return }
-            interfaceController.pushTemplate(nowPlaying, animated: true, completion: nil)
+        let browsingTemplate = topBrowsingTemplate
+        // CarPlay's own Now Playing button could have pushed it above the processing screen already, then it only stays there.
+        let animated = interfaceController.topTemplate === processingTemplate
+        pop(to: browsingTemplate) { [weak self] success in
+            guard let self else { return }
+            guard success, activeSessionId == sessionId else {
+                if activeSessionId == nil {
+                    showClosedList()
+                }
+                return
+            }
+            restore((closedTemplates(above: browsingTemplate) + [nowPlaying])[...], above: browsingTemplate, animated: animated) { [weak self] _ in
+                self?.closedList = nil
+            }
         }
     }
 
@@ -507,29 +713,91 @@ final class CarPlayCoordinator: NSObject {
         return template
     }
 
-    private func createLibraryTemplate(dbStorage: DbStorage) -> CPListTemplate {
-        let template = CPListTemplate(title: L10n.Libraries.myLibrary, sections: [])
+    /// Library picker: My Library and group libraries, like in the app.
+    private func createLibrariesTemplate(dbStorage: DbStorage) -> CPListTemplate {
+        let template = CPListTemplate(title: L10n.Carplay.libraries, sections: [])
 
         do {
-            let collections = try dbStorage.perform(request: ReadCarPlayCollectionsDbRequest(libraryId: Self.libraryId), on: .main)
-            bind(template, to: [token(for: collections, keyPaths: RCollection.observableKeypathsForList)]) { [weak self] in
+            let groups = try dbStorage.perform(request: ReadAllGroupsDbRequest(), on: .main)
+            bind(template, to: [token(for: groups, keyPaths: Self.observableGroupKeyPaths)]) { [weak self] in
                 guard let self else { return [] }
-                // Collections marked to be shown in CarPlay are listed without hierarchy, between the custom collections
-                // in the same order as in the app.
-                let sortedCollections = collections
-                    .sorted(by: { $0.name.compare($1.name, options: [.numeric], locale: Locale.autoupdatingCurrent) == .orderedAscending })
-                    .map({ Collection(object: $0) })
-                let rootCollections = [Collection(custom: .recentlyRead)] + sortedCollections + [Collection(custom: .publications)]
-                return [CPListSection(items: collectionRows(for: rootCollections, dbStorage: dbStorage, limit: CPListTemplate.maximumItemCount))]
+                var sections = [CPListSection(items: [libraryRow(for: Self.myLibrary, iconName: Asset.Images.Cells.library.name, dbStorage: dbStorage)])]
+                // Results are mapped lazily, the array creates each row just once.
+                let groupRows = Array(groups.prefix(CPListTemplate.maximumItemCount - 1)).map { group in
+                    self.libraryRow(for: Library(group: group), iconName: Self.iconName(for: group), dbStorage: dbStorage)
+                }
+                if !groupRows.isEmpty {
+                    sections.append(CPListSection(items: groupRows, header: L10n.Libraries.groupLibraries, sectionIndexTitle: nil))
+                }
+                return sections
             }
         } catch let error {
-            DDLogError("CarPlayCoordinator: can't load collections - \(error)")
+            DDLogError("CarPlayCoordinator: can't load groups - \(error)")
+            template.updateSections([CPListSection(items: [libraryRow(for: Self.myLibrary, iconName: Asset.Images.Cells.library.name, dbStorage: dbStorage)])])
         }
 
         return template
     }
 
-    private func createCollectionTemplate(collection: Collection, dbStorage: DbStorage) -> CPListTemplate {
+    /// Same icons as in the app's library list (`LibraryCell`).
+    private static func iconName(for group: RGroup) -> String {
+        if group.isLocalOnly {
+            return Asset.Images.Cells.libraryArchived.name
+        }
+        if !group.canEditMetadata {
+            return Asset.Images.Cells.libraryReadonly.name
+        }
+        return Asset.Images.Cells.library.name
+    }
+
+    private func createLibraryTemplate(library: Library, dbStorage: DbStorage) -> CPListTemplate {
+        let template = CPListTemplate(title: library.name, sections: [])
+
+        do {
+            let collections = try dbStorage.perform(request: ReadCarPlayCollectionsDbRequest(libraryId: library.identifier), on: .main)
+            bind(template, to: [token(for: collections, keyPaths: RCollection.observableKeypathsForList)]) { [weak self] in
+                guard let self else { return [] }
+                // Collections marked to be shown in CarPlay are listed without hierarchy, between the custom collections
+                // in the same order as in the app. My Publications exist only in My Library.
+                let sortedCollections = collections
+                    .sorted(by: { $0.name.compare($1.name, options: [.numeric], locale: Locale.autoupdatingCurrent) == .orderedAscending })
+                    .map({ Collection(object: $0) })
+                var rootCollections = [Collection(custom: .recentlyRead)] + sortedCollections
+                if library.identifier.isMyLibrary {
+                    rootCollections.append(Collection(custom: .publications))
+                }
+                return [CPListSection(items: collectionRows(for: rootCollections, libraryId: library.identifier, dbStorage: dbStorage, limit: CPListTemplate.maximumItemCount))]
+            }
+        } catch let error {
+            DDLogError("CarPlayCoordinator: can't load collections of \(library.identifier) - \(error)")
+        }
+
+        if case .group(let groupId) = library.identifier {
+            closeWhenDeleted(template, groupId: groupId, dbStorage: dbStorage)
+        }
+
+        return template
+    }
+
+    /// Returns to the library picker once the group is deleted.
+    private func closeWhenDeleted(_ template: CPListTemplate, groupId: Int, dbStorage: DbStorage) {
+        do {
+            let group = try dbStorage.perform(request: ReadGroupDbRequest(identifier: groupId), on: .main)
+            let token = group.observe(keyPaths: RGroup.observableKeypathsForAccessRights, on: .main) { [weak self, weak template] (change: ObjectChange<RGroup>) in
+                guard case .deleted = change, let self, let template else { return }
+                let templates = interfaceController.templates
+                guard templates.count > 1, templates[1] === template else { return }
+                DDLogInfo("CarPlayCoordinator: group \(groupId) deleted, close its library")
+                let nowPlaying = CPNowPlayingTemplate.shared
+                pop(to: templates[0], restoring: templates.last === nowPlaying ? [nowPlaying] : [])
+            }
+            observations[ObjectIdentifier(template)]?.tokens.append(token)
+        } catch let error {
+            DDLogError("CarPlayCoordinator: can't observe group \(groupId) - \(error)")
+        }
+    }
+
+    private func createCollectionTemplate(collection: Collection, libraryId: LibraryIdentifier, dbStorage: DbStorage) -> CPListTemplate {
         let template = CPListTemplate(title: collection.name, sections: [])
         template.emptyViewTitleVariants = [L10n.Carplay.NoItems.title]
         template.emptyViewSubtitleVariants = [L10n.Carplay.NoItems.subtitle]
@@ -539,11 +807,11 @@ final class CarPlayCoordinator: NSObject {
             switch collection.identifier {
             case .collection(let key):
                 // Subcollections are not listed, so their items are always shown in the collection.
-                let request = ReadCollectionItemsDbRequest(collectionKey: key, libraryId: Self.libraryId, includeSubcollections: true, sortType: Defaults.shared.itemsSortType)
+                let request = ReadCollectionItemsDbRequest(collectionKey: key, libraryId: libraryId, includeSubcollections: true, sortType: Defaults.shared.itemsSortType)
                 items = try dbStorage.perform(request: request, on: .main)
 
             case .custom, .search:
-                let request = ReadItemsDbRequest(collectionId: collection.identifier, libraryId: Self.libraryId, sortType: Defaults.shared.itemsSortType)
+                let request = ReadItemsDbRequest(collectionId: collection.identifier, libraryId: libraryId, sortType: Defaults.shared.itemsSortType)
                 items = try dbStorage.perform(request: request, on: .main)
             }
 
@@ -574,7 +842,19 @@ final class CarPlayCoordinator: NSObject {
 
     // MARK: - Rows
 
-    private func collectionRows(for collections: [Collection], dbStorage: DbStorage, limit: Int) -> [CPListItem] {
+    private func libraryRow(for library: Library, iconName: String, dbStorage: DbStorage) -> CPListItem {
+        let row = CPListItem(text: library.name, detailText: nil, image: templateIconImage(named: iconName), accessoryImage: nil, accessoryType: .disclosureIndicator)
+        row.handler = { [weak self] _, completion in
+            guard let self else {
+                completion()
+                return
+            }
+            push(createLibraryTemplate(library: library, dbStorage: dbStorage), completion: completion)
+        }
+        return row
+    }
+
+    private func collectionRows(for collections: [Collection], libraryId: LibraryIdentifier, dbStorage: DbStorage, limit: Int) -> [CPListItem] {
         return collections.prefix(limit).map { collection in
             let row = CPListItem(text: collection.name, detailText: nil, image: templateIconImage(named: collection.iconName), accessoryImage: nil, accessoryType: .disclosureIndicator)
             row.handler = { [weak self] _, completion in
@@ -582,7 +862,7 @@ final class CarPlayCoordinator: NSObject {
                     completion()
                     return
                 }
-                push(createCollectionTemplate(collection: collection, dbStorage: dbStorage), completion: completion)
+                push(createCollectionTemplate(collection: collection, libraryId: libraryId, dbStorage: dbStorage), completion: completion)
             }
             return row
         }
@@ -655,14 +935,14 @@ final class CarPlayCoordinator: NSObject {
     // MARK: - Downloads
 
     private func process(downloadUpdate update: AttachmentDownloader.Update) {
-        guard update.libraryId == Self.libraryId else { return }
+        let rowKey = AttachmentRowKey(key: update.key, libraryId: update.libraryId)
 
         switch update.kind {
         case .ready(let compressed):
-            updateRows(of: update.key, change: { $0.changed(location: .local, compressed: compressed) })
-            guard attachmentToOpen == update.key else { return }
+            updateRows(of: rowKey, change: { $0.changed(location: .local, compressed: compressed) })
+            guard attachmentToOpen == rowKey else { return }
             attachmentToOpen = nil
-            open(attachmentKey: update.key, parentKey: update.parentKey)
+            open(attachment: rowKey, parentKey: update.parentKey)
 
         case .progress:
             // Extraction sends quick progress updates after the download is already finished, those are skipped (same as in
@@ -670,18 +950,18 @@ final class CarPlayCoordinator: NSObject {
             guard let progress = controllers.userControllers?.fileDownloader.data(for: update.key, parentKey: update.parentKey, libraryId: update.libraryId).progress,
                   progress < 1
             else { return }
-            updateRows(of: update.key)
+            updateRows(of: rowKey)
 
         case .cancelled:
-            updateRows(of: update.key)
-            if attachmentToOpen == update.key {
+            updateRows(of: rowKey)
+            if attachmentToOpen == rowKey {
                 attachmentToOpen = nil
             }
 
         case .failed(let error):
             DDLogError("CarPlayCoordinator: can't download attachment \(update.key) - \(error)")
-            updateRows(of: update.key)
-            guard attachmentToOpen == update.key else { return }
+            updateRows(of: rowKey)
+            guard attachmentToOpen == rowKey else { return }
             attachmentToOpen = nil
             showAlert(title: L10n.Carplay.downloadFailed)
         }
@@ -690,19 +970,20 @@ final class CarPlayCoordinator: NSObject {
     private func register(_ row: CPListItem, attachment: Attachment, parentKey: String?, slot: AttachmentRow.Slot) {
         let attachmentRow = AttachmentRow(row: row, attachment: attachment, parentKey: parentKey, slot: slot)
         set(image: image(for: attachmentRow), for: attachmentRow)
-        attachmentRows[attachment.key] = (attachmentRows[attachment.key] ?? []).filter({ $0.row != nil }) + [attachmentRow]
+        let rowKey = AttachmentRowKey(attachment: attachment)
+        attachmentRows[rowKey] = (attachmentRows[rowKey] ?? []).filter({ $0.row != nil }) + [attachmentRow]
     }
 
     /// Updates icons of rows showing the attachment, changing the attachment first if `change` returns a new one.
-    private func updateRows(of key: String, change: ((Attachment) -> Attachment?)? = nil) {
-        guard var rows = attachmentRows[key]?.filter({ $0.row != nil }) else { return }
+    private func updateRows(of rowKey: AttachmentRowKey, change: ((Attachment) -> Attachment?)? = nil) {
+        guard var rows = attachmentRows[rowKey]?.filter({ $0.row != nil }) else { return }
         for index in rows.indices {
             if let changed = change?(rows[index].attachment) {
                 rows[index].attachment = changed
             }
             set(image: image(for: rows[index]), for: rows[index])
         }
-        attachmentRows[key] = rows.isEmpty ? nil : rows
+        attachmentRows[rowKey] = rows.isEmpty ? nil : rows
     }
 
     private func set(image: UIImage?, for attachmentRow: AttachmentRow) {
@@ -835,14 +1116,30 @@ extension CarPlayCoordinator: CPInterfaceControllerDelegate {
         // Leaving the processing screen cancels reading of the document.
         if aTemplate === processingTemplate {
             processingTemplate = nil
+            closedList = nil
             stopReadAloud()
         }
 
-        // Voice settings close once both their screens are gone.
+        // Voice settings close once both their screens are gone. Other templates can disappear before the settings are pushed.
         if let voiceSettings,
+           !isMovingVoiceSettings,
+           aTemplate === voiceSettings.settingsTemplate || aTemplate === voiceSettings.languageTemplate,
            !interfaceController.templates.contains(voiceSettings.settingsTemplate),
            !(voiceSettings.languageTemplate.flatMap({ interfaceController.templates.contains($0) }) ?? false) {
             closeVoiceSettings()
         }
+    }
+}
+
+extension CPTemplate {
+    private static let readAloudScreen = "readAloudScreen"
+
+    /// Now Playing, or a screen marked with `markAsReadAloudScreen()`.
+    var isReadAloudScreen: Bool {
+        return self === CPNowPlayingTemplate.shared || (userInfo as? String) == Self.readAloudScreen
+    }
+
+    func markAsReadAloudScreen() {
+        userInfo = Self.readAloudScreen
     }
 }

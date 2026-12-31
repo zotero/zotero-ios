@@ -184,10 +184,11 @@ extension ExpandableCollectionsCollectionViewHandler: UICollectionViewDelegate {
                 }
                 actions.append(createBibliography)
 
-                // CarPlay shows only My Library.
-                if viewModel.state.library.identifier.isMyLibrary {
-                    let title = collection.showsInCarPlay ? L10n.Collections.hideFromCarplay : L10n.Collections.showInCarplay
-                    let carPlay = UIAction(title: title, image: UIImage(systemName: "car")) { [weak viewModel] _ in
+                // Only useful to people who use CarPlay, so it's shown once the app has been connected to it. A collection already
+                // shown in CarPlay can always be hidden.
+                if Defaults.shared.didConnectCarPlay || collection.showsInCarPlay {
+                    let carPlayTitle = collection.showsInCarPlay ? L10n.Collections.hideFromCarplay : L10n.Collections.showInCarplay
+                    let carPlay = UIAction(title: carPlayTitle, image: UIImage(systemName: "car")) { [weak viewModel] _ in
                         viewModel?.process(action: .toggleShowsInCarPlay(collection))
                     }
                     actions.append(carPlay)

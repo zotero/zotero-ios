@@ -27,8 +27,8 @@ final class CarPlayVoiceSettings {
     private var loadingSampleVoiceId: String?
     /// State of the "automatic" toggle in the language screen.
     private var isAutoLanguageEnabled: Bool
-    /// Whether the language screen fits under the template depth limit.
-    private let allowsLanguageScreen: Bool
+    /// Makes room for the language screen under the template depth limit, calls the completion once it can be pushed.
+    private let prepareForLanguageScreen: (@escaping () -> Void) -> Void
     let settingsTemplate: CPListTemplate
     private(set) var languageTemplate: CPListTemplate?
 
@@ -48,10 +48,10 @@ final class CarPlayVoiceSettings {
         language: String?,
         detectedLanguage: String,
         remoteVoicesController: RemoteVoicesController,
-        allowsLanguageScreen: Bool
+        prepareForLanguageScreen: @escaping (@escaping () -> Void) -> Void
     ) {
         self.interfaceController = interfaceController
-        self.allowsLanguageScreen = allowsLanguageScreen
+        self.prepareForLanguageScreen = prepareForLanguageScreen
         model = ReadAloudVoiceSelectionModel(
             initialVoice: selectedVoice,
             language: language,
@@ -64,6 +64,7 @@ final class CarPlayVoiceSettings {
         sampleDisposeBag = DisposeBag()
         isAutoLanguageEnabled = model.language == .auto
         settingsTemplate = CPListTemplate(title: L10n.Settings.title, sections: [])
+        settingsTemplate.markAsReadAloudScreen()
 
         observeModel()
         model.onAppear()
@@ -119,7 +120,7 @@ final class CarPlayVoiceSettings {
 
     private func reloadSettings() {
         var sections: [CPListSection] = []
-        if model.canShowLanguage && allowsLanguageScreen {
+        if model.canShowLanguage {
             sections.append(languageSection())
         }
         sections.append(typeSection())
@@ -155,7 +156,9 @@ final class CarPlayVoiceSettings {
         }
         let row = CPListItem(text: L10n.Speech.language, detailText: detail, image: nil, accessoryImage: nil, accessoryType: .disclosureIndicator)
         row.handler = { [weak self] _, completion in
-            self?.showLanguages()
+            self?.prepareForLanguageScreen { [weak self] in
+                self?.showLanguages()
+            }
             completion()
         }
         return CPListSection(items: [row])
@@ -249,6 +252,7 @@ final class CarPlayVoiceSettings {
 
     private func showLanguages() {
         let template = CPListTemplate(title: L10n.Speech.language, sections: [])
+        template.markAsReadAloudScreen()
         languageTemplate = template
         isAutoLanguageEnabled = model.language == .auto
         reloadLanguages()
