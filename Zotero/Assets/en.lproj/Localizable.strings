@@ -638,6 +638,7 @@
 "accessibility.collections.shown_in_carplay" = "Shown in CarPlay";
 
 "carplay.loading" = "Loading…";
+"carplay.libraries" = "Libraries";
 "carplay.logged_out.title" = "Not Logged In";
 "carplay.logged_out.subtitle" = "Log in to Zotero on your iPhone.";
 "carplay.locked.title" = "Unlock Your iPhone";

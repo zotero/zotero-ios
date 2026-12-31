@@ -13,6 +13,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
         guard let delegate = UIApplication.shared.delegate as? AppDelegate, let controllers = delegate.controllers else { return }
+        // Shows CarPlay options in the app from now on.
+        Defaults.shared.didConnectCarPlay = true
         let coordinator = CarPlayCoordinator(interfaceController: interfaceController, controllers: controllers)
         coordinator.start()
         self.coordinator = coordinator

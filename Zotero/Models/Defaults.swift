@@ -183,6 +183,12 @@ final class Defaults {
     @UserDefault(key: "DidShowReadAloudOnboarding", defaultValue: false)
     var didShowReadAloudOnboarding: Bool
 
+    // MARK: - CarPlay
+
+    /// Whether the app has been connected to CarPlay at least once. CarPlay options are shown in the app only then.
+    @UserDefault(key: "DidConnectCarPlay", defaultValue: false)
+    var didConnectCarPlay: Bool
+
     #endif
 
     // MARK: - Citation / Bibliography Export
