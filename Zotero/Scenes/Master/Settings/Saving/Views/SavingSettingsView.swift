@@ -15,6 +15,8 @@ struct SavingSettingsView: View {
         Form {
             SettingsToggleRow(title: L10n.Settings.Saving.filesTitle, subtitle: L10n.Settings.Saving.filesMessage,
                               value: self.viewModel.binding(keyPath: \.includeAttachment, action: { .setIncludeAttachment($0) }))
+            SettingsToggleRow(title: L10n.Settings.Saving.snapshotsTitle, subtitle: L10n.Settings.Saving.snapshotsMessage,
+                              value: viewModel.binding(keyPath: \.saveSnapshot, action: { .setSaveSnapshot($0) }))
             SettingsToggleRow(title: L10n.Settings.Saving.tagsTitle, subtitle: L10n.Settings.Saving.tagsMessage,
                               value: self.viewModel.binding(keyPath: \.includeTags, action: { .setIncludeTags($0) }))
         }

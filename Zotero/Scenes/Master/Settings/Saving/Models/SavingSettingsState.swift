@@ -27,6 +27,15 @@ struct SavingSettingsState: ViewModelState {
             Defaults.shared.shareExtensionIncludeAttachment = newValue
         }
     }
+    var saveSnapshot: Bool {
+        get {
+            return Defaults.shared.shareExtensionSaveSnapshot
+        }
+
+        set {
+            Defaults.shared.shareExtensionSaveSnapshot = newValue
+        }
+    }
 
     func cleanup() {}
 }

@@ -11,4 +11,5 @@ import Foundation
 enum SavingSettingsAction {
     case setIncludeTags(Bool)
     case setIncludeAttachment(Bool)
+    case setSaveSnapshot(Bool)
 }

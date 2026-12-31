@@ -25,6 +25,11 @@ struct SavingSettingsActionHandler: ViewModelActionHandler {
             self.update(viewModel: viewModel) { state in
                 state.includeAttachment = value
             }
+
+        case .setSaveSnapshot(let value):
+            update(viewModel: viewModel) { state in
+                state.saveSnapshot = value
+            }
         }
     }
 }

@@ -28,6 +28,7 @@ class WebViewHandler: NSObject {
         case urlMissingTranslators
         case navigationNotStarted
         case webContentProcessTerminated
+        case loadTimedOut
     }
 
     private enum InitializationState {
@@ -211,6 +212,8 @@ class WebViewHandler: NSObject {
     /// The navigation `webDidLoad` waits for. Other navigations in `webView`, such as a challenge page's own reloads, are ignored, so they can't
     /// resolve or fail a load they didn't start.
     private var pendingNavigation: WKNavigation?
+    /// Whether the web view started showing the page of `pendingNavigation`, i.e. the server responded.
+    private var pendingNavigationDidCommit = false
     /// Identifies the latest `load(fileUrl:)` or `load(webUrl:)` call, so that an earlier load can't affect it.
     private var loadIdentifier = 0
     var receivedMessageHandler: ((String, Any) -> Void)?
@@ -347,6 +350,7 @@ class WebViewHandler: NSObject {
         let request = URLRequest(url: webUrl)
         // Until the delayed load below starts, no navigation may resolve or fail this load.
         pendingNavigation = nil
+        pendingNavigationDidCommit = false
         // Share extension started crashing when `load()` was called immediately, a little delay fixed the crash (##616)
         DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(1)) { [weak self] in
             // Skip if this load was disposed or a newer load started in the meantime.
@@ -360,6 +364,30 @@ class WebViewHandler: NSObject {
             pendingNavigation = navigation
         }
         return createWebLoadedSingle(loadIdentifier: urlLoadIdentifier)
+    }
+
+    /// Loads a web page like `load(webUrl:)`, but doesn't wait longer than `timeout` for the load to finish. A page which has been shown by then,
+    /// but didn't finish loading (e.g. a resource of it keeps loading), is used as it is. Otherwise the load fails with `Error.loadTimedOut`.
+    func load(webUrl: URL, timeout: RxTimeInterval) -> Single<()> {
+        return load(webUrl: webUrl)
+            .timeout(timeout, scheduler: MainScheduler.instance)
+            .catch { [weak self] error in
+                guard case RxError.timeout = error else { return .error(error) }
+                // Before the navigation is committed the web view already reports the requested url, though it has nothing of the page yet.
+                guard let self, let webView, pendingNavigationDidCommit, let scheme = webView.url?.scheme, scheme == "http" || scheme == "https" else {
+                    DDLogError("WebViewHandler: load timed out - \(webUrl.absoluteString)")
+                    self?.webView?.stopLoading()
+                    return .error(Error.loadTimedOut)
+                }
+                DDLogWarn("WebViewHandler: load didn't finish in time, using the page as it is - \(webUrl.absoluteString)")
+                webView.stopLoading()
+                return .just(())
+            }
+    }
+
+    /// Whether HTTP requests made for the web view are waiting for a response.
+    var hasActiveRequests: Bool {
+        return !activeRequests.isEmpty
     }
 
     func call(javascript: String) -> Single<Any> {
@@ -821,6 +849,11 @@ extension WebViewHandler: WKNavigationDelegate {
             pendingNavigation = nil
             webDidLoad?(.success(()))
         }
+    }
+
+    public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard isPending(navigation) else { return }
+        pendingNavigationDidCommit = true
     }
 
     public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Swift.Error) {
