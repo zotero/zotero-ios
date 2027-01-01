@@ -734,7 +734,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     /// Checks whether a received database change of an annotation is a document save, by its `dateModified`. The matched save and earlier ones are
     /// forgotten, as their changes were received too (in this change, or before it).
     /// - returns: `true` if the change is a document save.
-    @discardableResult
     private func consumeDocumentSave(key: String, dateModified: Date) -> Bool {
         guard let dates = documentSaveDatesByKey[key] else { return false }
         let dateModifiedMilliseconds = milliseconds(of: dateModified)
@@ -1037,6 +1036,8 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         var updatedPdfAnnotations: [[String: Any]] = []
         var deletedPdfAnnotations: [String] = []
         var insertedPdfAnnotations: [[String: Any]] = []
+        // Keys of inserted annotations which were saved by the document
+        var insertedDocumentSaveKeys: Set<String> = []
 
         // Check which annotations changed and update Html/Epub
         // Modifications are indexed by the previously observed items
@@ -1116,10 +1117,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 popoverWasInserted = true
             }
 
-            // Annotations saved by the document (created in it, or stored when a read aloud session ended) are in it already. Only the document creates
-            // annotations as user changes.
-            guard item.changeType != .user else {
-                consumeDocumentSave(key: item.key, dateModified: item.dateModified)
+            // Annotations saved by the document (created in it, or stored when a read aloud session ended) are in it already. Other user changes
+            // (e.g. annotations created or restored in another reader of the same document) are sent to it.
+            if item.changeType == .user && consumeDocumentSave(key: item.key, dateModified: item.dateModified) {
+                insertedDocumentSaveKeys.insert(item.key)
                 continue
             }
             insertedPdfAnnotations.append(json)
@@ -1138,9 +1139,9 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         update(viewModel: viewModel) { state in
             state.databaseAnnotations = objects
             // The document saves annotations with a delay, so a save scheduled before an annotation was deleted (e.g. by sync) could recreate it.
-            // An annotation which sync brought back to the database can be saved again.
+            // An annotation which sync or another reader brought back to the database can be saved again.
             state.ignoredAnnotationKeys.formUnion(deletedPdfAnnotations)
-            state.ignoredAnnotationKeys.subtract(insertions.map({ objects[$0] }).filter({ $0.changeType != .user }).map({ $0.key }))
+            state.ignoredAnnotationKeys.subtract(insertions.map({ objects[$0].key }).filter({ !insertedDocumentSaveKeys.contains($0) }))
             state.documentUpdate = HtmlEpubReaderState.DocumentUpdate(deletions: deletedPdfAnnotations, insertions: insertedPdfAnnotations, modifications: updatedPdfAnnotations)
             state.comments = comments
             state.texts = texts
